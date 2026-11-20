@@ -106,8 +106,9 @@ fn origin(app: &AppOptions) -> Origin {
     let identity = Identity { name, title, component };
     // An app with no manifest says nothing of what it needs: the preview
     // lets it do everything, as one cannot be told from the other.
+    let origins = manifest.as_ref().map_or_else(Vec::new, |m| m.network.clone());
     let needs = manifest.map_or_else(|| ALL_NEEDS.map(str::to_owned).to_vec(), |m| m.needs);
-    Origin { identity, data, needs }
+    Origin { identity, data, needs, origins }
 }
 
 /// Everything an app may need (the phone's world's interfaces say which),

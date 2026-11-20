@@ -6,6 +6,7 @@ mod bindings;
 mod dom;
 mod host_api;
 mod manifest;
+mod net;
 mod phone;
 mod state;
 mod storage;
@@ -20,11 +21,13 @@ use wasmtime::component::{Component, HasSelf, Linker};
 use wasmtime::{Config, Store, StoreLimitsBuilder};
 
 pub use manifest::Manifest;
+pub use net::{MAX_BODY, MAX_IN_FLIGHT, Network, origin_of};
 pub use state::{AlarmRequest, AlarmState, CatalogEntry, Context, Notice};
 pub use system::System;
 pub use wasmtime::Engine;
 
 use crate::bindings::PhoneApp;
+use crate::net::Fetches;
 use crate::state::AppState;
 use crate::storage::Storage;
 
@@ -87,6 +90,10 @@ pub struct Setup {
     /// Whether it is started as a wake it asked for (`background`): its
     /// `init` then reads `woken` as true.
     pub woken: bool,
+    /// The network its `fetch` reaches, and the origins its manifest lists
+    /// under `network`, the only ones it may reach.
+    pub network: Network,
+    pub origins: Vec<String>,
 }
 
 /// An app, running.
@@ -108,7 +115,8 @@ impl App {
         let linker = linker(engine).map_err(|error| AppError::Compile(error.to_string()))?;
         let limits = StoreLimitsBuilder::new().memory_size(MAX_MEMORY).build();
         let storage = Storage::new(setup.data, setup.needs.iter().any(|need| need == "storage"));
-        let mut state = AppState::new(storage, setup.context, setup.needs, limits);
+        let fetches = Fetches::new(setup.network, &setup.origins);
+        let mut state = AppState::new(storage, fetches, setup.context, setup.needs, limits);
         (state.alarm, state.woken) = (setup.alarm, setup.woken);
         let mut store = Store::new(engine, state);
         store.limiter(|state| &mut state.limits);
@@ -129,6 +137,7 @@ impl App {
     /// When it traps or runs past its time.
     pub fn update(&mut self) -> Result<(), AppError> {
         self.store.data_mut().requests.frame_at = None;
+        self.store.data().fetches.take_arrived();
         self.store.set_epoch_deadline(UPDATE_TICKS);
         self.world
             .call_update(&mut self.store)
@@ -136,11 +145,13 @@ impl App {
     }
 
     /// Whether the app should update now: something happened on its page,
-    /// or the frame it asked for is due.
+    /// the frame it asked for is due, or an answer to its `fetch` came.
     #[must_use]
     pub fn wants_update(&self, now: Instant) -> bool {
         let state = self.store.data();
-        state.document.has_events() || state.requests.frame_at.is_some_and(|at| at <= now)
+        state.document.has_events()
+            || state.requests.frame_at.is_some_and(|at| at <= now)
+            || state.fetches.arrived()
     }
 
     /// When the frame it asked for is due, if it asked for one.

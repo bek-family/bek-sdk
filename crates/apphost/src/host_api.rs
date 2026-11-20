@@ -9,6 +9,7 @@ use std::time::Duration;
 use render::Bitmap;
 
 use crate::bindings::bek::host::host_api::{AppDetails, AppEntry, Host, HttpRequest, HttpResponse};
+use crate::net;
 use crate::state::AppState;
 
 /// The most a log line may be; longer ones are cut.
@@ -66,15 +67,23 @@ impl Host for AppState {
         Ok(decode(&bytes).map(|bitmap| self.images.insert(bitmap)))
     }
 
-    fn fetch(&mut self, _request: HttpRequest) -> wasmtime::Result<Result<u32, String>> {
-        Ok(Err("apps cannot reach the network yet".to_owned()))
+    fn fetch(&mut self, request: HttpRequest) -> wasmtime::Result<Result<u32, String>> {
+        let HttpRequest { method, url, headers, body } = request;
+        Ok(self.fetches.fetch(net::Request { method, url, headers, body }))
     }
 
     fn fetch_poll(
         &mut self,
-        _request: u32,
+        request: u32,
     ) -> wasmtime::Result<Option<Result<HttpResponse, String>>> {
-        Ok(None)
+        let answer = self.fetches.poll(request);
+        Ok(answer.map(|answer| {
+            answer.map(|net::Response { status, headers, body }| HttpResponse {
+                status,
+                headers,
+                body,
+            })
+        }))
     }
 
     fn locale(&mut self) -> wasmtime::Result<String> {

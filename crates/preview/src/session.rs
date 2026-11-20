@@ -3,9 +3,10 @@
 
 use std::fs;
 use std::path::PathBuf;
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use apphost::{AlarmState, App, Engine, Notice, Setup};
+use apphost::{AlarmState, App, Engine, Network, Notice, Setup};
 use render::{Canvas, Color, Fonts};
 use serde::Serialize;
 
@@ -82,6 +83,8 @@ pub struct Origin {
     pub data: PathBuf,
     /// What it may do more than draw: its manifest's needs.
     pub needs: Vec<String>,
+    /// The origins it may reach: its manifest's `network`.
+    pub origins: Vec<String>,
 }
 
 pub struct Session {
@@ -224,6 +227,10 @@ impl Session {
             needs: self.origin.needs.clone(),
             alarm: AlarmState::default(),
             woken: false,
+            // A developer's app may reach their own machine; an answer
+            // comes at the next look for a build.
+            network: Network::new(&[], true, Arc::new(|| {})),
+            origins: self.origin.origins.clone(),
         };
         let app = fs::read(&self.origin.identity.component)
             .map_err(|error| format!("the component cannot be read: {error}"))

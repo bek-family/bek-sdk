@@ -10,6 +10,7 @@ use wasmtime::StoreLimits;
 use wasmtime::component::ResourceTable;
 use wasmtime_wasi::{WasiCtx, WasiCtxView, WasiView};
 
+use crate::net::Fetches;
 use crate::storage::Storage;
 use crate::system::System;
 
@@ -99,6 +100,8 @@ pub struct AppState {
     pub document: Document,
     pub images: Images,
     pub storage: Storage,
+    /// Its requests to the network.
+    pub fetches: Fetches,
     pub context: Context,
     pub requests: Requests,
     /// What its manifest says it may do more than draw: `notify`, …
@@ -118,6 +121,7 @@ impl AppState {
     #[must_use]
     pub fn new(
         storage: Storage,
+        fetches: Fetches,
         context: Context,
         needs: Vec<String>,
         limits: StoreLimits,
@@ -126,6 +130,7 @@ impl AppState {
             document: Document::new(),
             images: Images::default(),
             storage,
+            fetches,
             context,
             requests: Requests::default(),
             needs,

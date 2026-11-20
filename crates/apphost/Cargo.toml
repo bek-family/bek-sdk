@@ -16,6 +16,8 @@ image = { version = "0.25", default-features = false, features = ["png", "jpeg"]
 thiserror = "2"
 page = { package = "bek-page", path = "../page" }
 render = { package = "bek-render", path = "../render" }
+ureq = { version = "3.5.2", default-features = false, features = ["rustls"] }
+webpki-root-certs = "1.0.12"
 
 [lints]
 workspace = true

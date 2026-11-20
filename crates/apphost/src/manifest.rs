@@ -9,6 +9,7 @@
 //! about: Add, subtract, multiply and divide
 //! publisher: bek
 //! needs: files
+//! network: https://api.example.com
 //! ```
 
 use std::collections::BTreeMap;
@@ -22,6 +23,8 @@ pub struct Manifest {
     pub publisher: String,
     /// What it may do more than draw: `files`, `notify`, …
     pub needs: Vec<String>,
+    /// The origins it may reach over the network: `https://api.example.com`.
+    pub network: Vec<String>,
     /// Its title and what it is about, in each language it has them in;
     /// `""` is the default, English.
     titles: BTreeMap<String, String>,
@@ -41,6 +44,9 @@ impl Manifest {
                 "version" => manifest.version = value,
                 "publisher" => manifest.publisher = value,
                 "needs" => manifest.needs = value.split_whitespace().map(str::to_owned).collect(),
+                "network" => {
+                    manifest.network = value.split_whitespace().map(str::to_owned).collect();
+                }
                 "title" => _ = manifest.titles.insert(language.to_owned(), value),
                 "about" => _ = manifest.abouts.insert(language.to_owned(), value),
                 _ => {}
