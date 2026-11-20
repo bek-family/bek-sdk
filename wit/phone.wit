@@ -303,6 +303,10 @@ interface system {
     /// The version of the system the phone's repository has, when it is
     /// newer than the phone's; none until the repository was looked at.
     system-update: func() -> option<string>;
+    /// What the system's update is doing, in words: "Checking for
+    /// updates…", "Your system is up to date", "Downloading Bek OS 2…", or
+    /// why it could not.
+    system-update-status: func() -> string;
     /// The repository looked at again for a newer system.
     check-system-update: func();
     /// The newer system installed, once the person says yes on the

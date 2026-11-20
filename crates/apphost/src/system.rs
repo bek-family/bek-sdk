@@ -32,8 +32,10 @@ pub struct System {
     /// is doing, in words.
     pub wifi_networks: Vec<WifiNetwork>,
     pub wifi_status: String,
-    /// The newer system's version the repository has, if it has one.
+    /// The newer system's version the repository has, if it has one, and
+    /// what its update is doing, in words.
     pub system_update: Option<String>,
+    pub system_update_status: String,
 }
 
 /// A Wi-Fi network the phone's radio hears.
@@ -80,6 +82,7 @@ impl Default for System {
             wifi_networks: Vec::new(),
             wifi_status: String::new(),
             system_update: None,
+            system_update_status: String::new(),
         }
     }
 }
@@ -198,6 +201,10 @@ impl Host for AppState {
 
     fn system_update(&mut self) -> wasmtime::Result<Option<String>> {
         Ok(self.context.system.system_update.clone())
+    }
+
+    fn system_update_status(&mut self) -> wasmtime::Result<String> {
+        Ok(self.context.system.system_update_status.clone())
     }
 
     fn check_system_update(&mut self) -> wasmtime::Result<()> {
