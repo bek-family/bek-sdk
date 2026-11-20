@@ -1,7 +1,7 @@
 //! What the preview shows an app as: the page's size, the theme, the
 //! language, and whether time stands still.
 
-use apphost::Context;
+use apphost::{Context, System};
 use page::Viewport;
 use render::Rect;
 use serde::Serialize;
@@ -51,7 +51,17 @@ impl Settings {
             utc_offset: UTC_OFFSET,
             fixed_millis: self.fixed_time.then_some(FIXED_MILLIS),
             catalog: Vec::new(),
+            system: self.system(),
         }
+    }
+
+    /// The phone's settings as a Settings app previewed reads them: the
+    /// preview's theme and language, the rest the phone's defaults.
+    #[must_use]
+    pub fn system(&self) -> System {
+        let language = self.locale.split('-').next().unwrap_or("en").to_owned();
+        let about = vec![("Model".to_owned(), "bek-preview".to_owned())];
+        System { dark: self.dark, language, about, ..System::default() }
     }
 
     /// Where the page is drawn: the whole picture the preview shows.

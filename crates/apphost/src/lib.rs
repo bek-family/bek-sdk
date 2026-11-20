@@ -9,6 +9,7 @@ mod manifest;
 mod phone;
 mod state;
 mod storage;
+mod system;
 
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
@@ -20,6 +21,7 @@ use wasmtime::{Config, Store, StoreLimitsBuilder};
 
 pub use manifest::Manifest;
 pub use state::{CatalogEntry, Context, Notice};
+pub use system::System;
 pub use wasmtime::Engine;
 
 use crate::bindings::PhoneApp;
@@ -161,6 +163,25 @@ impl App {
     /// asked, in order.
     pub fn take_notices(&mut self) -> Vec<Notice> {
         std::mem::take(&mut self.store.data_mut().requests.notices)
+    }
+
+    /// The phone's settings, as they are now, given to it before it runs:
+    /// what its `system` reads.
+    pub fn set_system(&mut self, system: System) {
+        self.store.data_mut().context.system = system;
+    }
+
+    /// The phone's settings as it changed them since it was last asked;
+    /// `None` when it changed none.
+    pub fn take_system_change(&mut self) -> Option<System> {
+        let state = self.store.data_mut();
+        std::mem::take(&mut state.requests.system_changed).then(|| state.context.system.clone())
+    }
+
+    /// Whether it asked for the phone's pad to set a new PIN since it was
+    /// last asked.
+    pub fn take_pin_request(&mut self) -> bool {
+        std::mem::take(&mut self.store.data_mut().requests.change_pin)
     }
 
     /// What it logged since it was last asked.

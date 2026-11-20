@@ -11,6 +11,7 @@ use wasmtime::component::ResourceTable;
 use wasmtime_wasi::{WasiCtx, WasiCtxView, WasiView};
 
 use crate::storage::Storage;
+use crate::system::System;
 
 /// What the system tells an app about where it runs.
 #[derive(Clone, Debug)]
@@ -26,6 +27,8 @@ pub struct Context {
     pub fixed_millis: Option<i64>,
     /// The apps on the phone, for `list-apps` and `app-info`.
     pub catalog: Vec<CatalogEntry>,
+    /// The phone's own settings, for its Settings app (`system`).
+    pub system: System,
 }
 
 /// An app on the phone, as another app may see it.
@@ -59,6 +62,10 @@ pub struct Requests {
     pub logs: Vec<String>,
     /// What it posted and cancelled, in order.
     pub notices: Vec<Notice>,
+    /// Whether it changed one of the phone's settings (`system`).
+    pub system_changed: bool,
+    /// Whether it asked for the phone's pad to set a new PIN.
+    pub change_pin: bool,
 }
 
 /// The soonest an app's `request-frame` is honoured: one frame at 60 Hz.

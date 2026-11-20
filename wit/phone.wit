@@ -241,6 +241,43 @@ interface video {
     stop: func();
 }
 
+/// The phone's own settings, for its Settings app: the theme, the
+/// screen's brightness, the sound, Do Not Disturb, the language and the
+/// time zone; whether a screen-lock PIN is set, and the phone's own pad to
+/// set it; and what the phone is. Only for an app whose manifest needs
+/// system; another reads the phone's defaults, and changes nothing.
+interface system {
+    /// A setting of the phone's.
+    enum setting {
+        /// The dark theme: "true" or "false".
+        dark,
+        /// The screen's brightness, in percent: "10" to "100".
+        brightness,
+        /// The sound's volume, in percent: "0" to "100".
+        volume,
+        /// Do Not Disturb: "true" or "false".
+        quiet,
+        /// The phone's language: "en", "uz" or "ru".
+        language,
+        /// The time zone, as IANA names it: "Asia/Tashkent".
+        time-zone,
+    }
+
+    /// A setting as it is now.
+    get: func(which: setting) -> string;
+    /// A setting changed to value; why not, in words, when it takes no such
+    /// value.
+    set: func(which: setting, value: string) -> result<_, string>;
+    /// Whether a screen-lock PIN is set.
+    has-pin: func() -> bool;
+    /// The phone's own pad comes up over the app and asks for a new PIN,
+    /// twice; the app is told nothing of it, but has-pin after it.
+    change-pin: func();
+    /// What the phone is, a line each: its model, its system, its kernel,
+    /// its screen.
+    about: func() -> list<tuple<string, string>>;
+}
+
 world phone-app {
     include bek:host/mini-app@1.2.0;
     import notify;
@@ -254,4 +291,5 @@ world phone-app {
     import camera;
     import audio;
     import video;
+    import system;
 }

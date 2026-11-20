@@ -293,6 +293,14 @@ impl Session {
         for notice in app.take_notices() {
             self.log.push(Source::App, said(&notice));
         }
+        if let Some(system) = app.take_system_change() {
+            // A Settings app's theme is the preview's, as it is the phone's.
+            self.settings.dark = system.dark;
+            self.log.push(Source::App, format!("system: {system:?}"));
+        }
+        if app.take_pin_request() {
+            self.log.push(Source::App, "system: the phone's pad asked for a new PIN");
+        }
         if let Err(error) = result {
             self.stop(error.to_string());
         }
