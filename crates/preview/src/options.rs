@@ -1,0 +1,202 @@
+//! What the preview is asked to do, read from its command line.
+
+use std::path::PathBuf;
+use std::time::Duration;
+
+use crate::session::{Action, Key};
+use crate::settings::{self, Settings};
+
+pub const USAGE: &str = "\
+usage:
+  bek-preview <app.wasm> [options]                       the app, live in a browser
+  bek-preview shot <app.wasm> <out.png> [options] [step]...   one screen, after the steps
+
+options:
+  --port <n>          the page's port on 127.0.0.1 (7300)
+  --manifest <file>   the app's manifest (else <name>.manifest beside the component)
+  --data <folder>     where the app keeps its store (else one in the temporary folder)
+  --size <WxH>        the page's size (536x984: the phone in QEMU without its bars)
+  --dark              the dark theme
+  --locale <tag>      the phone's language (en-US)
+  --fixed-time        time stands still at the phone's test moment (always, for shot)
+  --tree              shot: the page's nodes printed after the steps
+
+steps (shot):
+  tap:X,Y   scroll:X,Y,DX,DY   back   type:TEXT   key:enter|backspace   wait:MS";
+
+/// The port the page is on when none is named.
+const DEFAULT_PORT: u16 = 7300;
+
+/// What to do.
+#[derive(Debug, PartialEq)]
+pub enum Command {
+    /// The app live, on a page of a server on this computer.
+    Serve { app: AppOptions, port: u16 },
+    /// One screen, after the steps, written to a PNG.
+    Shot { app: AppOptions, out: PathBuf, steps: Vec<Step>, tree: bool },
+}
+
+/// Which app, and how it is shown.
+#[derive(Debug, PartialEq)]
+pub struct AppOptions {
+    pub component: PathBuf,
+    pub manifest: Option<PathBuf>,
+    pub data: Option<PathBuf>,
+    pub settings: Settings,
+}
+
+/// A step of a shot.
+#[derive(Debug, PartialEq)]
+pub enum Step {
+    Act(Action),
+    /// The app left to run for a while: its frames and timers.
+    Wait(Duration),
+}
+
+/// Everything given on the command line but leading words: the options.
+#[derive(Default)]
+struct Read {
+    positional: Vec<String>,
+    port: Option<u16>,
+    manifest: Option<PathBuf>,
+    data: Option<PathBuf>,
+    settings: Settings,
+    tree: bool,
+}
+
+/// Reads the command line, the program's name left out.
+///
+/// # Errors
+///
+/// When it is not one `USAGE` describes; the error says what is wrong.
+pub fn parse(arguments: &[String]) -> Result<Command, String> {
+    let (shot, rest) = match arguments.split_first() {
+        Some((first, rest)) if first == "shot" => (true, rest),
+        Some((first, rest)) if first == "serve" => (false, rest),
+        _ => (false, arguments),
+    };
+    let read = read(rest)?;
+    let mut positional = read.positional.into_iter();
+    let component = positional.next().ok_or("which app? name its .wasm")?.into();
+    let mut app =
+        AppOptions { component, manifest: read.manifest, data: read.data, settings: read.settings };
+    if !shot {
+        if let Some(extra) = positional.next() {
+            return Err(format!("{extra}: one app at a time"));
+        }
+        return Ok(Command::Serve { app, port: read.port.unwrap_or(DEFAULT_PORT) });
+    }
+    let out = positional.next().ok_or("where does the shot go? name a .png")?.into();
+    let steps = positional.map(|step| self::step(&step)).collect::<Result<_, _>>()?;
+    app.settings.fixed_time = true;
+    Ok(Command::Shot { app, out, steps, tree: read.tree })
+}
+
+fn read(arguments: &[String]) -> Result<Read, String> {
+    let mut read = Read::default();
+    let mut arguments = arguments.iter();
+    while let Some(argument) = arguments.next() {
+        let mut value = || arguments.next().ok_or(format!("{argument} needs a value"));
+        match argument.as_str() {
+            "--port" => read.port = Some(value()?.parse().map_err(|_| "a port is a number")?),
+            "--manifest" => read.manifest = Some(value()?.into()),
+            "--data" => read.data = Some(value()?.into()),
+            "--size" => {
+                let size = value()?;
+                (read.settings.width, read.settings.height) =
+                    settings::size(size).ok_or(format!("{size}: a size is like 536x984"))?;
+            }
+            "--dark" => read.settings.dark = true,
+            "--locale" => {
+                let locale = value()?;
+                if !settings::is_locale(locale) {
+                    return Err(format!("{locale} is not a language tag"));
+                }
+                read.settings.locale.clone_from(locale);
+            }
+            "--fixed-time" => read.settings.fixed_time = true,
+            "--tree" => read.tree = true,
+            "-h" | "--help" => return Err(USAGE.to_owned()),
+            option if option.starts_with("--") => return Err(format!("no option {option}")),
+            _ => read.positional.push(argument.clone()),
+        }
+    }
+    Ok(read)
+}
+
+/// A step: `tap:X,Y`, `scroll:X,Y,DX,DY`, `back`, `type:TEXT`, `key:K` or
+/// `wait:MS`.
+fn step(text: &str) -> Result<Step, String> {
+    let (word, rest) = text.split_once(':').unwrap_or((text, ""));
+    let numbers = || -> Result<Vec<f32>, String> {
+        rest.split(',')
+            .map(|number| number.trim().parse::<f32>().ok().filter(|number| number.is_finite()))
+            .collect::<Option<_>>()
+            .ok_or(format!("{text}: the numbers of a step"))
+    };
+    let action = match (word, numbers().as_deref()) {
+        ("tap", Ok(&[x, y])) => Action::Tap { x, y },
+        ("scroll", Ok(&[x, y, dx, dy])) => Action::Scroll { x, y, dx, dy },
+        ("back", _) if rest.is_empty() => Action::Back,
+        ("type", _) => Action::Type(rest.to_owned()),
+        ("key", _) if rest == "enter" => Action::Key(Key::Enter),
+        ("key", _) if rest == "backspace" => Action::Key(Key::Backspace),
+        ("wait", _) => {
+            let millis = rest.parse().map_err(|_| format!("{text}: wait:MS"))?;
+            return Ok(Step::Wait(Duration::from_millis(millis)));
+        }
+        _ => return Err(format!("{text}: no such step")),
+    };
+    Ok(Step::Act(action))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn parsed(line: &str) -> Result<Command, String> {
+        parse(&line.split_whitespace().map(str::to_owned).collect::<Vec<_>>())
+    }
+
+    #[test]
+    fn an_app_alone_is_served_on_the_default_port() {
+        let Ok(Command::Serve { app, port }) = parsed("app.wasm --dark") else {
+            panic!("serve");
+        };
+        assert_eq!(app.component, PathBuf::from("app.wasm"));
+        assert!(app.settings.dark);
+        assert!(!app.settings.fixed_time);
+        assert_eq!(port, DEFAULT_PORT);
+    }
+
+    #[test]
+    fn a_shot_has_its_steps_in_order_and_time_standing_still() {
+        let line = "shot app.wasm out.png --size 360x740 tap:10,20 wait:50 type:hi key:enter back";
+        let Ok(Command::Shot { app, out, steps, tree }) = parsed(line) else {
+            panic!("shot");
+        };
+        assert_eq!(out, PathBuf::from("out.png"));
+        assert!(app.settings.fixed_time && !tree);
+        assert_eq!((app.settings.width, app.settings.height), (360, 740));
+        assert_eq!(
+            steps,
+            [
+                Step::Act(Action::Tap { x: 10.0, y: 20.0 }),
+                Step::Wait(Duration::from_millis(50)),
+                Step::Act(Action::Type("hi".to_owned())),
+                Step::Act(Action::Key(Key::Enter)),
+                Step::Act(Action::Back),
+            ]
+        );
+    }
+
+    #[test]
+    fn what_is_not_understood_is_refused_with_why() {
+        assert!(parsed("").is_err());
+        assert!(parsed("a.wasm b.wasm").is_err());
+        assert!(parsed("app.wasm --port").is_err());
+        assert!(parsed("app.wasm --colour red").is_err());
+        assert!(parsed("shot app.wasm out.png tap:1").is_err());
+        assert!(parsed("shot app.wasm").is_err());
+    }
+}

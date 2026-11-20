@@ -1,0 +1,4 @@
+max_width = 100
+# Short structs, calls and patterns stay on one line while they fit.
+use_small_heuristics = "Max"
+use_field_init_shorthand = true

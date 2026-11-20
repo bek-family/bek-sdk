@@ -1,0 +1,21 @@
+[package]
+name = "bek-apphost"
+description = "The apps' host: WebAssembly components of the phone's world, run by wasmtime"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+# The same versions bek-host runs its mini-apps with.
+wasmtime = { version = "47", default-features = false, features = ["component-model", "cranelift", "runtime", "std", "parallel-compilation"] }
+wasmtime-wasi = "47"
+image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
+thiserror = "2"
+page = { package = "bek-page", path = "../page" }
+render = { package = "bek-render", path = "../render" }
+
+[lints]
+workspace = true

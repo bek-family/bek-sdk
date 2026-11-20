@@ -1,0 +1,18 @@
+[package]
+name = "bek-page"
+description = "An app's page (bek-dom's element tree) drawn with bek-render; taps, scrolling and Back"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+# bek-host's element tree, its CSS and its layout (bek-dom), which knows
+# nothing of a renderer: the page draws its display list with `render`.
+bek-dom = { git = "https://github.com/bek-family/bek-host", rev = "61e0d039533678e540f87bf62c3b8d151650d7b7" }
+render = { package = "bek-render", path = "../render" }
+
+[lints]
+workspace = true

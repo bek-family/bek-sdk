@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Bek Preview</title>
+  <link rel="stylesheet" href="/preview.css">
+  <script src="/preview.js" defer></script>
+</head>
+<body>
+  <header class="toolbar">
+    <div class="identity">
+      <span id="status" class="status" title="Running"></span>
+      <strong id="title">Bek Preview</strong>
+      <span id="timing" class="timing"></span>
+    </div>
+    <div class="tools">
+      <button id="reload" title="Start the app again; its store is kept">Reload</button>
+      <button id="reset" title="Start the app again with its store emptied">Reset</button>
+      <span class="divider"></span>
+      <button id="inspect" class="toggle" title="Pick an element on the screen">Inspect</button>
+      <button id="theme" class="toggle" title="The dark theme">Dark</button>
+      <label>Language
+        <select id="locale">
+          <option value="en-US">English</option>
+          <option value="uz-UZ">Oʻzbekcha</option>
+          <option value="ru-RU">Русский</option>
+        </select>
+      </label>
+      <label>Size
+        <select id="size">
+          <option value="536x984">536 × 984 (phone)</option>
+          <option value="412x868">412 × 868</option>
+          <option value="360x740">360 × 740</option>
+        </select>
+      </label>
+      <label title="Time stands still at the phone's test moment">
+        <input type="checkbox" id="fixed-time"> Fixed time
+      </label>
+      <label>Zoom
+        <select id="zoom">
+          <option value="fit">Fit</option>
+          <option value="0.5">50%</option>
+          <option value="0.75">75%</option>
+          <option value="1">100%</option>
+        </select>
+      </label>
+    </div>
+  </header>
+
+  <main>
+    <section id="stage" class="stage">
+      <div class="phone">
+        <div class="status-bar"><span id="clock">12:00</span></div>
+        <div id="screen" class="screen" tabindex="0">
+          <img id="picture" alt="The app's page" draggable="false">
+          <div id="hovered" class="highlight hovered" hidden></div>
+          <div id="picked" class="highlight picked" hidden></div>
+          <div id="failure" class="failure" hidden></div>
+        </div>
+        <div class="navigation-bar">
+          <button id="back" title="Back (Esc)">◁</button>
+          <span class="home"></span>
+          <span class="spacer"></span>
+        </div>
+      </div>
+      <p class="hint">Click to tap; drag or use the wheel to scroll; type into the field in focus; Esc is Back.</p>
+    </section>
+
+    <aside class="panels">
+      <nav class="tabs">
+        <button data-tab="elements" class="active">Elements</button>
+        <button data-tab="log">Log <span id="log-count" class="count"></span></button>
+        <button data-tab="store">Store</button>
+      </nav>
+      <section id="elements" class="panel active">
+        <div id="tree" class="tree"></div>
+        <div id="details" class="details"><p class="empty">Pick an element on the screen or in the tree.</p></div>
+      </section>
+      <section id="log" class="panel">
+        <div class="panel-tools"><button id="clear-log">Clear</button></div>
+        <div id="lines" class="lines"></div>
+      </section>
+      <section id="store" class="panel">
+        <table id="stored" class="stored"></table>
+      </section>
+    </aside>
+  </main>
+</body>
+</html>

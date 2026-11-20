@@ -1,0 +1,357 @@
+//! One app, run as the phone runs it, its page drawn as the phone draws
+//! it: what a person does to it, its new builds, and what it shows.
+
+use std::fs;
+use std::path::PathBuf;
+use std::time::{Duration, Instant};
+
+use apphost::{App, Engine, Setup};
+use render::{Canvas, Color, Fonts};
+use serde::Serialize;
+
+use crate::inspect::{self, Node};
+use crate::log::{Log, Source};
+use crate::settings::Settings;
+use crate::watch::Watch;
+
+/// How often the component is looked at for a new build.
+const WATCH_EVERY: Duration = Duration::from_millis(250);
+/// The color under a page that paints none: the phone's, in each theme.
+const LIGHT_BASE: Color = Color::WHITE;
+const DARK_BASE: Color = Color::BLACK;
+
+/// What a person does.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Action {
+    /// A tap at a place on the page.
+    Tap {
+        x: f32,
+        y: f32,
+    },
+    /// What is under `(x, y)` scrolled by `(dx, dy)`: positive `dy` shows
+    /// what is further down.
+    Scroll {
+        x: f32,
+        y: f32,
+        dx: f32,
+        dy: f32,
+    },
+    /// The phone's Back.
+    Back,
+    /// Text typed at the end of the field in focus.
+    Type(String),
+    Key(Key),
+    /// The component read again and the app started again; its store kept.
+    Reload,
+    /// The app started again with its store emptied.
+    Reset,
+    /// The app shown another way.
+    Set(Settings),
+}
+
+/// A key of the keyboard that is not a letter.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Key {
+    /// The last letter of the field in focus taken away.
+    Backspace,
+    /// The field in focus sent, as a phone keyboard's action key does.
+    Enter,
+}
+
+/// How long the app's last start, update and drawing took, in
+/// milliseconds, and how many updates it has had.
+#[derive(Clone, Copy, Debug, Default, Serialize)]
+pub struct Timing {
+    pub start: f64,
+    pub update: f64,
+    pub draw: f64,
+    pub updates: u64,
+}
+
+/// An app's name and title, from its manifest or its file.
+#[derive(Clone, Debug, Serialize)]
+pub struct Identity {
+    pub name: String,
+    pub title: String,
+    pub component: PathBuf,
+}
+
+/// Where the app comes from and keeps its store.
+pub struct Origin {
+    pub identity: Identity,
+    pub data: PathBuf,
+}
+
+pub struct Session {
+    engine: Engine,
+    origin: Origin,
+    settings: Settings,
+    app: Option<App>,
+    /// Why the app is not running, when it is not.
+    failure: Option<String>,
+    fonts: Fonts,
+    canvas: Canvas,
+    log: Log,
+    timing: Timing,
+    watch: Watch,
+}
+
+impl Session {
+    /// The app started, shown as `settings` say.
+    #[must_use]
+    pub fn new(engine: Engine, origin: Origin, settings: Settings, log: Log) -> Self {
+        let watch = Watch::new(origin.identity.component.clone());
+        let canvas = Canvas::new(settings.width, settings.height);
+        let mut session = Self {
+            engine,
+            origin,
+            settings,
+            app: None,
+            failure: None,
+            fonts: Fonts::new(),
+            canvas,
+            log,
+            timing: Timing::default(),
+            watch,
+        };
+        session.start();
+        session
+    }
+
+    /// Does what a person did; the app is then updated and drawn by
+    /// `settle`.
+    pub fn act(&mut self, action: Action) {
+        match action {
+            Action::Tap { x, y } => self.on_page(|page| page.tap((x, y))),
+            Action::Scroll { x, y, dx, dy } => self.on_page(|page| page.scroll((x, y), (dx, dy))),
+            Action::Back => self.back(),
+            Action::Type(text) => self.on_page(|page| page.type_text(&text)),
+            Action::Key(key) => self.on_page(|page| page.key(key)),
+            Action::Reload => {
+                self.log.push(Source::Preview, "started again");
+                self.start();
+            }
+            Action::Reset => self.reset(),
+            Action::Set(settings) => self.set(settings),
+        }
+    }
+
+    /// Looks for a new build and for an update the app asked for: whether
+    /// either came.
+    pub fn tick(&mut self, now: Instant) -> bool {
+        if self.watch.changed() {
+            self.log.push(Source::Preview, "a new build: started again");
+            self.start();
+            return true;
+        }
+        self.app.as_ref().is_some_and(|app| app.wants_update(now))
+    }
+
+    /// The app updated if it has something to answer, and its page drawn.
+    pub fn settle(&mut self) {
+        if self.app.as_ref().is_some_and(|app| app.wants_update(Instant::now())) {
+            self.update();
+        }
+        self.draw();
+    }
+
+    /// How long until the next look for a build, or the frame the app
+    /// asked for, whichever is first.
+    #[must_use]
+    pub fn next_wake(&self, now: Instant) -> Duration {
+        let frame = self.app.as_ref().and_then(App::next_frame);
+        frame.map_or(WATCH_EVERY, |at| at.saturating_duration_since(now).min(WATCH_EVERY))
+    }
+
+    #[must_use]
+    pub fn screen(&self) -> &Canvas {
+        &self.canvas
+    }
+
+    #[must_use]
+    pub fn settings(&self) -> &Settings {
+        &self.settings
+    }
+
+    #[must_use]
+    pub fn identity(&self) -> &Identity {
+        &self.origin.identity
+    }
+
+    /// Why the app is not running; `None` while it runs.
+    #[must_use]
+    pub fn failure(&self) -> Option<&str> {
+        self.failure.as_deref()
+    }
+
+    #[must_use]
+    pub fn timing(&self) -> Timing {
+        self.timing
+    }
+
+    #[must_use]
+    pub fn log(&self) -> &Log {
+        &self.log
+    }
+
+    /// The page's nodes; none while the app is not running.
+    pub fn nodes(&mut self) -> Vec<Node> {
+        let viewport = self.settings.viewport();
+        self.app.as_mut().map_or_else(Vec::new, |app| inspect::nodes(app.page().0, viewport))
+    }
+
+    /// The page as text, a node a line.
+    pub fn outline(&mut self) -> String {
+        let viewport = self.settings.viewport();
+        self.app.as_mut().map_or_else(String::new, |app| inspect::outline(app.page().0, viewport))
+    }
+
+    /// What the app keeps in its store.
+    #[must_use]
+    pub fn stored(&self) -> Vec<(String, String)> {
+        self.app.as_ref().map_or_else(Vec::new, App::stored)
+    }
+
+    fn start(&mut self) {
+        self.app = None;
+        self.failure = None;
+        let started = Instant::now();
+        let setup = Setup { data: self.origin.data.clone(), context: self.settings.context() };
+        let app = fs::read(&self.origin.identity.component)
+            .map_err(|error| format!("the component cannot be read: {error}"))
+            .and_then(|bytes| {
+                App::start(&self.engine, &bytes, setup).map_err(|error| error.to_string())
+            });
+        self.timing = Timing { start: millis_since(started), ..Timing::default() };
+        match app {
+            Ok(app) => {
+                self.app = Some(app);
+                self.log.push(Source::Preview, format!("started in {:.0} ms", self.timing.start));
+                self.update();
+            }
+            Err(error) => self.stop(error),
+        }
+    }
+
+    fn reset(&mut self) {
+        match fs::remove_dir_all(&self.origin.data) {
+            Ok(()) => self.log.push(Source::Preview, "its store emptied"),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+            Err(error) => self.log.push(Source::Preview, format!("its store stays: {error}")),
+        }
+        self.start();
+    }
+
+    fn set(&mut self, settings: Settings) {
+        let restart = self.settings.restarts_for(&settings);
+        if (settings.width, settings.height) != (self.settings.width, self.settings.height) {
+            self.canvas = Canvas::new(settings.width, settings.height);
+        }
+        self.settings = settings;
+        if restart {
+            self.log.push(Source::Preview, "started again for its language and clock");
+            self.start();
+        }
+    }
+
+    fn back(&mut self) {
+        let Some(app) = &mut self.app else {
+            return;
+        };
+        if !page::back(app.page().0) {
+            self.log.push(Source::Preview, "Back: the page does not listen for it");
+        }
+    }
+
+    fn on_page(&mut self, act: impl FnOnce(&mut OnPage<'_>)) {
+        let viewport = self.settings.viewport();
+        if let Some(app) = &mut self.app {
+            act(&mut OnPage { app, fonts: &mut self.fonts, viewport });
+        }
+    }
+
+    fn update(&mut self) {
+        let Some(app) = &mut self.app else {
+            return;
+        };
+        let started = Instant::now();
+        let result = app.update();
+        self.timing.update = millis_since(started);
+        self.timing.updates += 1;
+        for line in app.take_logs() {
+            self.log.push(Source::App, line);
+        }
+        if let Some(source) = app.take_open_request() {
+            self.log.push(Source::Preview, format!("the app asked to open {source}"));
+        }
+        if let Err(error) = result {
+            self.stop(error.to_string());
+        }
+    }
+
+    fn stop(&mut self, error: String) {
+        self.log.push(Source::Preview, error.clone());
+        self.app = None;
+        self.failure = Some(error);
+    }
+
+    fn draw(&mut self) {
+        let started = Instant::now();
+        self.canvas.clear(if self.settings.dark { DARK_BASE } else { LIGHT_BASE });
+        if let Some(app) = &mut self.app {
+            let (document, images) = app.page();
+            page::draw(
+                document,
+                self.settings.viewport(),
+                &mut self.canvas,
+                &mut self.fonts,
+                images,
+            );
+        }
+        self.timing.draw = millis_since(started);
+    }
+}
+
+/// The app's page, to act on.
+struct OnPage<'a> {
+    app: &'a mut App,
+    fonts: &'a mut Fonts,
+    viewport: page::Viewport,
+}
+
+impl OnPage<'_> {
+    fn tap(&mut self, at: (f32, f32)) {
+        page::tap(self.app.page().0, self.viewport, self.fonts, at);
+    }
+
+    fn scroll(&mut self, at: (f32, f32), by: (f32, f32)) {
+        page::scroll_at(self.app.page().0, self.viewport, at, by);
+    }
+
+    fn type_text(&mut self, text: &str) {
+        let document = self.app.page().0;
+        if let Some(field) = document.focused {
+            let value = document.value(field) + text;
+            let _ = document.type_text(field, &value);
+        }
+    }
+
+    fn key(&mut self, key: Key) {
+        let document = self.app.page().0;
+        let Some(field) = document.focused else {
+            return;
+        };
+        match key {
+            Key::Backspace => {
+                let mut value = document.value(field);
+                value.pop();
+                let _ = document.type_text(field, &value);
+            }
+            Key::Enter => document.submit(field),
+        }
+    }
+}
+
+fn millis_since(started: Instant) -> f64 {
+    started.elapsed().as_secs_f64() * 1000.0
+}

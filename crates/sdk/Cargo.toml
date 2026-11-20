@@ -1,0 +1,23 @@
+[package]
+name = "bek-sdk"
+description = "Bek OS apps in Rust: the phone's world as Rust, to call the system through and to export an app by"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+wit-bindgen = "0.60.0"
+
+# The workspace's lints, but for `unsafe_code`: the bindings wit-bindgen
+# generates call the component model's ABI through `unsafe`, and they are
+# the crate's only code that does. The crate itself writes none.
+[lints.rust]
+unsafe_code = "allow"
+unused_qualifications = "warn"
+
+[lints.clippy]
+all = { level = "warn", priority = -1 }
+pedantic = { level = "warn", priority = -1 }

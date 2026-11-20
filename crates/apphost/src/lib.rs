@@ -1,0 +1,171 @@
+//! The host apps run in: each app a WebAssembly component of the phone's
+//! world, run by wasmtime in a sandbox of its own, given only the
+//! interfaces of `wit/` and bounded in time and memory.
+
+mod bindings;
+mod dom;
+mod host_api;
+mod manifest;
+mod phone;
+mod state;
+mod storage;
+
+use std::path::PathBuf;
+use std::time::{Duration, Instant};
+
+use page::Images;
+use page::dom::Document;
+use wasmtime::component::{Component, HasSelf, Linker};
+use wasmtime::{Config, Store, StoreLimitsBuilder};
+
+pub use manifest::Manifest;
+pub use state::{CatalogEntry, Context};
+pub use wasmtime::Engine;
+
+use crate::bindings::PhoneApp;
+use crate::state::AppState;
+use crate::storage::Storage;
+
+/// How often the engine's epoch advances: the precision of the time limits.
+const EPOCH_TICK: Duration = Duration::from_millis(10);
+/// How long instantiation and `init` may run, in ticks: about ten seconds.
+const START_TICKS: u64 = 1000;
+/// How long one `update` may run, in ticks: about a second. An app still in
+/// `update` after that is not slow but stuck.
+const UPDATE_TICKS: u64 = 100;
+/// The most linear memory one app may hold: 256 MiB.
+const MAX_MEMORY: usize = 256 << 20;
+
+/// Why an app could not run.
+#[derive(Debug, thiserror::Error)]
+pub enum AppError {
+    #[error("the engine cannot be made: {0}")]
+    Engine(String),
+    #[error("the component cannot be compiled: {0}")]
+    Compile(String),
+    #[error("the app did not start: {0}")]
+    Start(String),
+    #[error("the app stopped: {0}")]
+    Stopped(String),
+}
+
+/// The engine every app is compiled by, with epoch interruption on and its
+/// clock ticking.
+///
+/// # Errors
+///
+/// When wasmtime cannot set itself up on this machine.
+pub fn engine() -> Result<Engine, AppError> {
+    let mut config = Config::new();
+    config.epoch_interruption(true);
+    let engine = Engine::new(&config).map_err(|error| AppError::Engine(error.to_string()))?;
+    let ticking = engine.clone();
+    std::thread::Builder::new()
+        .name("epoch".to_owned())
+        .spawn(move || {
+            loop {
+                std::thread::sleep(EPOCH_TICK);
+                ticking.increment_epoch();
+            }
+        })
+        .map_err(|error| AppError::Engine(error.to_string()))?;
+    Ok(engine)
+}
+
+/// What an app is started with.
+pub struct Setup {
+    /// The folder its own store is kept in.
+    pub data: PathBuf,
+    pub context: Context,
+}
+
+/// An app, running.
+pub struct App {
+    store: Store<AppState>,
+    world: PhoneApp,
+}
+
+impl App {
+    /// Compiles `component`, instantiates it and runs its `init`.
+    ///
+    /// # Errors
+    ///
+    /// When it is not a component of the phone's world, or traps, or
+    /// overspends its time or memory while starting.
+    pub fn start(engine: &Engine, component: &[u8], setup: Setup) -> Result<Self, AppError> {
+        let component = Component::from_binary(engine, component)
+            .map_err(|error| AppError::Compile(error.to_string()))?;
+        let linker = linker(engine).map_err(|error| AppError::Compile(error.to_string()))?;
+        let limits = StoreLimitsBuilder::new().memory_size(MAX_MEMORY).build();
+        let state = AppState::new(Storage::new(setup.data), setup.context, limits);
+        let mut store = Store::new(engine, state);
+        store.limiter(|state| &mut state.limits);
+        // Before instantiation too: a component may run code while it is
+        // instantiated, and without a deadline it would trap at once.
+        store.set_epoch_deadline(START_TICKS);
+        let world = PhoneApp::instantiate(&mut store, &component, &linker)
+            .and_then(|world| world.call_init(&mut store).map(|()| world))
+            .map_err(|error| AppError::Start(format!("{error:#}")))?;
+        Ok(Self { store, world })
+    }
+
+    /// Runs the app's `update`: it answers its page's events and draws.
+    ///
+    /// # Errors
+    ///
+    /// When it traps or runs past its time.
+    pub fn update(&mut self) -> Result<(), AppError> {
+        self.store.data_mut().requests.frame_at = None;
+        self.store.set_epoch_deadline(UPDATE_TICKS);
+        self.world
+            .call_update(&mut self.store)
+            .map_err(|error| AppError::Stopped(format!("{error:#}")))
+    }
+
+    /// Whether the app should update now: something happened on its page,
+    /// or the frame it asked for is due.
+    #[must_use]
+    pub fn wants_update(&self, now: Instant) -> bool {
+        let state = self.store.data();
+        state.document.has_events() || state.requests.frame_at.is_some_and(|at| at <= now)
+    }
+
+    /// When the frame it asked for is due, if it asked for one.
+    #[must_use]
+    pub fn next_frame(&self) -> Option<Instant> {
+        self.store.data().requests.frame_at
+    }
+
+    /// Its page, to lay out, draw and pass touches to, and its pictures.
+    pub fn page(&mut self) -> (&mut Document, &Images) {
+        let state = self.store.data_mut();
+        (&mut state.document, &state.images)
+    }
+
+    /// Another app it asked to open, by its source.
+    pub fn take_open_request(&mut self) -> Option<String> {
+        self.store.data_mut().requests.open.take()
+    }
+
+    /// Every key it keeps in its store, in order, with its value.
+    #[must_use]
+    pub fn stored(&self) -> Vec<(String, String)> {
+        let storage = &self.store.data().storage;
+        let keys = storage.keys().into_iter();
+        keys.filter_map(|key| storage.get(&key).map(|value| (key, value))).collect()
+    }
+
+    /// What it logged since it was last asked.
+    pub fn take_logs(&mut self) -> Vec<String> {
+        std::mem::take(&mut self.store.data_mut().requests.logs)
+    }
+}
+
+/// The phone's world and WASI 0.2, which components from languages with a
+/// runtime import.
+fn linker(engine: &Engine) -> wasmtime::Result<Linker<AppState>> {
+    let mut linker = Linker::new(engine);
+    PhoneApp::add_to_linker::<AppState, HasSelf<AppState>>(&mut linker, |state| state)?;
+    wasmtime_wasi::p2::add_to_linker_sync(&mut linker)?;
+    Ok(linker)
+}

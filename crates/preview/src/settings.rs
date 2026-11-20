@@ -1,0 +1,130 @@
+//! What the preview shows an app as: the page's size, the theme, the
+//! language, and whether time stands still.
+
+use apphost::Context;
+use page::Viewport;
+use render::Rect;
+use serde::Serialize;
+
+/// The page of the phone in QEMU: its 536 by 1080 screen without the status
+/// bar (36) and the navigation bar (60).
+pub const PHONE_PAGE: (u32, u32) = (536, 984);
+/// The moment time stands still at, as on the phone in a test: 2026-11-10
+/// 12:00 in Tashkent.
+const FIXED_MILLIS: i64 = 1_794_294_000_000;
+/// The phone's time zone until its Settings can change it, and its offset
+/// in minutes east of UTC.
+const TIME_ZONE: &str = "Asia/Tashkent";
+const UTC_OFFSET: i32 = 5 * 60;
+/// The longest side a page may have: a phone's screen is far smaller.
+const MAX_SIDE: u32 = 4096;
+/// The longest a language tag may be (BCP 47's longest practical ones).
+const MAX_LOCALE: usize = 35;
+
+/// How the app is shown.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct Settings {
+    pub width: u32,
+    pub height: u32,
+    pub dark: bool,
+    /// The phone's language and region, BCP 47: `uz-UZ`.
+    pub locale: String,
+    /// Time stands still at the phone's test moment, for screens that are
+    /// the same each time.
+    pub fixed_time: bool,
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        let (width, height) = PHONE_PAGE;
+        Self { width, height, dark: false, locale: "en-US".to_owned(), fixed_time: false }
+    }
+}
+
+impl Settings {
+    /// What the system tells the app.
+    #[must_use]
+    pub fn context(&self) -> Context {
+        Context {
+            locale: self.locale.clone(),
+            time_zone: TIME_ZONE.to_owned(),
+            utc_offset: UTC_OFFSET,
+            fixed_millis: self.fixed_time.then_some(FIXED_MILLIS),
+            catalog: Vec::new(),
+        }
+    }
+
+    /// Where the page is drawn: the whole picture the preview shows.
+    #[must_use]
+    pub fn viewport(&self) -> Viewport {
+        Viewport {
+            rect: Rect::new(0.0, 0.0, self.width as f32, self.height as f32),
+            dark: self.dark,
+        }
+    }
+
+    /// Whether the app must start again to see `next`: it is told its
+    /// language and its clock as it starts.
+    #[must_use]
+    pub fn restarts_for(&self, next: &Settings) -> bool {
+        self.locale != next.locale || self.fixed_time != next.fixed_time
+    }
+}
+
+/// A page's size, `536x984`: none for one that is not, or is too large.
+#[must_use]
+pub fn size(text: &str) -> Option<(u32, u32)> {
+    let (width, height) = text.split_once(['x', '×'])?;
+    let side = |text: &str| text.trim().parse().ok().filter(|side| (1..=MAX_SIDE).contains(side));
+    Some((side(width)?, side(height)?))
+}
+
+/// Whether `text` can be a language tag: letters and digits in parts
+/// joined by `-`.
+#[must_use]
+pub fn is_locale(text: &str) -> bool {
+    !text.is_empty()
+        && text.len() <= MAX_LOCALE
+        && text
+            .split('-')
+            .all(|part| !part.is_empty() && part.bytes().all(|b| b.is_ascii_alphanumeric()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_size_is_a_width_by_a_height() {
+        assert_eq!(size("536x984"), Some((536, 984)));
+        assert_eq!(size("360×740"), Some((360, 740)));
+        assert_eq!(size("0x10"), None);
+        assert_eq!(size("100000x10"), None);
+        assert_eq!(size("536"), None);
+    }
+
+    #[test]
+    fn a_language_tag_is_letters_and_digits_joined_by_dashes() {
+        assert!(is_locale("uz-UZ"));
+        assert!(is_locale("en"));
+        assert!(!is_locale("uz--UZ"));
+        assert!(!is_locale("en US"));
+        assert!(!is_locale(""));
+    }
+
+    #[test]
+    fn the_language_and_the_clock_need_a_restart_and_the_theme_does_not() {
+        let settings = Settings::default();
+        let dark = Settings { dark: true, ..Settings::default() };
+        let uzbek = Settings { locale: "uz-UZ".to_owned(), ..Settings::default() };
+        assert!(!settings.restarts_for(&dark));
+        assert!(settings.restarts_for(&uzbek));
+    }
+
+    #[test]
+    fn fixed_time_is_the_phones_test_moment() {
+        let settings = Settings { fixed_time: true, ..Settings::default() };
+        assert_eq!(settings.context().fixed_millis, Some(FIXED_MILLIS));
+        assert_eq!(Settings::default().context().fixed_millis, None);
+    }
+}

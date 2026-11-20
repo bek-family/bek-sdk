@@ -1,0 +1,212 @@
+//! An app's page as the system shows it: its element tree, styled by its
+//! CSS and laid out by bek-host's DOM, drawn with `render`; the element a
+//! tap lands on; and scrolling.
+
+mod color;
+mod controls;
+mod images;
+mod painter;
+mod text;
+
+/// The element tree an app builds and edits through the `dom` interface.
+pub use bek_dom as dom;
+pub use images::Images;
+
+use bek_dom::css::Env;
+use bek_dom::{Document, NodeId};
+use render::{Canvas, Fonts, Rect};
+
+use crate::painter::Painter;
+use crate::text::Measure;
+
+/// Where on the screen a page is shown, and in which theme.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Viewport {
+    pub rect: Rect,
+    pub dark: bool,
+}
+
+impl Viewport {
+    /// What the page's CSS sees: its size and theme, on a touch screen.
+    #[must_use]
+    pub fn env(self) -> Env {
+        Env { width: self.rect.width, height: self.rect.height, dark: self.dark, hover: false }
+    }
+
+    /// A place on the screen as a place on the page.
+    fn to_page(self, x: f32, y: f32) -> (f32, f32) {
+        (x - self.rect.x, y - self.rect.y)
+    }
+}
+
+/// The page laid out for its viewport and drawn there, within it.
+pub fn draw(
+    document: &mut Document,
+    viewport: Viewport,
+    canvas: &mut Canvas,
+    fonts: &mut Fonts,
+    images: &Images,
+) {
+    lay_out(document, viewport, fonts, images);
+    let items = document.display_list();
+    canvas.push_clip(viewport.rect);
+    let origin = (viewport.rect.x, viewport.rect.y);
+    let mut painter = Painter { canvas, fonts, images, origin };
+    for item in &items {
+        painter.item(item);
+    }
+    painter.canvas.pop_clip();
+}
+
+/// The element under a place on the screen, by the page's last layout.
+pub fn element_at(
+    document: &mut Document,
+    viewport: Viewport,
+    fonts: &mut Fonts,
+    (x, y): (f32, f32),
+) -> Option<NodeId> {
+    let (x, y) = viewport.to_page(x, y);
+    document.hit(&Measure::new(fonts), x, y)
+}
+
+/// A tap at a place on the screen: the element under it clicked, as a
+/// browser clicks it. Whether there was one.
+pub fn tap(
+    document: &mut Document,
+    viewport: Viewport,
+    fonts: &mut Fonts,
+    (x, y): (f32, f32),
+) -> bool {
+    let (x, y) = viewport.to_page(x, y);
+    let Some(element) = document.hit(&Measure::new(fonts), x, y) else {
+        return false;
+    };
+    document.click(element, x, y);
+    true
+}
+
+/// The phone's Back given to the page, if it listens for it on its root:
+/// whether it did. A page that does not is left by Back.
+pub fn back(document: &mut Document) -> bool {
+    let listens = document
+        .node(dom::ROOT)
+        .and_then(dom::Node::element)
+        .is_some_and(|root| root.listeners.iter().any(|kind| kind == "back"));
+    if listens {
+        document.dispatch("back", dom::ROOT, "", 0.0, 0.0);
+    }
+    listens
+}
+
+/// The page's buttons by their words, each with the middle of its box on
+/// the screen, by the last layout: what a test taps.
+#[must_use]
+pub fn buttons(document: &Document, viewport: Viewport) -> Vec<(String, (f32, f32))> {
+    let Some(layout) = document.last_layout() else {
+        return Vec::new();
+    };
+    document
+        .query_all(dom::ROOT, "button")
+        .into_iter()
+        .filter_map(|button| {
+            let rect = layout.rect_of(button)?;
+            let middle =
+                (viewport.rect.x + rect.x + rect.w / 2.0, viewport.rect.y + rect.y + rect.h / 2.0);
+            Some((document.text_content(button).trim().to_owned(), middle))
+        })
+        .collect()
+}
+
+/// Scrolls what is under a place on the screen; whether anything moved.
+pub fn scroll_at(
+    document: &mut Document,
+    viewport: Viewport,
+    (x, y): (f32, f32),
+    (dx, dy): (f32, f32),
+) -> bool {
+    let (x, y) = viewport.to_page(x, y);
+    document.scroll_at(x, y, dx, dy)
+}
+
+fn lay_out(document: &mut Document, viewport: Viewport, fonts: &mut Fonts, images: &Images) {
+    let measure = Measure::new(fonts);
+    document.layout(&viewport.env(), &measure, &|handle| images.size(handle));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use render::Color;
+
+    /// A page of one red box 100 pixels high, and a button under it.
+    fn document() -> Document {
+        let mut document = Document::new();
+        let markup = "<div id='box'></div><button id='go'>Go</button>";
+        document.set_markup(dom::ROOT, markup).unwrap().unwrap();
+        let sheet = "body { margin: 0; } #box { height: 100px; background: #ff0000; } \
+                     button { height: 40px; width: 100%; }";
+        document.add_stylesheet(sheet).unwrap();
+        document
+    }
+
+    fn viewport() -> Viewport {
+        Viewport { rect: Rect::new(10.0, 20.0, 200.0, 300.0), dark: false }
+    }
+
+    #[test]
+    fn a_page_is_drawn_inside_its_viewport_only() {
+        let mut document = document();
+        let mut canvas = Canvas::new(240, 340);
+        canvas.clear(Color::BLACK);
+        draw(&mut document, viewport(), &mut canvas, &mut Fonts::new(), &Images::default());
+        assert_eq!(canvas.pixel(50, 70), Some(Color::rgb(0xFF_00_00)));
+        assert_eq!(canvas.pixel(5, 70), Some(Color::BLACK));
+    }
+
+    #[test]
+    fn back_goes_to_a_page_that_listens_for_it_only() {
+        let mut document = document();
+        assert!(!back(&mut document));
+        document.listen(dom::ROOT, "back").unwrap();
+        assert!(back(&mut document));
+        assert_eq!(document.take_events().len(), 1);
+    }
+
+    #[test]
+    fn a_tap_clicks_what_is_under_it() {
+        let mut document = document();
+        let mut fonts = Fonts::new();
+        let mut canvas = Canvas::new(240, 340);
+        draw(&mut document, viewport(), &mut canvas, &mut fonts, &Images::default());
+        let button = document.element_by_id("go").unwrap();
+        document.listen(button, "click").unwrap();
+        assert!(tap(&mut document, viewport(), &mut fonts, (100.0, 140.0)));
+        assert_eq!(document.take_events()[0].target, button);
+    }
+
+    #[test]
+    fn buttons_are_listed_by_their_words_where_they_are() {
+        let mut document = document();
+        let mut fonts = Fonts::new();
+        let mut canvas = Canvas::new(240, 340);
+        draw(&mut document, viewport(), &mut canvas, &mut fonts, &Images::default());
+        let buttons = buttons(&document, viewport());
+        assert_eq!(buttons.len(), 1);
+        let (words, middle) = buttons[0].clone();
+        assert_eq!(words, "Go");
+        let button = document.element_by_id("go");
+        assert_eq!(element_at(&mut document, viewport(), &mut fonts, middle), button);
+    }
+
+    #[test]
+    fn a_tap_lands_on_the_element_under_it() {
+        let mut document = document();
+        let mut fonts = Fonts::new();
+        let mut canvas = Canvas::new(240, 340);
+        draw(&mut document, viewport(), &mut canvas, &mut fonts, &Images::default());
+        let button = document.element_by_id("go").unwrap();
+        assert_eq!(element_at(&mut document, viewport(), &mut fonts, (100.0, 140.0)), Some(button));
+        let red = document.element_by_id("box").unwrap();
+        assert_eq!(element_at(&mut document, viewport(), &mut fonts, (100.0, 60.0)), Some(red));
+    }
+}

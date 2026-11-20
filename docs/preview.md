@@ -1,0 +1,57 @@
+# bek-preview
+
+`bek-preview` runs an app of Bek OS on the computer as the phone runs it, without an emulator. Its page is drawn by the phone's own crates (`bek-page`, `bek-render`), so what the preview shows is what the phone shows, pixel for pixel.
+
+```sh
+cargo install --git https://github.com/bek-family/bek-sdk bek-preview
+
+bek-preview app.component.wasm                     # live, at http://127.0.0.1:7300
+bek-preview shot app.component.wasm out.png tap:268,244 --tree   # one screen, after the steps
+```
+
+The app's manifest is `<name>.manifest` beside its component, or `--manifest <file>`. Its store is kept in a folder of the temporary one, or `--data <folder>`. `bek-preview --help` lists every option.
+
+## The page
+
+The page at `http://127.0.0.1:7300` shows the app in a phone. A click taps, a drag or the wheel scrolls, keys type into the field in focus, Esc is Back. The toolbar starts the app again (its store kept) or resets it (its store emptied), and changes the theme, the phone's language, the page's size, whether time stands still, and the zoom.
+
+Beside the phone:
+- **Elements:** the page's nodes. Inspect picks one on the screen; each shows its box and its computed style.
+- **Log:** what the app logged, and what the preview did (started, stopped and why, a new build).
+- **Store:** what the app keeps, by key.
+
+A new build of the component is taken once the file has stayed the same for a moment, and the app starts again with its store kept.
+
+## The API
+
+The page uses an API, and so can an editor, a test or an agent. It answers only on 127.0.0.1, and only to requests for `127.0.0.1` or `localhost`. A POST from another site's page in a browser is refused. Places are in the page's pixels.
+
+| Request | What it gives or does |
+| --- | --- |
+| `GET /api/state` | The state as JSON: `version`, `screen` (a new number when the pixels changed), `app` (`name`, `title`, `component`), `running`, `error`, `settings` (`width`, `height`, `dark`, `locale`, `fixed_time`), `timing` (`start`, `update`, `draw` in ms; `updates`), `last_log` |
+| `GET /api/state?after=N` | The same, once its version is past `N` (or after 20 seconds, as it is): a reader follows the app with it |
+| `GET /api/screen.png` | The page as the phone draws it |
+| `GET /api/tree` | The page's nodes as JSON: `id`, `depth`, `kind` (`element` with `tag`, `attributes`, `classes`, `listeners`, `value`, `focused`; or `text` with `text`), `rect` (`[x, y, width, height]` on the screen, scrolled), `style` |
+| `GET /api/tree.txt` | The same as text, a node a line: `#7 p.count @248,106 40x89 \| font-size: 64px` |
+| `GET /api/logs?after=N` | The log's lines after line `N`: `number`, `millis`, `source` (`app` or `preview`), `text` |
+| `GET /api/store` | The app's store: `[[key, value], …]` |
+| `POST /api/tap?x=&y=` | A tap |
+| `POST /api/scroll?x=&y=&dx=&dy=` | What is under `(x, y)` scrolled; a positive `dy` shows what is further down |
+| `POST /api/back` | The phone's Back |
+| `POST /api/type` | The body's text typed at the end of the field in focus |
+| `POST /api/key?name=` | `backspace` or `enter` |
+| `POST /api/reload` | The app started again, its store kept |
+| `POST /api/reset` | The app started again with its store emptied |
+| `POST /api/settings?…` | Any of `size=536x984`, `dark=true`, `locale=uz-UZ`, `fixed_time=true` |
+
+Every POST answers with the state once its effect is on the screen. A request it cannot do is answered `400` with why.
+
+```sh
+curl -s -X POST 'http://127.0.0.1:7300/api/tap?x=268&y=244'
+curl -s http://127.0.0.1:7300/api/tree.txt
+curl -s -o screen.png http://127.0.0.1:7300/api/screen.png
+```
+
+## In Karvon Studio
+
+Karvon's Bek OS Apps module runs bek-preview in its **Bek Preview** tool window. To open an app, right-click its component or its folder in Solution Explorer and choose **Preview on the Phone**. Claude Code works with the same preview through `bek_preview_open`, `bek_preview_screen`, `bek_preview_act` and `bek_preview_log`.
