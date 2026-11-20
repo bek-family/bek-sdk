@@ -83,6 +83,31 @@ impl Network {
     }
 }
 
+impl Network {
+    /// What `url` serves, for the embedder's own use (a repository it
+    /// trusts), not an app's: no origin is checked, the local network is
+    /// as `new` allowed it, and a body past `limit` bytes is refused. It
+    /// blocks: call it off the frames' thread.
+    ///
+    /// # Errors
+    ///
+    /// When there is no network, the server cannot be reached, it answers
+    /// other than 200, or the body is too large.
+    pub fn get(&self, url: &str, limit: u64) -> Result<Vec<u8>, String> {
+        let agent = self.agent.as_ref().ok_or("this phone has no network")?;
+        let origin = origin_of(url)?;
+        if is_local(&origin) && !self.allow_local {
+            return Err(format!("{origin} is this phone or its local network"));
+        }
+        let mut response = agent.get(url).call().map_err(|error| error.to_string())?;
+        if response.status() != 200 {
+            return Err(format!("{url} answered {}", response.status()));
+        }
+        let body = response.body_mut().with_config().limit(limit).read_to_vec();
+        body.map_err(|error| format!("reading {url}: {error}"))
+    }
+}
+
 /// One app's requests: the origins its manifest lists, those under way,
 /// and the answers come that it has not taken.
 pub struct Fetches {
