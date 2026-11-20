@@ -104,8 +104,25 @@ fn origin(app: &AppOptions) -> Origin {
     // the preview was started.
     let component = std::fs::canonicalize(&app.component).unwrap_or_else(|_| app.component.clone());
     let identity = Identity { name, title, component };
-    Origin { identity, data }
+    // An app with no manifest says nothing of what it needs: the preview
+    // lets it do everything, as one cannot be told from the other.
+    let needs = manifest.map_or_else(|| ALL_NEEDS.map(str::to_owned).to_vec(), |m| m.needs);
+    Origin { identity, data, needs }
 }
+
+/// Everything an app may need (the phone's world's interfaces say which),
+/// for one with no manifest.
+const ALL_NEEDS: [&str; 9] = [
+    "notify",
+    "background",
+    "telephony",
+    "messaging",
+    "location",
+    "contacts",
+    "alarm",
+    "files",
+    "camera",
+];
 
 /// `<name>.manifest` beside `<name>.component.wasm` or `<name>.wasm`.
 fn beside(component: &Path) -> Option<PathBuf> {

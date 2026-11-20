@@ -11,17 +11,38 @@ use crate::bindings::bek::phone::{
     alarm, audio, background, camera, contacts, files, location, messaging, notify, telephony,
     video,
 };
-use crate::state::AppState;
+use crate::state::{AppState, Notice};
 
 impl notify::Host for AppState {
     fn post(&mut self, title: String, text: String) -> wasmtime::Result<u32> {
-        self.requests.logs.push(format!("notify: {title}: {text}"));
-        Ok(0)
+        if !self.may("notify") {
+            self.requests.logs.push(NOT_NOTIFY.to_owned());
+            return Ok(0);
+        }
+        self.posted += 1;
+        let (title, text) = (cut(title, MAX_TITLE), cut(text, MAX_TEXT));
+        self.requests.notices.push(Notice::Post { id: self.posted, title, text });
+        Ok(self.posted)
     }
 
-    fn cancel(&mut self, _id: u32) -> wasmtime::Result<()> {
+    fn cancel(&mut self, id: u32) -> wasmtime::Result<()> {
+        if self.may("notify") {
+            self.requests.notices.push(Notice::Cancel { id });
+        }
         Ok(())
     }
+}
+
+/// What an app that may not notify is told, in its log, when it tries.
+const NOT_NOTIFY: &str = "notify: not posted: the app's manifest does not need notify";
+/// The most of a notification's title and of its text the phone keeps.
+const MAX_TITLE: usize = 256;
+const MAX_TEXT: usize = 2048;
+
+/// `text` cut to at most `max` bytes, at a character's edge.
+fn cut(mut text: String, max: usize) -> String {
+    text.truncate(text.floor_char_boundary(max));
+    text
 }
 
 impl background::Host for AppState {

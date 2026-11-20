@@ -39,6 +39,15 @@ pub struct CatalogEntry {
     pub publisher: String,
 }
 
+/// What an app asked of its notifications.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Notice {
+    /// A notification posted: its number, its title and its text.
+    Post { id: u32, title: String, text: String },
+    /// The app's notification of that number taken away.
+    Cancel { id: u32 },
+}
+
 /// What an app asked of the system since it was last asked.
 #[derive(Debug, Default)]
 pub struct Requests {
@@ -48,6 +57,8 @@ pub struct Requests {
     pub open: Option<String>,
     /// What it logged.
     pub logs: Vec<String>,
+    /// What it posted and cancelled, in order.
+    pub notices: Vec<Notice>,
 }
 
 /// The soonest an app's `request-frame` is honoured: one frame at 60 Hz.
@@ -59,6 +70,10 @@ pub struct AppState {
     pub storage: Storage,
     pub context: Context,
     pub requests: Requests,
+    /// What its manifest says it may do more than draw: `notify`, …
+    pub needs: Vec<String>,
+    /// The number of its last notification: each one's is new.
+    pub posted: u32,
     pub limits: StoreLimits,
     wasi: WasiCtx,
     table: ResourceTable,
@@ -66,17 +81,30 @@ pub struct AppState {
 
 impl AppState {
     #[must_use]
-    pub fn new(storage: Storage, context: Context, limits: StoreLimits) -> Self {
+    pub fn new(
+        storage: Storage,
+        context: Context,
+        needs: Vec<String>,
+        limits: StoreLimits,
+    ) -> Self {
         Self {
             document: Document::new(),
             images: Images::default(),
             storage,
             context,
             requests: Requests::default(),
+            needs,
+            posted: 0,
             limits,
             wasi: WasiCtx::builder().build(),
             table: ResourceTable::new(),
         }
+    }
+
+    /// Whether its manifest says it may do `what`.
+    #[must_use]
+    pub fn may(&self, what: &str) -> bool {
+        self.needs.iter().any(|need| need == what)
     }
 
     /// Milliseconds since 1970, as the app sees them.

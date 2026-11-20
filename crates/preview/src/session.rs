@@ -5,7 +5,7 @@ use std::fs;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
-use apphost::{App, Engine, Setup};
+use apphost::{App, Engine, Notice, Setup};
 use render::{Canvas, Color, Fonts};
 use serde::Serialize;
 
@@ -80,6 +80,8 @@ pub struct Identity {
 pub struct Origin {
     pub identity: Identity,
     pub data: PathBuf,
+    /// What it may do more than draw: its manifest's needs.
+    pub needs: Vec<String>,
 }
 
 pub struct Session {
@@ -216,7 +218,11 @@ impl Session {
         self.app = None;
         self.failure = None;
         let started = Instant::now();
-        let setup = Setup { data: self.origin.data.clone(), context: self.settings.context() };
+        let setup = Setup {
+            data: self.origin.data.clone(),
+            context: self.settings.context(),
+            needs: self.origin.needs.clone(),
+        };
         let app = fs::read(&self.origin.identity.component)
             .map_err(|error| format!("the component cannot be read: {error}"))
             .and_then(|bytes| {
@@ -284,6 +290,9 @@ impl Session {
         if let Some(source) = app.take_open_request() {
             self.log.push(Source::Preview, format!("the app asked to open {source}"));
         }
+        for notice in app.take_notices() {
+            self.log.push(Source::App, said(&notice));
+        }
         if let Err(error) = result {
             self.stop(error.to_string());
         }
@@ -349,6 +358,14 @@ impl OnPage<'_> {
             }
             Key::Enter => document.submit(field),
         }
+    }
+}
+
+/// A notification posted or cancelled, as the log says it.
+fn said(notice: &Notice) -> String {
+    match notice {
+        Notice::Post { id, title, text } => format!("notification {id}: {title}: {text}"),
+        Notice::Cancel { id } => format!("notification {id} cancelled"),
     }
 }
 

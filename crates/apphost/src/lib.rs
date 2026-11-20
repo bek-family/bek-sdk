@@ -19,7 +19,7 @@ use wasmtime::component::{Component, HasSelf, Linker};
 use wasmtime::{Config, Store, StoreLimitsBuilder};
 
 pub use manifest::Manifest;
-pub use state::{CatalogEntry, Context};
+pub use state::{CatalogEntry, Context, Notice};
 pub use wasmtime::Engine;
 
 use crate::bindings::PhoneApp;
@@ -77,6 +77,8 @@ pub struct Setup {
     /// The folder its own store is kept in.
     pub data: PathBuf,
     pub context: Context,
+    /// What its manifest says it may do more than draw: `notify`, …
+    pub needs: Vec<String>,
 }
 
 /// An app, running.
@@ -97,7 +99,7 @@ impl App {
             .map_err(|error| AppError::Compile(error.to_string()))?;
         let linker = linker(engine).map_err(|error| AppError::Compile(error.to_string()))?;
         let limits = StoreLimitsBuilder::new().memory_size(MAX_MEMORY).build();
-        let state = AppState::new(Storage::new(setup.data), setup.context, limits);
+        let state = AppState::new(Storage::new(setup.data), setup.context, setup.needs, limits);
         let mut store = Store::new(engine, state);
         store.limiter(|state| &mut state.limits);
         // Before instantiation too: a component may run code while it is
@@ -153,6 +155,12 @@ impl App {
         let storage = &self.store.data().storage;
         let keys = storage.keys().into_iter();
         keys.filter_map(|key| storage.get(&key).map(|value| (key, value))).collect()
+    }
+
+    /// What it posted and cancelled of its notifications since it was last
+    /// asked, in order.
+    pub fn take_notices(&mut self) -> Vec<Notice> {
+        std::mem::take(&mut self.store.data_mut().requests.notices)
     }
 
     /// What it logged since it was last asked.
