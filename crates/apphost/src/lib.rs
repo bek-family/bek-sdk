@@ -20,7 +20,7 @@ use wasmtime::component::{Component, HasSelf, Linker};
 use wasmtime::{Config, Store, StoreLimitsBuilder};
 
 pub use manifest::Manifest;
-pub use state::{CatalogEntry, Context, Notice};
+pub use state::{AlarmRequest, AlarmState, CatalogEntry, Context, Notice};
 pub use system::System;
 pub use wasmtime::Engine;
 
@@ -188,6 +188,35 @@ impl App {
     /// last asked.
     pub fn take_pin_request(&mut self) -> bool {
         std::mem::take(&mut self.store.data_mut().requests.change_pin)
+    }
+
+    /// When it asked to be woken since it was last asked, as now-millis
+    /// counts; 0 for no more wakes.
+    pub fn take_wake_request(&mut self) -> Option<i64> {
+        self.store.data_mut().requests.wake_at.take()
+    }
+
+    /// What it asked of its alarm since it was last asked, in order.
+    pub fn take_alarm_requests(&mut self) -> Vec<AlarmRequest> {
+        std::mem::take(&mut self.store.data_mut().requests.alarm)
+    }
+
+    /// Its alarm as the phone keeps it, for its `alarm` to read.
+    pub fn set_alarm_state(&mut self, alarm: AlarmState) {
+        self.store.data_mut().alarm = alarm;
+    }
+
+    /// Runs its `update` as a wake it asked for, off the screen: `woken`
+    /// says so while it runs.
+    ///
+    /// # Errors
+    ///
+    /// When it traps or runs past its time.
+    pub fn wake(&mut self) -> Result<(), AppError> {
+        self.store.data_mut().woken = true;
+        let result = self.update();
+        self.store.data_mut().woken = false;
+        result
     }
 
     /// What it logged since it was last asked.

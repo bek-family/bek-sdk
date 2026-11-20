@@ -51,6 +51,26 @@ pub enum Notice {
     Cancel { id: u32 },
 }
 
+/// What an app asked of its alarm.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum AlarmRequest {
+    /// Its alarm to ring at `at_millis` (as now-millis counts), `label`
+    /// under the time; 0 takes it away.
+    Set { at_millis: i64, label: String },
+    /// Its alarm rung now.
+    Ring { label: String },
+    /// Its alarm, ringing or snoozed, over.
+    Dismiss,
+}
+
+/// Its alarm as the phone keeps it: when it rings, and when a snoozed one
+/// rings again, as now-millis counts.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct AlarmState {
+    pub next: Option<i64>,
+    pub snoozed: Option<i64>,
+}
+
 /// What an app asked of the system since it was last asked.
 #[derive(Debug, Default)]
 pub struct Requests {
@@ -66,6 +86,10 @@ pub struct Requests {
     pub system_changed: bool,
     /// Whether it asked for the phone's pad to set a new PIN.
     pub change_pin: bool,
+    /// When it asked to be woken, as now-millis counts; 0 for no more.
+    pub wake_at: Option<i64>,
+    /// What it asked of its alarm, in order.
+    pub alarm: Vec<AlarmRequest>,
 }
 
 /// The soonest an app's `request-frame` is honoured: one frame at 60 Hz.
@@ -81,6 +105,10 @@ pub struct AppState {
     pub needs: Vec<String>,
     /// The number of its last notification: each one's is new.
     pub posted: u32,
+    /// Whether this update is a wake the app asked for (`background`).
+    pub woken: bool,
+    /// Its alarm, as the phone keeps it.
+    pub alarm: AlarmState,
     pub limits: StoreLimits,
     wasi: WasiCtx,
     table: ResourceTable,
@@ -102,6 +130,8 @@ impl AppState {
             requests: Requests::default(),
             needs,
             posted: 0,
+            woken: false,
+            alarm: AlarmState::default(),
             limits,
             wasi: WasiCtx::builder().build(),
             table: ResourceTable::new(),

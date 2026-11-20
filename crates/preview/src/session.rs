@@ -298,6 +298,13 @@ impl Session {
             self.settings.dark = system.dark;
             self.log.push(Source::App, format!("system: {system:?}"));
         }
+        if let Some(at) = app.take_wake_request() {
+            self.log
+                .push(Source::App, format!("background: wake at {at} (the preview wakes nothing)"));
+        }
+        for request in app.take_alarm_requests() {
+            self.log.push(Source::App, format!("alarm: {request:?} (the preview rings nothing)"));
+        }
         if app.take_pin_request() {
             self.log.push(Source::App, "system: the phone's pad asked for a new PIN");
         }

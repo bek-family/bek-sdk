@@ -11,7 +11,7 @@ use crate::bindings::bek::phone::{
     alarm, audio, background, camera, contacts, files, location, messaging, notify, telephony,
     video,
 };
-use crate::state::{AppState, Notice};
+use crate::state::{AlarmRequest, AlarmState, AppState, Notice};
 
 impl notify::Host for AppState {
     fn post(&mut self, title: String, text: String) -> wasmtime::Result<u32> {
@@ -46,12 +46,15 @@ fn cut(mut text: String, max: usize) -> String {
 }
 
 impl background::Host for AppState {
-    fn wake_at(&mut self, _at_millis: i64) -> wasmtime::Result<()> {
+    fn wake_at(&mut self, at_millis: i64) -> wasmtime::Result<()> {
+        if self.may("background") {
+            self.requests.wake_at = Some(at_millis.max(0));
+        }
         Ok(())
     }
 
     fn woken(&mut self) -> wasmtime::Result<bool> {
-        Ok(false)
+        Ok(self.woken)
     }
 }
 
@@ -97,24 +100,38 @@ impl contacts::Host for AppState {
 }
 
 impl alarm::Host for AppState {
-    fn ring(&mut self, _label: String) -> wasmtime::Result<bool> {
-        Ok(false)
+    fn ring(&mut self, label: String) -> wasmtime::Result<bool> {
+        if !self.may("alarm") {
+            return Ok(false);
+        }
+        self.requests.alarm.push(AlarmRequest::Ring { label: cut(label, MAX_TITLE) });
+        Ok(true)
     }
 
     fn snoozed(&mut self) -> wasmtime::Result<Option<i64>> {
-        Ok(None)
+        Ok(self.alarm.snoozed)
     }
 
     fn dismiss(&mut self) -> wasmtime::Result<()> {
+        if self.may("alarm") {
+            self.requests.alarm.push(AlarmRequest::Dismiss);
+            self.alarm = AlarmState::default();
+        }
         Ok(())
     }
 
-    fn set(&mut self, _at_millis: i64, _label: String) -> wasmtime::Result<bool> {
-        Ok(false)
+    fn set(&mut self, at_millis: i64, label: String) -> wasmtime::Result<bool> {
+        if !self.may("alarm") {
+            return Ok(false);
+        }
+        let at_millis = at_millis.max(0);
+        self.requests.alarm.push(AlarmRequest::Set { at_millis, label: cut(label, MAX_TITLE) });
+        self.alarm.next = (at_millis > 0).then_some(at_millis);
+        Ok(at_millis > 0)
     }
 
     fn next(&mut self) -> wasmtime::Result<Option<i64>> {
-        Ok(None)
+        Ok(self.alarm.next)
     }
 }
 
