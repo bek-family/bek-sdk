@@ -12,13 +12,13 @@ mod storage;
 mod store;
 mod system;
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use page::Images;
 use page::dom::Document;
 use wasmtime::component::{Component, HasSelf, Linker};
-use wasmtime::{Config, Store, StoreLimitsBuilder};
+use wasmtime::{Cache, CacheConfig, Config, Store, StoreLimitsBuilder};
 
 pub use net::{MAX_BODY, MAX_IN_FLIGHT, Network, origin_of};
 pub use package::Manifest;
@@ -56,14 +56,24 @@ pub enum AppError {
 }
 
 /// The engine every app is compiled by, with epoch interruption on and its
-/// clock ticking.
+/// clock ticking; what it compiles kept in `cache`, when given, so that an
+/// app compiled once (as it is installed) opens at once from then on.
+/// wasmtime keeps it, read back whole and checked, never mapped from the
+/// file: the folder may be one no program runs from.
 ///
 /// # Errors
 ///
-/// When wasmtime cannot set itself up on this machine.
-pub fn engine() -> Result<Engine, AppError> {
+/// When wasmtime cannot set itself up on this machine, or its cache in
+/// `cache`.
+pub fn engine(cache: Option<&Path>) -> Result<Engine, AppError> {
     let mut config = Config::new();
     config.epoch_interruption(true);
+    if let Some(folder) = cache {
+        let mut kept = CacheConfig::new();
+        kept.with_directory(folder);
+        let cache = Cache::new(kept).map_err(|error| AppError::Engine(error.to_string()))?;
+        config.cache(Some(cache));
+    }
     let engine = Engine::new(&config).map_err(|error| AppError::Engine(error.to_string()))?;
     let ticking = engine.clone();
     std::thread::Builder::new()
@@ -76,6 +86,18 @@ pub fn engine() -> Result<Engine, AppError> {
         })
         .map_err(|error| AppError::Engine(error.to_string()))?;
     Ok(engine)
+}
+
+/// `component` compiled by `engine`, as an app is when it starts: kept in
+/// the engine's cache, if it has one, for the app to start at once.
+///
+/// # Errors
+///
+/// When it is not a component the engine can compile.
+pub fn compile(engine: &Engine, component: &[u8]) -> Result<(), AppError> {
+    Component::from_binary(engine, component)
+        .map(drop)
+        .map_err(|error| AppError::Compile(error.to_string()))
 }
 
 /// What an app is started with.

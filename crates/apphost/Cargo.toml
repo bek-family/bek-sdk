@@ -10,7 +10,7 @@ publish.workspace = true
 
 [dependencies]
 # The same versions bek-host runs its mini-apps with.
-wasmtime = { version = "47", default-features = false, features = ["component-model", "cranelift", "runtime", "std", "parallel-compilation"] }
+wasmtime = { version = "47", default-features = false, features = ["cache", "component-model", "cranelift", "runtime", "std", "parallel-compilation"] }
 wasmtime-wasi = "47"
 image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
 thiserror = "2"

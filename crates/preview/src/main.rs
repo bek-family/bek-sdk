@@ -57,7 +57,7 @@ fn main() -> ExitCode {
 fn serve(app: AppOptions, port: u16) -> Result<(), String> {
     let listener = TcpListener::bind(("127.0.0.1", port))
         .map_err(|error| format!("port {port}: {error} (another with --port)"))?;
-    let engine = apphost::engine().map_err(|error| error.to_string())?;
+    let engine = apphost::engine(None).map_err(|error| error.to_string())?;
     let mut session = Session::new(engine, origin(&app), app.settings, Log::new(true));
     session.settle();
     let shared = Arc::new(Shared::default());

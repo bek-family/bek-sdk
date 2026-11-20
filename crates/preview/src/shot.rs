@@ -25,7 +25,7 @@ pub fn run(
     steps: &[Step],
     tree: bool,
 ) -> Result<(), String> {
-    let engine = apphost::engine().map_err(|error| error.to_string())?;
+    let engine = apphost::engine(None).map_err(|error| error.to_string())?;
     let mut session = Session::new(engine, origin, settings, Log::new(true));
     session.settle();
     for step in steps {
