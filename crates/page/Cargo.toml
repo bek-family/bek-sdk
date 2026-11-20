@@ -11,7 +11,7 @@ publish.workspace = true
 [dependencies]
 # bek-host's element tree, its CSS and its layout (bek-dom), which knows
 # nothing of a renderer: the page draws its display list with `render`.
-bek-dom = { git = "https://github.com/bek-family/bek-host", rev = "7ea8f4b1d862efd6ad96d7f221de4983643cda01" }
+bek-dom = { git = "https://github.com/bek-family/bek-host", rev = "64d840319316cc180a2f7a99814e3f00457907b7" }
 render = { package = "bek-render", path = "../render" }
 
 [lints]

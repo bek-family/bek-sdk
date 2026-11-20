@@ -13,14 +13,21 @@ The kit for writing apps of [Bek OS](https://github.com/bek-family), a phone sys
 | Path | What |
 | --- | --- |
 | `wit/` | The phone's world, `bek:phone`, over bek-host's `bek:host` (`wit/deps/bek-host`) |
-| `crates/sdk` | `bek-sdk`: the world as Rust, for an app to call the system through and to export itself with `bek_sdk::export!` |
+| `crates/sdk` | `bek-sdk`: the world as Rust, for an app to call the system through and to export itself with `bek_sdk::export!`; and Bek UI's widgets (`bek_sdk::ui`, `bek_sdk::run!`) |
 | `crates/preview` | `bek-preview`: an app run and drawn as on the phone, live in a browser or as one screen ([docs/preview.md](docs/preview.md)) |
 | `crates/apphost` | `bek-apphost`: the apps' host. It runs the phone's world in wasmtime, bounded in time and memory, and keeps manifests and each app's store |
 | `crates/page` | `bek-page`: an app's page drawn with `bek-render`. The page is bek-host's element tree (`bek-dom`): its CSS and its layout. Also taps, scrolling and Back |
 | `crates/render` | `bek-render`: drawing. Rounded boxes, borders, soft shadows, gradients, pictures and clips; text in Inter; icons from Material Symbols |
 | `assets/fonts` | Inter and Material Symbols, cut to what the phone uses, with their licenses and the script that makes them |
-| `examples/` | Example apps, built by `cargo xtask examples` |
+| `examples/` | Example apps, built by `cargo xtask examples`: `counter` (the DOM by hand), `gallery` (Bek UI's components in markup), `tasks` (Bek UI's widgets) |
 | `xtask/` | The project's tasks (`cargo xtask …`) |
+
+## Bek UI
+
+An app's UI is made of Bek UI's components, in either of two ways that look the same:
+
+- **In markup, from any language:** `<x-page>`, `<x-title>`, `<x-section>`, `<x-row>` (with `<x-tile>`, `<x-text>`, `<x-value>`), `<x-icon>`, `<x-card>`, `<x-chips>`/`<x-chip>`, `<x-tabs>`/`<x-tab>`, `<x-field>`, `<x-search>`, `<x-dialog>`, `<x-sheet>`, `<x-snackbar>`, `<x-fab>`, `<x-nav-bar>`/`<x-nav-item>`, `<x-avatar>`, `<x-badge>`, `<x-empty>`, buttons by weight (`class="filled|tonal|outlined|text"`), `<input type="checkbox" switch>`. The host styles them in the system's tokens, light and dark; icons are Material Symbols by name (`<x-icon>wifi</x-icon>`). `examples/gallery` shows each.
+- **With widgets, in Rust (`bek_sdk::ui`), as Flutter's:** a state, a view of widgets made from it (`page`, `section`, `ListTile`, `switch`, `field`, `chips`, `dialog`…), and messages that change it; the runtime changes the page only where the view differs. `examples/tasks` is an app written so.
 
 ## An app in Rust
 

@@ -1,4 +1,5 @@
-//! Bek OS apps in Rust: the phone's world (`wit/`) as Rust. An app calls
+//! Bek OS apps in Rust: the phone's world (`wit/`) as Rust, and Bek UI's
+//! widgets ([`ui`]) for an app written as Flutter's are. An app calls
 //! the system through its interfaces (`bek::host::dom`, `bek::phone::notify`,
 //! …) and exports its `init` and `update` with [`export!`]:
 //!
@@ -35,3 +36,5 @@ mod world {
 }
 
 pub use world::*;
+
+pub mod ui;

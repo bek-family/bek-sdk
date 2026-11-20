@@ -1,0 +1,110 @@
+<x-page>
+  <x-app-bar><x-icon>arrow_back</x-icon><span>Bek UI</span></x-app-bar>
+
+  <x-tabs>
+    <x-tab class="selected" data-page="lists">Lists</x-tab>
+    <x-tab data-page="controls">Controls</x-tab>
+    <x-tab data-page="more">More</x-tab>
+  </x-tabs>
+
+  <section class="page" id="lists">
+    <x-search><x-icon>search</x-icon><input type="text" placeholder="Search"></x-search>
+    <x-caption>Rows</x-caption>
+    <x-section>
+      <x-row class="link">
+        <x-tile style="--tint: var(--bek-blue)"><x-icon>wifi</x-icon></x-tile>
+        <x-text><b>Wi-Fi</b><small>Home network</small></x-text>
+        <x-icon class="chevron">chevron_right</x-icon>
+      </x-row>
+      <x-row>
+        <x-tile style="--tint: var(--bek-green)"><x-icon>battery_full</x-icon></x-tile>
+        <x-text><b>Battery</b><small>86%, about a day</small></x-text>
+        <x-value>86%</x-value>
+      </x-row>
+      <x-row>
+        <x-tile style="--tint: var(--bek-purple)"><x-icon>contrast</x-icon></x-tile>
+        <x-text><b>Dark theme</b><small>As the system</small></x-text>
+        <input type="checkbox" switch checked>
+      </x-row>
+    </x-section>
+    <x-caption>People</x-caption>
+    <x-section>
+      <x-row>
+        <x-avatar style="--tint: var(--bek-orange)">A</x-avatar>
+        <x-text><b>Aziza</b><small>See you at five</small></x-text>
+        <x-badge>2</x-badge>
+      </x-row>
+      <x-row>
+        <x-avatar style="--tint: var(--bek-teal)">B</x-avatar>
+        <x-text><b>Bobur</b><small>The photos are ready</small></x-text>
+        <x-value>12:04</x-value>
+      </x-row>
+    </x-section>
+  </section>
+
+  <section class="page hidden" id="controls">
+    <x-caption>Buttons</x-caption>
+    <x-card class="buttons">
+      <button class="filled" id="open-dialog">Filled</button>
+      <button class="tonal" id="open-sheet">Tonal</button>
+      <button class="outlined" id="show-snackbar">Outlined</button>
+      <button class="text">Text</button>
+    </x-card>
+    <x-caption>Chips</x-caption>
+    <x-card>
+      <x-chips>
+        <x-chip class="selected"><x-icon>check</x-icon>All</x-chip>
+        <x-chip>Photos</x-chip>
+        <x-chip>Videos</x-chip>
+        <x-chip>Documents</x-chip>
+      </x-chips>
+    </x-card>
+    <x-caption>Fields</x-caption>
+    <x-card>
+      <x-field><label>Name</label><input type="text" placeholder="Your name"></x-field>
+      <x-field><label>Phone</label><input type="tel" placeholder="+998 90 123 45 67"></x-field>
+    </x-card>
+    <x-caption>Sliders and progress</x-caption>
+    <x-card>
+      <input type="range" min="0" max="100" value="40">
+      <progress value="70" max="100"></progress>
+    </x-card>
+  </section>
+
+  <section class="page hidden" id="more">
+    <x-section>
+      <x-empty>
+        <x-icon>folder_open</x-icon>
+        <b>Nothing here yet</b>
+        <span>What you save shows here.</span>
+      </x-empty>
+    </x-section>
+  </section>
+
+  <x-dialog id="dialog" hidden>
+    <x-card>
+      <h2>Delete the photo?</h2>
+      <p>It goes from this phone. This cannot be undone.</p>
+      <x-actions>
+        <button class="text close">Cancel</button>
+        <button class="filled close">Delete</button>
+      </x-actions>
+    </x-card>
+  </x-dialog>
+
+  <x-sheet id="sheet" hidden>
+    <x-handle></x-handle>
+    <x-row class="link close"><x-tile style="--tint: var(--bek-blue)"><x-icon>share</x-icon></x-tile><x-text><b>Share</b></x-text></x-row>
+    <x-row class="link close"><x-tile style="--tint: var(--bek-red)"><x-icon>delete</x-icon></x-tile><x-text><b>Delete</b></x-text></x-row>
+  </x-sheet>
+
+  <x-snackbar id="snackbar" hidden><span>The photo was saved</span><button class="text close">Undo</button></x-snackbar>
+
+  <x-fab id="fab"><x-icon>add</x-icon></x-fab>
+
+  <x-nav-bar>
+    <x-nav-item class="selected"><x-icon>home</x-icon>Home</x-nav-item>
+    <x-nav-item><x-icon>search</x-icon>Search</x-nav-item>
+    <x-nav-item><x-icon>person</x-icon>Profile</x-nav-item>
+  </x-nav-bar>
+</x-page>

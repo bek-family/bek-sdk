@@ -1,0 +1,36 @@
+/* The gallery's own look; the rest is Bek UI's. */
+
+body {
+    margin: 0;
+}
+
+/* Room under the content for the navigation bar at the page's foot. */
+x-page {
+    padding-bottom: 96px;
+}
+
+.hidden {
+    display: none;
+}
+
+x-card.buttons {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
+}
+
+progress {
+    width: 100%;
+    margin-top: 16px;
+}
+
+input[type=range] {
+    width: 100%;
+}
+
+/* The floating button and the snackbar over the navigation bar, not on
+   it. */
+x-fab,
+x-snackbar {
+    bottom: 88px;
+}

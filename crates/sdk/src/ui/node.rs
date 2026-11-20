@@ -1,0 +1,135 @@
+//! A node of the UI an app describes: an element of Bek UI (or any tag),
+//! its attributes, its text or its children, and what the app is told when
+//! a person acts on it. Widgets build these; the runtime puts them on the
+//! page and keeps the page as the newest description says.
+
+use std::rc::Rc;
+
+/// What makes the app's message from an event's value (a field's text,
+/// "true" or "false" for a switch, a number for a slider; empty for a tap).
+pub type Handler<M> = Rc<dyn Fn(&str) -> M>;
+
+/// A node of the UI.
+pub struct Node<M> {
+    pub(crate) tag: &'static str,
+    pub(crate) attrs: Vec<(String, String)>,
+    pub(crate) text: Option<String>,
+    pub(crate) children: Vec<Node<M>>,
+    pub(crate) handlers: Vec<(&'static str, Handler<M>)>,
+}
+
+impl<M> Node<M> {
+    /// An element of `tag`, with nothing yet.
+    #[must_use]
+    pub fn new(tag: &'static str) -> Self {
+        Self { tag, attrs: Vec::new(), text: None, children: Vec::new(), handlers: Vec::new() }
+    }
+
+    /// An attribute set; one of the same name set before is replaced.
+    #[must_use]
+    pub fn attr(mut self, name: &str, value: impl Into<String>) -> Self {
+        let value = value.into();
+        match self.attrs.iter_mut().find(|(set, _)| set == name) {
+            Some((_, old)) => *old = value,
+            None => self.attrs.push((name.to_owned(), value)),
+        }
+        self
+    }
+
+    /// A class added to its classes.
+    #[must_use]
+    pub fn class(self, class: &str) -> Self {
+        let classes =
+            self.get("class").map_or_else(|| class.to_owned(), |old| format!("{old} {class}"));
+        self.attr("class", classes)
+    }
+
+    /// A class added when `on`.
+    #[must_use]
+    pub fn class_if(self, class: &str, on: bool) -> Self {
+        if on { self.class(class) } else { self }
+    }
+
+    /// A CSS custom property set in its style: `--tint`, a token or a color.
+    #[must_use]
+    pub fn var(self, name: &str, value: &str) -> Self {
+        let declaration = format!("{name}: {value}");
+        let style = self
+            .get("style")
+            .map_or_else(|| declaration.clone(), |old| format!("{old}; {declaration}"));
+        self.attr("style", style)
+    }
+
+    /// Its text: what it shows when it has no children.
+    #[must_use]
+    pub fn text(mut self, text: impl Into<String>) -> Self {
+        self.text = Some(text.into());
+        self
+    }
+
+    /// A child added at its end.
+    #[must_use]
+    pub fn child(mut self, child: impl Into<Node<M>>) -> Self {
+        self.children.push(child.into());
+        self
+    }
+
+    /// Children added at its end.
+    #[must_use]
+    pub fn children(mut self, children: impl IntoIterator<Item = Node<M>>) -> Self {
+        self.children.extend(children);
+        self
+    }
+
+    /// A child added if there is one.
+    #[must_use]
+    pub fn child_if(self, child: Option<Node<M>>) -> Self {
+        match child {
+            Some(child) => self.child(child),
+            None => self,
+        }
+    }
+
+    /// `make` turns an event of `kind` on it into the app's message.
+    #[must_use]
+    pub fn on(mut self, kind: &'static str, make: impl Fn(&str) -> M + 'static) -> Self {
+        self.handlers.push((kind, Rc::new(make)));
+        self
+    }
+
+    /// A tap on it sends `message`.
+    #[must_use]
+    pub fn on_tap(self, message: M) -> Self
+    where
+        M: Clone + 'static,
+    {
+        self.on("click", move |_| message.clone())
+    }
+
+    fn get(&self, name: &str) -> Option<&str> {
+        self.attrs.iter().find(|(set, _)| set == name).map(|(_, value)| value.as_str())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn classes_and_variables_add_up_and_attributes_are_replaced() {
+        let node: Node<()> =
+            Node::new("x-row").class("link").class_if("chosen", true).class_if("no", false);
+        let node = node.var("--tint", "red").var("--size", "2px").attr("id", "a").attr("id", "b");
+        assert_eq!(node.get("class"), Some("link chosen"));
+        assert_eq!(node.get("style"), Some("--tint: red; --size: 2px"));
+        assert_eq!(node.get("id"), Some("b"));
+    }
+
+    #[test]
+    fn a_handler_makes_the_message_from_the_events_value() {
+        let node: Node<String> = Node::new("input").on("input", |value| format!("typed {value}"));
+        let (kind, make) = &node.handlers[0];
+        assert_eq!(*kind, "input");
+        assert_eq!(make("hi"), "typed hi");
+    }
+}

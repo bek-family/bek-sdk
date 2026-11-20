@@ -1,0 +1,18 @@
+[package]
+name = "tasks"
+version = "0.1.0"
+edition = "2024"
+publish = false
+description = "An app written with Bek UI's widgets: tasks, done or not, added, filtered and cleared"
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+bek-sdk = { path = "../../crates/sdk" }
+
+[profile.release]
+opt-level = "s"
+panic = "abort"
+lto = true
+strip = true
