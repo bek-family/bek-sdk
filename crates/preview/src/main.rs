@@ -112,7 +112,8 @@ fn origin(app: &AppOptions) -> Origin {
 
 /// Everything an app may need (the phone's world's interfaces say which),
 /// for one with no manifest.
-const ALL_NEEDS: [&str; 9] = [
+const ALL_NEEDS: [&str; 10] = [
+    "storage",
     "notify",
     "background",
     "telephony",

@@ -76,7 +76,8 @@ pub fn engine() -> Result<Engine, AppError> {
 
 /// What an app is started with.
 pub struct Setup {
-    /// The folder its own store is kept in.
+    /// The folder its own store is kept in, when its manifest needs
+    /// `storage`; else the store is in memory.
     pub data: PathBuf,
     pub context: Context,
     /// What its manifest says it may do more than draw: `notify`, …
@@ -106,7 +107,8 @@ impl App {
             .map_err(|error| AppError::Compile(error.to_string()))?;
         let linker = linker(engine).map_err(|error| AppError::Compile(error.to_string()))?;
         let limits = StoreLimitsBuilder::new().memory_size(MAX_MEMORY).build();
-        let mut state = AppState::new(Storage::new(setup.data), setup.context, setup.needs, limits);
+        let storage = Storage::new(setup.data, setup.needs.iter().any(|need| need == "storage"));
+        let mut state = AppState::new(storage, setup.context, setup.needs, limits);
         (state.alarm, state.woken) = (setup.alarm, setup.woken);
         let mut store = Store::new(engine, state);
         store.limiter(|state| &mut state.limits);
