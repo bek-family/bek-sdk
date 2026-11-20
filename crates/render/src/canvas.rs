@@ -139,6 +139,30 @@ impl Canvas {
         self.clips.last().map_or_else(|| self.bounds(), |clip| clip.rect)
     }
 
+    /// The part of the canvas inside `rect`, to whole pixels, as a canvas of
+    /// its own; `None` when `rect` is not within it.
+    #[must_use]
+    pub fn cropped(&self, rect: Rect) -> Option<Canvas> {
+        let (x, y) = (rect.x.round() as i32, rect.y.round() as i32);
+        let (width, height) = (rect.width.round() as u32, rect.height.round() as u32);
+        let area = tiny_skia::IntRect::from_xywh(x, y, width, height)?;
+        // tiny-skia cuts out what of `rect` is on the canvas; a part sticking
+        // out is refused instead, so that a part is always the size asked.
+        let inside = area.right() <= self.pixmap.width() as i32
+            && area.bottom() <= self.pixmap.height() as i32
+            && x >= 0
+            && y >= 0;
+        inside
+            .then(|| self.pixmap.clone_rect(area))
+            .flatten()
+            .map(|pixmap| Self { pixmap, clips: Vec::new() })
+    }
+
+    /// Its pixels, for another canvas to draw.
+    pub(crate) fn pixmap(&self) -> &Pixmap {
+        &self.pixmap
+    }
+
     /// A path filled with a paint, within the clip.
     pub(crate) fn fill_path(&mut self, path: &Path, paint: &Paint<'_>, rule: FillRule) {
         let mask = self.clips.last().map(|clip| &clip.mask);

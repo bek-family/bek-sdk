@@ -1,9 +1,13 @@
 //! Pictures in memory (decoded photos, an app's images), drawn scaled onto
 //! the canvas.
 
-use tiny_skia::{FilterQuality, Pixmap, PixmapPaint, Transform};
+use tiny_skia::{
+    FillRule, FilterQuality, Paint, PathBuilder, Pattern, Pixmap, PixmapPaint, SpreadMode,
+    Transform,
+};
 
-use crate::{Canvas, Rect};
+use crate::shapes::push_rounded_rect;
+use crate::{Canvas, Corners, Rect};
 
 /// A picture, `width` by `height` pixels.
 pub struct Bitmap {
@@ -55,6 +59,30 @@ impl Canvas {
         };
         self.draw_pixmap(&bitmap.pixmap, paint, transform);
     }
+
+    /// Another canvas stretched over `rect`, its corners rounded, within
+    /// the clip: an app's last screen as a card.
+    pub fn draw_canvas(&mut self, source: &Canvas, rect: Rect, corners: impl Into<Corners>) {
+        if rect.is_empty() {
+            return;
+        }
+        let scale_x = rect.width / source.width() as f32;
+        let scale_y = rect.height / source.height() as f32;
+        let transform = Transform::from_row(scale_x, 0.0, 0.0, scale_y, rect.x, rect.y);
+        let shader = Pattern::new(
+            source.pixmap().as_ref(),
+            SpreadMode::Pad,
+            FilterQuality::Bilinear,
+            1.0,
+            transform,
+        );
+        let paint = Paint { shader, anti_alias: true, ..Paint::default() };
+        let mut builder = PathBuilder::new();
+        push_rounded_rect(&mut builder, rect, corners.into());
+        if let Some(path) = builder.finish() {
+            self.fill_path(&path, &paint, FillRule::Winding);
+        }
+    }
 }
 
 #[cfg(test)]
@@ -76,5 +104,29 @@ mod tests {
         canvas.draw_bitmap(&red, Rect::new(5.0, 5.0, 10.0, 10.0), 1.0);
         assert_eq!(canvas.pixel(10, 10), Some(Color::rgb(0xFF_00_00)));
         assert_eq!(canvas.pixel(2, 2), Some(Color::BLACK));
+    }
+
+    #[test]
+    fn a_canvas_drawn_smaller_covers_its_box_but_its_rounded_corners() {
+        let mut source = Canvas::new(40, 80);
+        source.clear(Color::rgb(0x00_00_FF));
+        let mut canvas = Canvas::new(40, 60);
+        canvas.clear(Color::BLACK);
+        canvas.draw_canvas(&source, Rect::new(10.0, 10.0, 20.0, 40.0), 6.0);
+        assert_eq!(canvas.pixel(20, 30), Some(Color::rgb(0x00_00_FF)));
+        assert_eq!(canvas.pixel(10, 10), Some(Color::BLACK), "a rounded corner");
+        assert_eq!(canvas.pixel(5, 30), Some(Color::BLACK));
+    }
+
+    #[test]
+    fn a_part_of_a_canvas_is_cut_out_whole() {
+        let mut canvas = Canvas::new(30, 30);
+        canvas.clear(Color::BLACK);
+        canvas.fill(Rect::new(10.0, 10.0, 10.0, 10.0), 0.0, Color::WHITE);
+        let part = canvas.cropped(Rect::new(10.0, 10.0, 10.0, 20.0)).unwrap();
+        assert_eq!((part.width(), part.height()), (10, 20));
+        assert_eq!(part.pixel(5, 5), Some(Color::WHITE));
+        assert_eq!(part.pixel(5, 15), Some(Color::BLACK));
+        assert!(canvas.cropped(Rect::new(25.0, 25.0, 10.0, 10.0)).is_none());
     }
 }
