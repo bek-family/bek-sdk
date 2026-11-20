@@ -90,11 +90,7 @@ fn serve(app: AppOptions, port: u16) -> Result<(), String> {
 /// The app's name and title, from its manifest when it has one, and where
 /// its store is kept.
 fn origin(app: &AppOptions) -> Origin {
-    let manifest_path = app.manifest.clone().or_else(|| beside(&app.component));
-    let manifest = manifest_path
-        .and_then(|path| std::fs::read_to_string(path).ok())
-        .map(|text| Manifest::parse(&text))
-        .filter(|manifest| !manifest.name.is_empty());
+    let manifest = manifest_of(app);
     let name = manifest.as_ref().map_or_else(|| file_name(&app.component), |m| m.name.clone());
     let language = app.settings.locale.split('-').next().unwrap_or_default();
     let title = manifest.as_ref().map_or_else(|| name.clone(), |m| m.title(language).to_owned());
@@ -125,6 +121,22 @@ const ALL_NEEDS: [&str; 10] = [
     "files",
     "camera",
 ];
+
+/// The app's manifest: the one given, or its package's own (bek-host's
+/// ADR-1), or `<name>.manifest` beside its component; none without a name.
+fn manifest_of(app: &AppOptions) -> Option<Manifest> {
+    let given = app.manifest.as_ref().and_then(|path| std::fs::read_to_string(path).ok());
+    let packed = || {
+        let component = std::fs::read(&app.component).ok()?;
+        Manifest::of_component(&component).ok()
+    };
+    let written = || std::fs::read_to_string(beside(&app.component)?).ok();
+    let manifest = match given {
+        Some(text) => Some(Manifest::parse(&text)),
+        None => packed().or_else(|| written().map(|text| Manifest::parse(&text))),
+    };
+    manifest.filter(|manifest| !manifest.name.is_empty())
+}
 
 /// `<name>.manifest` beside `<name>.component.wasm` or `<name>.wasm`.
 fn beside(component: &Path) -> Option<PathBuf> {
