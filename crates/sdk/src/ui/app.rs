@@ -33,6 +33,13 @@ pub trait App: Default + 'static {
     fn back(&self) -> Option<Self::Msg> {
         None
     }
+
+    /// What the app reads of the phone (its store, its settings, …) read
+    /// again, as the phone runs it, before it is given its page's events:
+    /// whether its state changed. Nothing, by default.
+    fn refresh(&mut self) -> bool {
+        false
+    }
 }
 
 /// An app running: its state, its page, what makes its messages, and
@@ -101,6 +108,7 @@ pub fn start<A: App>() {
         crate::bek::host::dom::add_stylesheet(A::style());
     }
     let mut runtime = Runtime::<A>::new();
+    runtime.app.refresh();
     runtime.render(&mut HostDom);
     RUNTIME.with_borrow_mut(|slot| *slot = Some(Box::new(runtime)));
 }
@@ -113,7 +121,7 @@ pub fn step<A: App>() {
         let Some(runtime) = slot.as_mut().and_then(|any| any.downcast_mut::<Runtime<A>>()) else {
             return;
         };
-        let mut changed = false;
+        let mut changed = runtime.app.refresh();
         for event in &events {
             changed |= runtime.answer(&event.kind, event.current, &event.value);
         }
