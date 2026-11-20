@@ -86,7 +86,7 @@ checksum = "2af50177e190e07a26ab74f8b1efbfe2ef87da2116221318cb1c2e82baf7de06"
 name = "bek-apphost"
 version = "0.1.0"
 dependencies = [
- "bek-manifest",
+ "bek-package",
  "bek-page",
  "bek-render",
  "image",
@@ -110,6 +110,17 @@ name = "bek-manifest"
 version = "0.1.0"
 source = "git+https://github.com/bek-family/bek-host?rev=4db26fb9076767d6e15008fd0a3d1f277f34949a#4db26fb9076767d6e15008fd0a3d1f277f34949a"
 dependencies = [
+ "ed25519-dalek",
+ "serde",
+ "serde_json",
+ "sha2",
+]
+
+[[package]]
+name = "bek-package"
+version = "0.1.0"
+dependencies = [
+ "bek-manifest",
  "ed25519-dalek",
  "serde",
  "serde_json",

@@ -16,9 +16,8 @@ image = { version = "0.25", default-features = false, features = ["png", "jpeg"]
 thiserror = "2"
 page = { package = "bek-page", path = "../page" }
 render = { package = "bek-render", path = "../render" }
-# An app's manifest and its publisher's signature, as its package carries
-# them: bek-host's ADR-1.
-bek-manifest = { git = "https://github.com/bek-family/bek-host", rev = "4db26fb9076767d6e15008fd0a3d1f277f34949a" }
+# An app's manifest, as its package carries it.
+package = { package = "bek-package", path = "../package" }
 ureq = { version = "3.5.2", default-features = false, features = ["rustls"] }
 webpki-root-certs = "1.0.12"
 

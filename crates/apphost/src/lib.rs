@@ -5,7 +5,6 @@
 mod bindings;
 mod dom;
 mod host_api;
-mod manifest;
 mod net;
 mod phone;
 mod state;
@@ -20,8 +19,8 @@ use page::dom::Document;
 use wasmtime::component::{Component, HasSelf, Linker};
 use wasmtime::{Config, Store, StoreLimitsBuilder};
 
-pub use manifest::Manifest;
 pub use net::{MAX_BODY, MAX_IN_FLIGHT, Network, origin_of};
+pub use package::Manifest;
 pub use state::{AlarmRequest, AlarmState, CatalogEntry, Context, Notice};
 pub use system::System;
 pub use wasmtime::Engine;

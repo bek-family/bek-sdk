@@ -116,16 +116,24 @@ impl Manifest {
     pub fn of_component(component: &[u8]) -> Result<Self, String> {
         let inspected = bek_manifest::inspect(component)?;
         let packed = inspected.manifest.ok_or("the app has no manifest")?;
+        let publisher = match inspected.signed_by {
+            SignedBy::Publisher(publisher) => publisher,
+            SignedBy::Nobody => String::new(),
+        };
+        Ok(Self::unpacked(packed, publisher))
+    }
+
+    /// The manifest a package's section holds, `publisher` having signed it.
+    #[must_use]
+    pub fn unpacked(packed: bek_manifest::Manifest, publisher: String) -> Self {
         let mut manifest = Self {
             name: packed.name,
             version: packed.version,
+            publisher,
             network: packed.permissions.iter().flat_map(network_of).collect(),
             needs: packed.permissions.iter().filter_map(named).collect(),
             ..Self::default()
         };
-        if let SignedBy::Publisher(publisher) = inspected.signed_by {
-            manifest.publisher = publisher;
-        }
         let texts = |default: String, of: fn(&Translation) -> &String| {
             let translated = packed
                 .translations
@@ -136,7 +144,7 @@ impl Manifest {
         };
         manifest.titles = texts(packed.display_name, |translation| &translation.display_name);
         manifest.abouts = texts(packed.description, |translation| &translation.description);
-        Ok(manifest)
+        manifest
     }
 }
 

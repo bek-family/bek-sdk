@@ -1,0 +1,21 @@
+[package]
+name = "bek-package"
+description = "An app's package and its repository: the manifest it carries, the signed index it is listed in, and the checks a phone makes before it installs one"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+# An app's manifest and its publisher's signature, as its package carries
+# them: bek-host's ADR-1.
+bek-manifest = { git = "https://github.com/bek-family/bek-host", rev = "4db26fb9076767d6e15008fd0a3d1f277f34949a" }
+ed25519-dalek = "2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.10"
+
+[lints]
+workspace = true
