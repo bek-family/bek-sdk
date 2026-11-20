@@ -130,6 +130,9 @@ more_horiz e5d3
 more_vert e5d4
 movie e404
 music_note e405
+network_wifi_1_bar ebe4
+network_wifi_2_bar ebd6
+network_wifi_3_bar ebe1
 new_releases ef76
 note_add e89c
 notes e26c
@@ -185,6 +188,8 @@ shopping_bag f1cc
 shuffle e043
 signal_cellular_alt e202
 signal_cellular_off e1d0
+signal_wifi_0_bar f0b0
+signal_wifi_4_bar f065
 sim_card e32b
 skip_next e044
 skip_previous e045
