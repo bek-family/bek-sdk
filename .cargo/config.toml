@@ -1,2 +1,7 @@
 [alias]
 xtask = "run --quiet --package xtask --"
+
+[net]
+# The bek-family repositories are private: cargo fetches them with git
+# itself, which has the credentials.
+git-fetch-with-cli = true
