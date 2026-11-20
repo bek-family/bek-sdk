@@ -180,6 +180,13 @@ impl App {
         self.store.data_mut().requests.frame_at = Some(Instant::now());
     }
 
+    /// The phone as it is now, given to it before it runs: what its
+    /// `locale`, `time-zone`, `utc-offset`, `list-apps` and `system` read,
+    /// once the phone's language or time zone changed while it was open.
+    pub fn set_context(&mut self, context: Context) {
+        self.store.data_mut().context = context;
+    }
+
     /// The phone's settings, as they are now, given to it before it runs:
     /// what its `system` reads.
     pub fn set_system(&mut self, system: System) {
