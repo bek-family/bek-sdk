@@ -165,6 +165,12 @@ impl App {
         std::mem::take(&mut self.store.data_mut().requests.notices)
     }
 
+    /// An update asked for now, with no event: what it was given changed
+    /// (the phone's settings), and its page should say so.
+    pub fn refresh(&mut self) {
+        self.store.data_mut().requests.frame_at = Some(Instant::now());
+    }
+
     /// The phone's settings, as they are now, given to it before it runs:
     /// what its `system` reads.
     pub fn set_system(&mut self, system: System) {
