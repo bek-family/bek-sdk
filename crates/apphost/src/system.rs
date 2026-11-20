@@ -2,7 +2,7 @@
 //! from what the phone gave the app, checked and changed there when the
 //! app sets one, for the phone to take after the app's update.
 
-use crate::bindings::bek::phone::system::{Host, Setting};
+use crate::bindings::bek::phone::system::{self, Host, Setting};
 use crate::state::AppState;
 
 /// The languages the phone speaks.
@@ -28,7 +28,38 @@ pub struct System {
     pub has_pin: bool,
     /// What the phone is, a line each: a name and a value.
     pub about: Vec<(String, String)>,
+    /// The Wi-Fi networks heard, the strongest first, and what the Wi-Fi
+    /// is doing, in words.
+    pub wifi_networks: Vec<WifiNetwork>,
+    pub wifi_status: String,
 }
+
+/// A Wi-Fi network the phone's radio hears.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct WifiNetwork {
+    pub name: String,
+    pub secured: bool,
+    /// 0 to 4 bars.
+    pub strength: u8,
+    pub connected: bool,
+}
+
+/// What Settings asked of the phone's Wi-Fi.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum WifiAsk {
+    Scan,
+    /// The network named joined with its passphrase, empty for an open one.
+    Join {
+        name: String,
+        passphrase: String,
+    },
+}
+
+/// The most Wi-Fi asks an app may leave untaken, and the longest name and
+/// passphrase in one (Wi-Fi's own bounds: 32 and 63 bytes).
+const MAX_ASKS: usize = 8;
+const MAX_NAME: usize = 32;
+const MAX_PASSPHRASE: usize = 63;
 
 impl Default for System {
     fn default() -> Self {
@@ -41,6 +72,8 @@ impl Default for System {
             time_zone: "Asia/Tashkent".to_owned(),
             has_pin: false,
             about: Vec::new(),
+            wifi_networks: Vec::new(),
+            wifi_status: String::new(),
         }
     }
 }
@@ -134,6 +167,42 @@ impl Host for AppState {
 
     fn about(&mut self) -> wasmtime::Result<Vec<(String, String)>> {
         Ok(self.context.system.about.clone())
+    }
+
+    fn wifi_networks(&mut self) -> wasmtime::Result<Vec<system::WifiNetwork>> {
+        let networks = self.context.system.wifi_networks.iter().cloned();
+        Ok(networks
+            .map(|WifiNetwork { name, secured, strength, connected }| system::WifiNetwork {
+                name,
+                secured,
+                strength,
+                connected,
+            })
+            .collect())
+    }
+
+    fn wifi_status(&mut self) -> wasmtime::Result<String> {
+        Ok(self.context.system.wifi_status.clone())
+    }
+
+    fn wifi_scan(&mut self) -> wasmtime::Result<()> {
+        self.ask_wifi(WifiAsk::Scan);
+        Ok(())
+    }
+
+    fn wifi_join(&mut self, name: String, passphrase: String) -> wasmtime::Result<()> {
+        if name.len() <= MAX_NAME && passphrase.len() <= MAX_PASSPHRASE {
+            self.ask_wifi(WifiAsk::Join { name, passphrase });
+        }
+        Ok(())
+    }
+}
+
+impl AppState {
+    fn ask_wifi(&mut self, ask: WifiAsk) {
+        if self.may("system") && self.requests.wifi.len() < MAX_ASKS {
+            self.requests.wifi.push(ask);
+        }
     }
 }
 

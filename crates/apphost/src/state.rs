@@ -13,7 +13,7 @@ use wasmtime_wasi::{WasiCtx, WasiCtxView, WasiView};
 use crate::net::Fetches;
 use crate::storage::Storage;
 use crate::store::{StoreAsk, StoreView};
-use crate::system::System;
+use crate::system::{System, WifiAsk};
 
 /// What the system tells an app about where it runs.
 #[derive(Clone, Debug)]
@@ -94,6 +94,8 @@ pub struct Requests {
     pub alarm: Vec<AlarmRequest>,
     /// What it asked of the phone's store, in order.
     pub store: Vec<StoreAsk>,
+    /// What it asked of the phone's Wi-Fi, in order (`system`).
+    pub wifi: Vec<WifiAsk>,
 }
 
 /// The soonest an app's `request-frame` is honoured: one frame at 60 Hz.

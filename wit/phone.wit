@@ -276,6 +276,29 @@ interface system {
     /// What the phone is, a line each: its model, its system, its kernel,
     /// its screen.
     about: func() -> list<tuple<string, string>>;
+
+    /// A Wi-Fi network the phone's radio hears.
+    record wifi-network {
+        name: string,
+        /// Whether it asks for a passphrase.
+        secured: bool,
+        /// How strong it is heard: 0 to 4 bars.
+        strength: u8,
+        /// Whether the phone is joined to it.
+        connected: bool,
+    }
+
+    /// The networks the radio heard when it last looked, the strongest
+    /// first.
+    wifi-networks: func() -> list<wifi-network>;
+    /// What the phone's Wi-Fi is doing, in words: "Connected to Home ·
+    /// 192.168.1.5", "Looking for networks…", or why it could not join.
+    wifi-status: func() -> string;
+    /// The radio looks for networks again.
+    wifi-scan: func();
+    /// The network named joined with its passphrase, "" for an open one;
+    /// the phone keeps it, to join it again.
+    wifi-join: func(name: string, passphrase: string);
 }
 
 /// The phone's store, for its Store app: what the phone's repository
