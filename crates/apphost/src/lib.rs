@@ -81,6 +81,11 @@ pub struct Setup {
     pub context: Context,
     /// What its manifest says it may do more than draw: `notify`, …
     pub needs: Vec<String>,
+    /// Its alarm as the phone keeps it, for its `alarm` to read.
+    pub alarm: AlarmState,
+    /// Whether it is started as a wake it asked for (`background`): its
+    /// `init` then reads `woken` as true.
+    pub woken: bool,
 }
 
 /// An app, running.
@@ -101,7 +106,8 @@ impl App {
             .map_err(|error| AppError::Compile(error.to_string()))?;
         let linker = linker(engine).map_err(|error| AppError::Compile(error.to_string()))?;
         let limits = StoreLimitsBuilder::new().memory_size(MAX_MEMORY).build();
-        let state = AppState::new(Storage::new(setup.data), setup.context, setup.needs, limits);
+        let mut state = AppState::new(Storage::new(setup.data), setup.context, setup.needs, limits);
+        (state.alarm, state.woken) = (setup.alarm, setup.woken);
         let mut store = Store::new(engine, state);
         store.limiter(|state| &mut state.limits);
         // Before instantiation too: a component may run code while it is
@@ -110,6 +116,7 @@ impl App {
         let world = PhoneApp::instantiate(&mut store, &component, &linker)
             .and_then(|world| world.call_init(&mut store).map(|()| world))
             .map_err(|error| AppError::Start(format!("{error:#}")))?;
+        store.data_mut().woken = false;
         Ok(Self { store, world })
     }
 

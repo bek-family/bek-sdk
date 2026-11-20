@@ -5,7 +5,7 @@ use std::fs;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
-use apphost::{App, Engine, Notice, Setup};
+use apphost::{AlarmState, App, Engine, Notice, Setup};
 use render::{Canvas, Color, Fonts};
 use serde::Serialize;
 
@@ -222,6 +222,8 @@ impl Session {
             data: self.origin.data.clone(),
             context: self.settings.context(),
             needs: self.origin.needs.clone(),
+            alarm: AlarmState::default(),
+            woken: false,
         };
         let app = fs::read(&self.origin.identity.component)
             .map_err(|error| format!("the component cannot be read: {error}"))
