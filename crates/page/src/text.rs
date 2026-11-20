@@ -1,10 +1,14 @@
 //! Text of a page as `render` lays it out: bek-host's paragraphs turned into
-//! rich text, and measured for its layout.
+//! rich text, and measured for its layout. Text set in the icon font
+//! (`font-family: icons`) is icons by their names, drawn from Material
+//! Symbols.
 
+use std::borrow::Cow;
 use std::cell::RefCell;
 use std::collections::HashMap;
 
 use bek_dom::layout::{self, Paragraph};
+use bek_dom::style::IconFont;
 use render::{Align, Face, Flow, FontWeight, Fonts, Span, SpanStyle};
 
 use crate::color;
@@ -63,13 +67,13 @@ pub fn flow_of(paragraph: &Paragraph) -> Flow {
 
 /// A page's paragraph as rich text: each run's text and look.
 pub struct Rich<'a> {
-    texts: Vec<&'a str>,
+    texts: Vec<Cow<'a, str>>,
     styles: Vec<SpanStyle>,
 }
 
 impl<'a> Rich<'a> {
     pub fn of(paragraph: &'a Paragraph) -> Self {
-        let texts = paragraph.runs.iter().map(|run| run.text.as_str()).collect();
+        let texts = paragraph.runs.iter().map(|run| text_of(&run.text, run.font.icons)).collect();
         let styles = paragraph.runs.iter().map(|run| style_of(&run.font)).collect();
         Self { texts, styles }
     }
@@ -77,6 +81,16 @@ impl<'a> Rich<'a> {
     pub fn spans(&self) -> Vec<Span<'_>> {
         self.texts.iter().zip(&self.styles).map(|(text, &style)| Span { text, style }).collect()
     }
+}
+
+/// A run's text as it is drawn: in the icon font, each word an icon's
+/// name, the icon's glyph; a name the font has not is kept as it is.
+fn text_of(text: &str, icons: IconFont) -> Cow<'_, str> {
+    if icons == IconFont::None {
+        return Cow::Borrowed(text);
+    }
+    let glyph = |name: &str| render::icon_char(name).map_or_else(|| name.to_owned(), String::from);
+    Cow::Owned(text.split_whitespace().map(glyph).collect())
 }
 
 /// A run's font as a span's look. The system's typeface has no italic
@@ -91,11 +105,28 @@ pub fn style_of(font: &layout::Font) -> SpanStyle {
         letter_spacing: font.letter_spacing,
         underline: font.decoration & bek_dom::style::UNDERLINE != 0,
         line_through: font.decoration & bek_dom::style::LINE_THROUGH != 0,
-        face: Face::Text,
+        face: match font.icons {
+            IconFont::None => Face::Text,
+            IconFont::Outlined => Face::Icons,
+            IconFont::Filled => Face::FilledIcons,
+        },
     }
 }
 
 /// A placeholder's look: the field's own, faded.
 pub fn faded(style: SpanStyle) -> SpanStyle {
     SpanStyle { color: style.color.with_alpha(style.color.alpha / 2), ..style }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn text_in_the_icon_font_is_its_icons_glyphs() {
+        let wifi = render::icon_char("wifi").unwrap();
+        assert_eq!(text_of(" wifi ", IconFont::Outlined), wifi.to_string());
+        assert_eq!(text_of("wifi", IconFont::None), "wifi");
+        assert_eq!(text_of("no-such-icon", IconFont::Filled), "no-such-icon");
+    }
 }

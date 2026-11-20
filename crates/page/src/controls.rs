@@ -31,7 +31,10 @@ pub fn draw(painter: &mut Painter<'_>, item: &Item) {
             let choice = options.get(*selected).map_or("", String::as_str);
             select(painter, painter.place(rect), choice, font);
         }
-        Item::Check { rect, checked, radio, mark } => {
+        Item::Check { rect, checked, switch: true, .. } => {
+            knob(painter, painter.place(rect), *checked);
+        }
+        Item::Check { rect, checked, radio, mark, .. } => {
             if *checked {
                 check(painter, painter.place(rect), *radio, color::of(*mark));
             }
@@ -93,6 +96,23 @@ fn select(painter: &mut Painter<'_>, rect: Rect, choice: &str, font: &layout::Fo
     let triangle =
         [(x - arrow, y - arrow / 2.0), (x + arrow, y - arrow / 2.0), (x, y + arrow / 2.0)];
     painter.canvas.fill_polygon(&triangle, style.color);
+}
+
+/// A switch's knob on its track (the box, drawn by its style): white, a
+/// little shadow under it, at the right when it is on.
+fn knob(painter: &mut Painter<'_>, track: Rect, on: bool) {
+    let inset = track.height / 2.0;
+    let x = if on { track.right() - inset } else { track.x + inset };
+    let radius = track.height * 0.4;
+    let disc = Rect::centered(x, track.center_y(), 2.0 * radius);
+    let shadow = render::Shadow {
+        offset: (0.0, radius * 0.1),
+        blur: radius * 0.3,
+        spread: 0.0,
+        color: Color::argb(0x33_00_00_00),
+    };
+    painter.canvas.shadow(disc, radius, shadow);
+    painter.canvas.fill(disc, radius, Color::WHITE);
 }
 
 /// A radio's dot, or a checkbox's tick.

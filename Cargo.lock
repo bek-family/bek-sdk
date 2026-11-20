@@ -85,7 +85,7 @@ dependencies = [
 [[package]]
 name = "bek-dom"
 version = "1.1.0-beta.1"
-source = "git+https://github.com/bek-family/bek-host?rev=61e0d039533678e540f87bf62c3b8d151650d7b7#61e0d039533678e540f87bf62c3b8d151650d7b7"
+source = "git+https://github.com/bek-family/bek-host?rev=7ea8f4b1d862efd6ad96d7f221de4983643cda01#7ea8f4b1d862efd6ad96d7f221de4983643cda01"
 dependencies = [
  "taffy",
 ]
