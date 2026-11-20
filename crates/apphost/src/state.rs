@@ -10,6 +10,7 @@ use wasmtime::StoreLimits;
 use wasmtime::component::ResourceTable;
 use wasmtime_wasi::{WasiCtx, WasiCtxView, WasiView};
 
+use crate::calls::{PhoneAsk, PhoneView};
 use crate::net::Fetches;
 use crate::storage::Storage;
 use crate::store::{StoreAsk, StoreView};
@@ -96,6 +97,8 @@ pub struct Requests {
     pub store: Vec<StoreAsk>,
     /// What it asked of the phone's Wi-Fi, in order (`system`).
     pub wifi: Vec<WifiAsk>,
+    /// What it dialed and sent, in order.
+    pub phone: Vec<PhoneAsk>,
 }
 
 /// The soonest an app's `request-frame` is honoured: one frame at 60 Hz.
@@ -119,6 +122,8 @@ pub struct AppState {
     pub alarm: AlarmState,
     /// The phone's store, for its Store app (`store`).
     pub store: StoreView,
+    /// The phone's calls, messages and place.
+    pub phone: PhoneView,
     pub limits: StoreLimits,
     wasi: WasiCtx,
     table: ResourceTable,
@@ -145,6 +150,7 @@ impl AppState {
             woken: false,
             alarm: AlarmState::default(),
             store: StoreView::default(),
+            phone: PhoneView::default(),
             limits,
             wasi: WasiCtx::builder().build(),
             table: ResourceTable::new(),

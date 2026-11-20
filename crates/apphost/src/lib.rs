@@ -3,6 +3,7 @@
 //! interfaces of `wit/` and bounded in time and memory.
 
 mod bindings;
+mod calls;
 mod dom;
 mod host_api;
 mod net;
@@ -20,6 +21,7 @@ use page::dom::Document;
 use wasmtime::component::{Component, HasSelf, Linker};
 use wasmtime::{Cache, CacheConfig, Config, Store, StoreLimitsBuilder};
 
+pub use calls::{CallRecord, MessageRecord, PhoneAsk, PhoneView};
 pub use net::{MAX_BODY, MAX_IN_FLIGHT, Network, origin_of};
 pub use package::Manifest;
 pub use state::{AlarmRequest, AlarmState, CatalogEntry, Context, Notice};
@@ -219,6 +221,18 @@ impl App {
     /// once the phone's language or time zone changed while it was open.
     pub fn set_context(&mut self, context: Context) {
         self.store.data_mut().context = context;
+    }
+
+    /// The phone's calls, messages and place as they are now, given to it
+    /// before it runs: what its `telephony`, `messaging` and `location`
+    /// read.
+    pub fn set_phone(&mut self, phone: PhoneView) {
+        self.store.data_mut().phone = phone;
+    }
+
+    /// What it dialed and sent since it was last asked, in order.
+    pub fn take_phone_asks(&mut self) -> Vec<PhoneAsk> {
+        std::mem::take(&mut self.store.data_mut().requests.phone)
     }
 
     /// The phone's store as it is now, given to it before it runs: what

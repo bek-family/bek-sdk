@@ -1,6 +1,6 @@
 //! What the phone gives an app more than bek-host does: notifications,
-//! wakes, calls, messages, its place, contacts, alarms, the shared files,
-//! the camera, sound and video.
+//! wakes, contacts, alarms, the shared files, the camera, sound and video
+//! (calls, messages and the phone's place are in `calls`).
 //!
 //! The services behind them come in the next sprints (docs/plan.md, R3 and
 //! R4). Until then each answers as a phone without that service would:
@@ -8,8 +8,7 @@
 //! it worked.
 
 use crate::bindings::bek::phone::{
-    alarm, audio, background, camera, contacts, files, location, messaging, notify, telephony,
-    video,
+    alarm, audio, background, camera, contacts, files, notify, video,
 };
 use crate::state::{AlarmRequest, AlarmState, AppState, Notice};
 
@@ -55,33 +54,6 @@ impl background::Host for AppState {
 
     fn woken(&mut self) -> wasmtime::Result<bool> {
         Ok(self.woken)
-    }
-}
-
-impl telephony::Host for AppState {
-    fn dial(&mut self, number: String) -> wasmtime::Result<()> {
-        self.requests.logs.push(format!("dial: {number}"));
-        Ok(())
-    }
-
-    fn history(&mut self) -> wasmtime::Result<Vec<telephony::Call>> {
-        Ok(Vec::new())
-    }
-}
-
-impl messaging::Host for AppState {
-    fn list(&mut self) -> wasmtime::Result<Vec<messaging::Message>> {
-        Ok(Vec::new())
-    }
-
-    fn send(&mut self, _number: String, _text: String) -> wasmtime::Result<()> {
-        Ok(())
-    }
-}
-
-impl location::Host for AppState {
-    fn position(&mut self) -> wasmtime::Result<Option<location::Place>> {
-        Ok(None)
     }
 }
 
