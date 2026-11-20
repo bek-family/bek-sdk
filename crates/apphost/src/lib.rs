@@ -26,7 +26,7 @@ pub use net::{MAX_BODY, MAX_IN_FLIGHT, Network, origin_of};
 pub use package::Manifest;
 pub use state::{AlarmRequest, AlarmState, CatalogEntry, Context, Notice};
 pub use store::{Activity, Listed, StoreAsk, StoreView};
-pub use system::{System, WifiAsk, WifiNetwork};
+pub use system::{System, SystemAsk, WifiNetwork};
 pub use wasmtime::Engine;
 
 use crate::bindings::PhoneApp;
@@ -241,10 +241,10 @@ impl App {
         self.store.data_mut().store = store;
     }
 
-    /// What it asked of the phone's Wi-Fi since it was last asked, in
-    /// order.
-    pub fn take_wifi_asks(&mut self) -> Vec<WifiAsk> {
-        std::mem::take(&mut self.store.data_mut().requests.wifi)
+    /// What it asked of the phone's Wi-Fi and updates since it was last
+    /// asked, in order.
+    pub fn take_system_asks(&mut self) -> Vec<SystemAsk> {
+        std::mem::take(&mut self.store.data_mut().requests.system)
     }
 
     /// What it asked of the phone's store since it was last asked, in

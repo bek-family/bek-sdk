@@ -32,6 +32,8 @@ pub struct System {
     /// is doing, in words.
     pub wifi_networks: Vec<WifiNetwork>,
     pub wifi_status: String,
+    /// The newer system's version the repository has, if it has one.
+    pub system_update: Option<String>,
 }
 
 /// A Wi-Fi network the phone's radio hears.
@@ -44,18 +46,21 @@ pub struct WifiNetwork {
     pub connected: bool,
 }
 
-/// What Settings asked of the phone's Wi-Fi.
+/// What Settings asked of the phone: of its Wi-Fi, and of its system's
+/// updates.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub enum WifiAsk {
-    Scan,
+pub enum SystemAsk {
+    WifiScan,
     /// The network named joined with its passphrase, empty for an open one.
-    Join {
+    WifiJoin {
         name: String,
         passphrase: String,
     },
+    CheckUpdate,
+    InstallUpdate,
 }
 
-/// The most Wi-Fi asks an app may leave untaken, and the longest name and
+/// The most asks an app may leave untaken, and the longest name and
 /// passphrase in one (Wi-Fi's own bounds: 32 and 63 bytes).
 const MAX_ASKS: usize = 8;
 const MAX_NAME: usize = 32;
@@ -74,6 +79,7 @@ impl Default for System {
             about: Vec::new(),
             wifi_networks: Vec::new(),
             wifi_status: String::new(),
+            system_update: None,
         }
     }
 }
@@ -186,22 +192,36 @@ impl Host for AppState {
     }
 
     fn wifi_scan(&mut self) -> wasmtime::Result<()> {
-        self.ask_wifi(WifiAsk::Scan);
+        self.ask_system(SystemAsk::WifiScan);
+        Ok(())
+    }
+
+    fn system_update(&mut self) -> wasmtime::Result<Option<String>> {
+        Ok(self.context.system.system_update.clone())
+    }
+
+    fn check_system_update(&mut self) -> wasmtime::Result<()> {
+        self.ask_system(SystemAsk::CheckUpdate);
+        Ok(())
+    }
+
+    fn install_system_update(&mut self) -> wasmtime::Result<()> {
+        self.ask_system(SystemAsk::InstallUpdate);
         Ok(())
     }
 
     fn wifi_join(&mut self, name: String, passphrase: String) -> wasmtime::Result<()> {
         if name.len() <= MAX_NAME && passphrase.len() <= MAX_PASSPHRASE {
-            self.ask_wifi(WifiAsk::Join { name, passphrase });
+            self.ask_system(SystemAsk::WifiJoin { name, passphrase });
         }
         Ok(())
     }
 }
 
 impl AppState {
-    fn ask_wifi(&mut self, ask: WifiAsk) {
-        if self.may("system") && self.requests.wifi.len() < MAX_ASKS {
-            self.requests.wifi.push(ask);
+    fn ask_system(&mut self, ask: SystemAsk) {
+        if self.may("system") && self.requests.system.len() < MAX_ASKS {
+            self.requests.system.push(ask);
         }
     }
 }

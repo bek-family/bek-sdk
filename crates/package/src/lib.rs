@@ -11,5 +11,5 @@ mod manifest;
 
 pub use bek_manifest::{Key, publisher_id, sign, with_manifest};
 pub use ed25519_dalek::VerifyingKey;
-pub use index::{Entry, Index, newer};
+pub use index::{Entry, Index, SystemEntry, newer};
 pub use manifest::Manifest;

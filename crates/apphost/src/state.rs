@@ -14,7 +14,7 @@ use crate::calls::{PhoneAsk, PhoneView};
 use crate::net::Fetches;
 use crate::storage::Storage;
 use crate::store::{StoreAsk, StoreView};
-use crate::system::{System, WifiAsk};
+use crate::system::{System, SystemAsk};
 
 /// What the system tells an app about where it runs.
 #[derive(Clone, Debug)]
@@ -95,8 +95,9 @@ pub struct Requests {
     pub alarm: Vec<AlarmRequest>,
     /// What it asked of the phone's store, in order.
     pub store: Vec<StoreAsk>,
-    /// What it asked of the phone's Wi-Fi, in order (`system`).
-    pub wifi: Vec<WifiAsk>,
+    /// What it asked of the phone's Wi-Fi and updates, in order
+    /// (`system`).
+    pub system: Vec<SystemAsk>,
     /// What it dialed and sent, in order.
     pub phone: Vec<PhoneAsk>,
 }

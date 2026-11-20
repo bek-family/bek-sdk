@@ -11,10 +11,48 @@ use sha2::{Digest, Sha256};
 
 use crate::Manifest;
 
-/// The apps a repository has.
+/// The apps a repository has, and the phone's system, when it has one.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Index {
     pub apps: Vec<Entry>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub system: Option<SystemEntry>,
+}
+
+/// The phone's system as the index lists it: its version, and its image's
+/// file, size and SHA-256. The index's signature vouches for the image.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SystemEntry {
+    pub version: String,
+    pub file: String,
+    pub size: u64,
+    pub sha256: String,
+}
+
+impl SystemEntry {
+    /// The entry for `image`, served as `file`.
+    #[must_use]
+    pub fn of(image: &[u8], version: &str, file: &str) -> Self {
+        Self {
+            version: version.to_owned(),
+            file: file.to_owned(),
+            size: image.len() as u64,
+            sha256: sha256(image),
+        }
+    }
+
+    /// Whether `image` is, byte for byte, the one this entry lists.
+    ///
+    /// # Errors
+    ///
+    /// When it is not.
+    pub fn check(&self, image: &[u8]) -> Result<(), String> {
+        if image.len() as u64 == self.size && sha256(image) == self.sha256 {
+            Ok(())
+        } else {
+            Err(format!("{} is not the system image the index lists", self.file))
+        }
+    }
 }
 
 /// One app as the index lists it.
@@ -150,7 +188,9 @@ mod tests {
         let (repository, other) =
             (SigningKey::from_bytes(&[1; 32]), SigningKey::from_bytes(&[2; 32]));
         let package = packed("keeper", "1", &SigningKey::from_bytes(&[3; 32]));
-        let index = Index { apps: vec![Entry::of(&package, "keeper-1.wasm").unwrap()] };
+        let image = b"the system".to_vec();
+        let system = Some(SystemEntry::of(&image, "2", "system-2.img"));
+        let index = Index { apps: vec![Entry::of(&package, "keeper-1.wasm").unwrap()], system };
         let (json, signature) = index.signed(&repository).unwrap();
         assert_eq!(Index::open(&json, &signature, &repository.verifying_key()).unwrap(), index);
         assert!(Index::open(&json, &signature, &other.verifying_key()).is_err());
@@ -172,6 +212,14 @@ mod tests {
         let impostor = packed("keeper", "1", &SigningKey::from_bytes(&[4; 32]));
         let listed_so = Entry { size: impostor.len() as u64, sha256: sha256(&impostor), ..entry };
         assert!(listed_so.check(&impostor).is_err(), "another publisher's");
+    }
+
+    #[test]
+    fn a_system_image_is_the_one_listed_or_none() {
+        let entry = SystemEntry::of(b"the system", "2", "system-2.img");
+        assert!(entry.check(b"the system").is_ok());
+        assert!(entry.check(b"the system!").is_err());
+        assert!(entry.check(b"the systen").is_err());
     }
 
     #[test]
