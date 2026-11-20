@@ -9,6 +9,7 @@ mod net;
 mod phone;
 mod state;
 mod storage;
+mod store;
 mod system;
 
 use std::path::PathBuf;
@@ -22,6 +23,7 @@ use wasmtime::{Config, Store, StoreLimitsBuilder};
 pub use net::{MAX_BODY, MAX_IN_FLIGHT, Network, origin_of};
 pub use package::Manifest;
 pub use state::{AlarmRequest, AlarmState, CatalogEntry, Context, Notice};
+pub use store::{Activity, Listed, StoreAsk, StoreView};
 pub use system::System;
 pub use wasmtime::Engine;
 
@@ -195,6 +197,18 @@ impl App {
     /// once the phone's language or time zone changed while it was open.
     pub fn set_context(&mut self, context: Context) {
         self.store.data_mut().context = context;
+    }
+
+    /// The phone's store as it is now, given to it before it runs: what
+    /// its `store` reads.
+    pub fn set_store(&mut self, store: StoreView) {
+        self.store.data_mut().store = store;
+    }
+
+    /// What it asked of the phone's store since it was last asked, in
+    /// order.
+    pub fn take_store_asks(&mut self) -> Vec<StoreAsk> {
+        std::mem::take(&mut self.store.data_mut().requests.store)
     }
 
     /// The phone's settings, as they are now, given to it before it runs:

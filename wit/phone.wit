@@ -278,6 +278,54 @@ interface system {
     about: func() -> list<tuple<string, string>>;
 }
 
+/// The phone's store, for its Store app: what the phone's repository
+/// lists, each app with the version installed if it is; and the phone
+/// asked to install, update or uninstall one, which it does only once the
+/// person says yes on its own sheet. Only for an app whose manifest needs
+/// store; another sees nothing listed, and asks in vain.
+interface store {
+    /// An app the repository lists.
+    record listing {
+        name: string,
+        /// Its title and what it is about, in the phone's language.
+        title: string,
+        about: string,
+        /// The version the repository has.
+        version: string,
+        /// The version installed, if it is.
+        installed: option<string>,
+        /// What it may do more than draw, and the origins it may reach.
+        needs: list<string>,
+        network: list<string>,
+        /// Its package's size, in bytes.
+        size: u64,
+    }
+
+    /// What the store is doing.
+    variant activity {
+        idle,
+        /// Reading the repository's index.
+        reading,
+        /// Installing the app named, or updating it.
+        installing(string),
+    }
+
+    /// The apps the repository lists, as last read.
+    listings: func() -> list<listing>;
+    /// What the store is doing now.
+    doing: func() -> activity;
+    /// Why what was last asked went wrong, if it did.
+    failure: func() -> option<string>;
+    /// The repository's index read again.
+    refresh: func();
+    /// The app named installed, or updated to the version the repository
+    /// has, once the person says yes.
+    install: func(name: string);
+    /// The app named uninstalled, with all it kept, once the person says
+    /// yes.
+    uninstall: func(name: string);
+}
+
 world phone-app {
     include bek:host/mini-app@1.2.0;
     import notify;
@@ -292,4 +340,5 @@ world phone-app {
     import audio;
     import video;
     import system;
+    import store;
 }

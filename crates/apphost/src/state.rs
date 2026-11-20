@@ -12,6 +12,7 @@ use wasmtime_wasi::{WasiCtx, WasiCtxView, WasiView};
 
 use crate::net::Fetches;
 use crate::storage::Storage;
+use crate::store::{StoreAsk, StoreView};
 use crate::system::System;
 
 /// What the system tells an app about where it runs.
@@ -91,6 +92,8 @@ pub struct Requests {
     pub wake_at: Option<i64>,
     /// What it asked of its alarm, in order.
     pub alarm: Vec<AlarmRequest>,
+    /// What it asked of the phone's store, in order.
+    pub store: Vec<StoreAsk>,
 }
 
 /// The soonest an app's `request-frame` is honoured: one frame at 60 Hz.
@@ -112,6 +115,8 @@ pub struct AppState {
     pub woken: bool,
     /// Its alarm, as the phone keeps it.
     pub alarm: AlarmState,
+    /// The phone's store, for its Store app (`store`).
+    pub store: StoreView,
     pub limits: StoreLimits,
     wasi: WasiCtx,
     table: ResourceTable,
@@ -137,6 +142,7 @@ impl AppState {
             posted: 0,
             woken: false,
             alarm: AlarmState::default(),
+            store: StoreView::default(),
             limits,
             wasi: WasiCtx::builder().build(),
             table: ResourceTable::new(),
