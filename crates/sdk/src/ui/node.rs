@@ -16,13 +16,25 @@ pub struct Node<M> {
     pub(crate) text: Option<String>,
     pub(crate) children: Vec<Node<M>>,
     pub(crate) handlers: Vec<(&'static str, Handler<M>)>,
+    /// What tells it from its siblings however they move: a list's item's
+    /// own id, so that its element is kept, moved, as items come and go.
+    pub(crate) key: Option<String>,
 }
 
 impl<M> Node<M> {
     /// An element of `tag`, with nothing yet.
     #[must_use]
     pub fn new(tag: &'static str) -> Self {
-        Self { tag, attrs: Vec::new(), text: None, children: Vec::new(), handlers: Vec::new() }
+        let (attrs, children, handlers) = (Vec::new(), Vec::new(), Vec::new());
+        Self { tag, attrs, text: None, children, handlers, key: None }
+    }
+
+    /// Its key among its siblings: the page keeps its element, moving it,
+    /// wherever it goes among them, rather than matching it by its place.
+    #[must_use]
+    pub fn key(mut self, key: impl Into<String>) -> Self {
+        self.key = Some(key.into());
+        self
     }
 
     /// An attribute set; one of the same name set before is replaced.

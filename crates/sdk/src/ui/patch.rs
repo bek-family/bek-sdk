@@ -1,8 +1,9 @@
 //! The page kept as the newest description says: a node new to it made,
 //! one gone released, one kept changed only where it differs. Children are
-//! matched by their places.
+//! matched by their keys when they have them, wherever they moved, and
+//! else by their places.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 
 use super::dom::{Dom, Id};
 use super::node::{Handler, Node};
@@ -10,6 +11,7 @@ use super::node::{Handler, Node};
 /// A node as it is on the page.
 pub(crate) struct Mounted {
     pub id: Id,
+    key: Option<String>,
     tag: &'static str,
     attrs: Vec<(String, String)>,
     text: Option<String>,
@@ -41,7 +43,15 @@ pub(crate) fn mount<M>(dom: &mut impl Dom, node: Node<M>, handlers: &mut Handler
             mounted
         })
         .collect();
-    Mounted { id, tag: node.tag, attrs: node.attrs, text: node.text, kinds, children }
+    Mounted {
+        id,
+        key: node.key,
+        tag: node.tag,
+        attrs: node.attrs,
+        text: node.text,
+        kinds,
+        children,
+    }
 }
 
 /// `old`, a child of `parent`, made as `new` says: changed where they
@@ -68,7 +78,7 @@ pub(crate) fn patch<M>(
     let kinds = listen(dom, id, &new.handlers, &old.kinds);
     keep(handlers, id, new.handlers);
     let children = patch_children(dom, id, old.children, new.children, handlers);
-    Mounted { id, tag: new.tag, attrs: new.attrs, text: new.text, kinds, children }
+    Mounted { id, key: new.key, tag: new.tag, attrs: new.attrs, text: new.text, kinds, children }
 }
 
 fn patch_attributes(
@@ -89,9 +99,24 @@ fn patch_attributes(
     }
 }
 
+/// The children made as `new` says: by their keys, if any has one, else
+/// by their places.
+fn patch_children<M>(
+    dom: &mut impl Dom,
+    id: Id,
+    old: Vec<Mounted>,
+    new: Vec<Node<M>>,
+    handlers: &mut Handlers<M>,
+) -> Vec<Mounted> {
+    if old.iter().any(|child| child.key.is_some()) || new.iter().any(|child| child.key.is_some()) {
+        return by_keys(dom, id, old, new, handlers);
+    }
+    by_places(dom, id, old, new, handlers)
+}
+
 /// The children matched by their places: each kept one changed, a new one
 /// made at the end, one no longer there released.
-fn patch_children<M>(
+fn by_places<M>(
     dom: &mut impl Dom,
     id: Id,
     old: Vec<Mounted>,
@@ -114,6 +139,72 @@ fn patch_children<M>(
         dom.release(gone.id);
     }
     children
+}
+
+/// The children matched by their keys, wherever they were, those without
+/// one by their places among those without: each kept one changed and,
+/// if it is out of its place, moved; a new one made in its place; one no
+/// longer there released.
+fn by_keys<M>(
+    dom: &mut impl Dom,
+    id: Id,
+    old: Vec<Mounted>,
+    new: Vec<Node<M>>,
+    handlers: &mut Handlers<M>,
+) -> Vec<Mounted> {
+    let mut order: Vec<Id> = old.iter().map(|child| child.id).collect();
+    let (mut keyed, mut placed) = (HashMap::new(), VecDeque::new());
+    for child in old {
+        match child.key.clone() {
+            Some(key) => _ = keyed.insert(key, child),
+            None => placed.push_back(child),
+        }
+    }
+    let pairs: Vec<(Option<Mounted>, Node<M>)> = new
+        .into_iter()
+        .map(|child| match &child.key {
+            Some(key) => (keyed.remove(key), child),
+            None => (placed.pop_front(), child),
+        })
+        .collect();
+    for gone in keyed.into_values().chain(placed) {
+        order.retain(|kept| *kept != gone.id);
+        dom.release(gone.id);
+    }
+    let mut children = Vec::with_capacity(pairs.len());
+    for (at, (was, child)) in pairs.into_iter().enumerate() {
+        let mounted = match was {
+            Some(was) => {
+                let before = was.id;
+                let mounted = patch(dom, was, child, id, handlers);
+                order
+                    .iter_mut()
+                    .filter(|kept| **kept == before)
+                    .for_each(|kept| *kept = mounted.id);
+                mounted
+            }
+            None => mount(dom, child, handlers),
+        };
+        put_at(dom, id, &mut order, at, mounted.id);
+        children.push(mounted);
+    }
+    children
+}
+
+/// `child` put as `parent`'s child number `at`, `order` being its children
+/// as they are on the page: moved, or put in, only if it is not there.
+fn put_at(dom: &mut impl Dom, parent: Id, order: &mut Vec<Id>, at: usize, child: Id) {
+    if order.get(at) == Some(&child) {
+        return;
+    }
+    if let Some(was) = order.iter().position(|kept| *kept == child) {
+        order.remove(was);
+    }
+    match order.get(at) {
+        Some(&before) => dom.insert_before(parent, child, before),
+        None => dom.append(parent, child),
+    }
+    order.insert(at.min(order.len()), child);
 }
 
 /// The events `handlers` want heard on `id` listened for, those only `was`
@@ -225,6 +316,31 @@ pub(crate) mod tests {
         dom.calls.clear();
         patch(&mut dom, patched, list(&["One"]), 1, &mut handlers);
         assert_eq!(dom.calls, ["release #4", "release #5"]);
+    }
+
+    /// A list of rows, each keyed by its words.
+    fn keyed(items: &[&str]) -> Node<()> {
+        let rows = items.iter().map(|item| Node::new("x-row").key(*item).text(*item));
+        Node::new("x-section").children(rows)
+    }
+
+    #[test]
+    fn keyed_children_are_kept_and_moved_rather_than_written_again() {
+        let (mut dom, mut handlers) = (Recorded::default(), Handlers::new());
+        // #3 A, #4 B, #5 C under #2.
+        let mounted = mount(&mut dom, keyed(&["A", "B", "C"]), &mut handlers);
+        dom.calls.clear();
+        let patched = patch(&mut dom, mounted, keyed(&["New", "A", "C"]), 1, &mut handlers);
+        assert_eq!(
+            dom.calls,
+            ["release #4", "create x-row #6", "text #6 \"New\"", "insert #6 before #3 in #2"],
+            "B gone, New put first; A and C kept as they were"
+        );
+        dom.calls.clear();
+        let patched = patch(&mut dom, patched, keyed(&["C", "New", "A"]), 1, &mut handlers);
+        assert_eq!(dom.calls, ["insert #5 before #6 in #2"], "C moved, the rest in place");
+        let ids: Vec<Id> = patched.children.iter().map(|child| child.id).collect();
+        assert_eq!(ids, [5, 6, 3]);
     }
 
     #[test]
