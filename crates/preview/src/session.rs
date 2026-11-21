@@ -315,15 +315,7 @@ impl Session {
         for line in app.take_logs() {
             self.log.push(Source::App, line);
         }
-        let asked = app.take_phone_asks();
-        if !asked.is_empty() {
-            for ask in asked {
-                self.log.push(Source::App, crate::phone::answer(&mut self.origin.phone, ask));
-            }
-            // What it asked is done: it sees so at its next update, now.
-            app.set_phone(self.origin.phone.clone());
-            app.refresh();
-        }
+        answer_phone(app, &mut self.origin.phone, &mut self.log);
         if let Some(source) = app.take_open_request() {
             self.log.push(Source::Preview, format!("the app asked to open {source}"));
         }
@@ -411,6 +403,20 @@ impl OnPage<'_> {
             Key::Enter => document.submit(field),
         }
     }
+}
+
+/// What `app` asked of the phone done in `phone`, and logged; the app then
+/// sees so at its next update, now.
+fn answer_phone(app: &mut App, phone: &mut PhoneView, log: &mut Log) {
+    let asked = app.take_phone_asks();
+    if asked.is_empty() {
+        return;
+    }
+    for ask in asked {
+        log.push(Source::App, crate::phone::answer(phone, ask));
+    }
+    app.set_phone(phone.clone());
+    app.refresh();
 }
 
 /// A notification posted or cancelled, as the log says it.
