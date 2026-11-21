@@ -106,6 +106,7 @@ dependencies = [
  "bek-package",
  "bek-page",
  "bek-render",
+ "fluent-bundle",
  "image",
  "thiserror 2.0.21",
  "ureq",
@@ -158,6 +159,7 @@ name = "bek-preview"
 version = "0.1.0"
 dependencies = [
  "bek-apphost",
+ "bek-package",
  "bek-page",
  "bek-render",
  "image",
@@ -179,7 +181,6 @@ dependencies = [
 name = "bek-sdk"
 version = "0.1.0"
 dependencies = [
- "fluent-bundle",
  "wit-bindgen 0.60.0",
 ]
 

@@ -15,6 +15,7 @@ const ui = {
   status: $('status'), title: $('title'), timing: $('timing'),
   reload: $('reload'), reset: $('reset'), inspect: $('inspect'), theme: $('theme'),
   locale: $('locale'), size: $('size'), fixedTime: $('fixed-time'), zoom: $('zoom'),
+  textSize: $('text-size'),
   stage: $('stage'), clock: $('clock'), screen: $('screen'), picture: $('picture'),
   hovered: $('hovered'), picked: $('picked'), failure: $('failure'), back: $('back'),
   tree: $('tree'), details: $('details'), lines: $('lines'), logCount: $('log-count'),
@@ -100,6 +101,11 @@ function showIdentity(next) {
 function showSettings(settings) {
   ui.theme.setAttribute('aria-pressed', String(settings.dark));
   ui.locale.value = settings.locale;
+  const textSize = String(settings.text_size);
+  if (![...ui.textSize.options].some((option) => option.value === textSize)) {
+    ui.textSize.add(new Option(`${textSize}%`, textSize));
+  }
+  ui.textSize.value = textSize;
   const size = `${settings.width}x${settings.height}`;
   if (![...ui.size.options].some((option) => option.value === size)) {
     ui.size.add(new Option(`${settings.width} × ${settings.height}`, size));
@@ -234,6 +240,7 @@ ui.reset.addEventListener('click', () => {
 ui.theme.addEventListener('click', () => setting('dark', String(!state.settings.dark)));
 ui.locale.addEventListener('change', () => setting('locale', ui.locale.value));
 ui.size.addEventListener('change', () => setting('size', ui.size.value));
+ui.textSize.addEventListener('change', () => setting('text_size', ui.textSize.value));
 ui.fixedTime.addEventListener('change', () => setting('fixed_time', String(ui.fixedTime.checked)));
 ui.zoom.addEventListener('change', fit);
 window.addEventListener('resize', fit);

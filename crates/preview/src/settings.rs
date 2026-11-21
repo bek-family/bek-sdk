@@ -1,5 +1,5 @@
 //! What the preview shows an app as: the page's size, the theme, the
-//! language, and whether time stands still.
+//! language, the text's size, and whether time stands still.
 
 use apphost::{Context, System};
 use page::Viewport;
@@ -32,12 +32,16 @@ pub struct Settings {
     /// Time stands still at the phone's test moment, for screens that are
     /// the same each time.
     pub fixed_time: bool,
+    /// The text's size, in percent of what the page's CSS says, as a
+    /// phone's font size setting makes it: 100.
+    pub text_size: u16,
 }
 
 impl Default for Settings {
     fn default() -> Self {
         let (width, height) = PHONE_PAGE;
-        Self { width, height, dark: false, locale: "en-US".to_owned(), fixed_time: false }
+        let locale = "en-US".to_owned();
+        Self { width, height, dark: false, locale, fixed_time: false, text_size: 100 }
     }
 }
 
@@ -73,12 +77,27 @@ impl Settings {
         }
     }
 
+    /// How much larger the page's text is drawn than its CSS says.
+    #[must_use]
+    pub fn text_scale(&self) -> f32 {
+        f32::from(self.text_size) / 100.0
+    }
+
     /// Whether the app must start again to see `next`: it is told its
-    /// language and its clock as it starts.
+    /// language and its clock as it starts, and its page is laid out anew
+    /// for another size of text.
     #[must_use]
     pub fn restarts_for(&self, next: &Settings) -> bool {
-        self.locale != next.locale || self.fixed_time != next.fixed_time
+        self.locale != next.locale
+            || self.fixed_time != next.fixed_time
+            || self.text_size != next.text_size
     }
+}
+
+/// A text size in percent, `115`: none for one out of 50 to 300.
+#[must_use]
+pub fn text_size(text: &str) -> Option<u16> {
+    text.trim().trim_end_matches('%').parse().ok().filter(|size| (50..=300).contains(size))
 }
 
 /// A page's size, `536x984`: none for one that is not, or is too large.

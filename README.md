@@ -6,7 +6,7 @@ The kit for writing apps of [Bek OS](https://github.com/bek-family), a phone sys
 - the crates that run an app and draw its page, which the phone itself uses;
 - **bek-preview**, which runs an app on the computer exactly as the phone does.
 
-**Status:** started (Bek OS's plan, R6). `bek-app` begins an app from a template, builds it, previews it, tests it headless, holds it to the rules and signs it. Rust apps have their bindings and Bek UI's widgets in `bek-sdk`, their words in Fluent translations. bek-preview shows an app live, with its elements, its log and its store; it takes a new build at once, has an API for editors and agents, and writes single screens for tests. [Karvon Studio](https://github.com/karvon-studio/karvon) shows it in its Bek Preview window. Still to come: a C template, the preview's hot reload of `ui/` and translations, its font scale and stand-in services.
+**Status:** started (Bek OS's plan, R6). `bek-app` begins an app from a template, builds it, previews it, tests it headless, holds it to the rules and signs it. Rust apps have their bindings and Bek UI's widgets in `bek-sdk`, their words in Fluent translations. bek-preview shows an app live, with its elements, its log and its store; it takes a new build at once, has an API for editors and agents, and writes single screens for tests. [Karvon Studio](https://github.com/karvon-studio/karvon) shows it in its Bek Preview window. It takes a change of the app's `ui/` and translations at once, sizes text as a phone's font size setting does, and stands in for the phone's contacts, calls, messages, place and files. Still to come: a C template.
 
 ## Layout
 

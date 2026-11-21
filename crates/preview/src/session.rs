@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use apphost::{AlarmState, App, Cameras, Engine, Network, Notice, Setup};
+use apphost::{AlarmState, App, Cameras, Engine, Network, Notice, PhoneView, Setup};
 use render::{Canvas, Color, Fonts};
 use serde::Serialize;
 
@@ -15,7 +15,7 @@ use crate::log::{Log, Source};
 use crate::settings::Settings;
 use crate::watch::Watch;
 
-/// How often the component is looked at for a new build.
+/// How often the component and the app's own files are looked at.
 const WATCH_EVERY: Duration = Duration::from_millis(250);
 /// The color under a page that paints none: the phone's, in each theme.
 const LIGHT_BASE: Color = Color::WHITE;
@@ -88,6 +88,10 @@ pub struct Origin {
     /// The folder it is written in, whose own files (`ui/`, `i18n/`) it is
     /// given as they are now; else its package's.
     pub folder: Option<PathBuf>,
+    /// The phone's calls, messages, contacts and place it is given, and
+    /// its shared files (else a folder beside its store).
+    pub phone: PhoneView,
+    pub files: Option<PathBuf>,
 }
 
 pub struct Session {
@@ -108,15 +112,21 @@ impl Session {
     /// The app started, shown as `settings` say.
     #[must_use]
     pub fn new(engine: Engine, origin: Origin, settings: Settings, log: Log) -> Self {
-        let watch = Watch::new(origin.identity.component.clone());
+        let folders = origin
+            .folder
+            .iter()
+            .flat_map(|folder| package::resources::FOLDERS.map(|own| folder.join(own)));
+        let watch = Watch::new(origin.identity.component.clone(), folders.collect());
         let canvas = Canvas::new(settings.width, settings.height);
+        let mut fonts = Fonts::new();
+        fonts.set_text_scale(settings.text_scale());
         let mut session = Self {
             engine,
             origin,
             settings,
             app: None,
             failure: None,
-            fonts: Fonts::new(),
+            fonts,
             canvas,
             log,
             timing: Timing::default(),
@@ -144,11 +154,11 @@ impl Session {
         }
     }
 
-    /// Looks for a new build and for an update the app asked for: whether
-    /// either came.
+    /// Looks for a new build, or a change of its own files (`ui/`, `i18n/`),
+    /// and for an update the app asked for: whether either came.
     pub fn tick(&mut self, now: Instant) -> bool {
         if self.watch.changed() {
-            self.log.push(Source::Preview, "a new build: started again");
+            self.log.push(Source::Preview, "a new build, or its own files changed: started again");
             self.start();
             return true;
         }
@@ -234,7 +244,7 @@ impl Session {
             // comes at the next look for a build.
             network: Network::new(&[], true, Arc::new(|| {})),
             origins: self.origin.origins.clone(),
-            shared: shared_beside(&self.origin.data),
+            shared: self.origin.files.clone().or_else(|| shared_beside(&self.origin.data)),
             // A computer has no phone's camera.
             cameras: Cameras::default(),
             own_files: self.origin.folder.clone(),
@@ -246,7 +256,8 @@ impl Session {
             });
         self.timing = Timing { start: millis_since(started), ..Timing::default() };
         match app {
-            Ok(app) => {
+            Ok(mut app) => {
+                app.set_phone(self.origin.phone.clone());
                 self.app = Some(app);
                 self.log.push(Source::Preview, format!("started in {:.0} ms", self.timing.start));
                 self.update();
@@ -269,9 +280,10 @@ impl Session {
         if (settings.width, settings.height) != (self.settings.width, self.settings.height) {
             self.canvas = Canvas::new(settings.width, settings.height);
         }
+        self.fonts.set_text_scale(settings.text_scale());
         self.settings = settings;
         if restart {
-            self.log.push(Source::Preview, "started again for its language and clock");
+            self.log.push(Source::Preview, "started again for its language, clock or text size");
             self.start();
         }
     }
@@ -302,6 +314,13 @@ impl Session {
         self.timing.updates += 1;
         for line in app.take_logs() {
             self.log.push(Source::App, line);
+        }
+        let asked = app.take_phone_asks();
+        if !asked.is_empty() {
+            for ask in asked {
+                self.log.push(Source::App, crate::phone::answer(&mut self.origin.phone, ask));
+            }
+            app.set_phone(self.origin.phone.clone());
         }
         if let Some(source) = app.take_open_request() {
             self.log.push(Source::Preview, format!("the app asked to open {source}"));

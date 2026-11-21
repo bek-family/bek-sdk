@@ -16,6 +16,7 @@ mod state;
 mod storage;
 mod store;
 mod system;
+mod words;
 
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
@@ -26,7 +27,7 @@ use render::Bitmap;
 use wasmtime::component::{Component, HasSelf, Linker};
 use wasmtime::{Cache, CacheConfig, Config, Store, StoreLimitsBuilder};
 
-pub use calls::{CallRecord, MessageRecord, PhoneAsk, PhoneView};
+pub use calls::{CallRecord, ContactRecord, MessageRecord, PhoneAsk, PhoneView};
 pub use camera::{CameraAsk, Cameras};
 pub use files::FOLDERS as SHARED_FOLDERS;
 pub use media::{AudioAsk, AudioView, VideoAsk};

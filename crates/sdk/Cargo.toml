@@ -9,8 +9,6 @@ repository.workspace = true
 publish.workspace = true
 
 [dependencies]
-# The apps' translations, Fluent's.
-fluent-bundle = "0.16"
 wit-bindgen = "0.60.0"
 
 # The workspace's lints, but for `unsafe_code`: the bindings wit-bindgen

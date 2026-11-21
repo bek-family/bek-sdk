@@ -380,6 +380,20 @@ interface resources {
     get: func(path: string) -> option<string>;
 }
 
+/// The app's words in the phone's language, from its translations
+/// (i18n/<language>.ftl, Fluent's, which its package carries): a word the
+/// phone's language lacks is English's, one English lacks too is its key.
+interface words {
+    /// What a word is given: a number, which plurals choose by, or text.
+    variant arg {
+        number(f64),
+        text(string),
+    }
+
+    /// The word named key, given args by their names.
+    word: func(key: string, args: list<tuple<string, arg>>) -> string;
+}
+
 world phone-app {
     include bek:host/mini-app@1.2.0;
     import notify;
@@ -396,4 +410,5 @@ world phone-app {
     import system;
     import store;
     import resources;
+    import words;
 }

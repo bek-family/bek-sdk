@@ -103,9 +103,7 @@ fn test(rest: &[String]) -> Result<(), String> {
     let bless = rest.iter().any(|word| word == "--bless");
     let app = preview::options::AppOptions {
         component: built.package,
-        manifest: None,
-        data: None,
-        settings: preview::settings::Settings::default(),
+        ..preview::options::AppOptions::default()
     };
     let outcome = preview::check::run(&app, &folder, bless)?;
     for (name, failed) in &outcome.tests {

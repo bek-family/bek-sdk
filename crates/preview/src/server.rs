@@ -187,7 +187,7 @@ fn action(request: &Request, current: impl FnOnce() -> Settings) -> Result<Actio
 }
 
 /// `settings` with what the request's query changes in them: `size`,
-/// `dark`, `locale`, `fixed_time`.
+/// `dark`, `locale`, `fixed_time`, `text_size`.
 fn changed_settings(request: &Request, mut settings: Settings) -> Result<Settings, String> {
     let flag = |value: &str| match value {
         "1" | "true" => Ok(true),
@@ -204,6 +204,10 @@ fn changed_settings(request: &Request, mut settings: Settings) -> Result<Setting
             "fixed_time" => settings.fixed_time = flag(value)?,
             "locale" if settings::is_locale(value) => settings.locale.clone_from(value),
             "locale" => return Err(format!("{value} is not a language tag")),
+            "text_size" => {
+                settings.text_size =
+                    settings::text_size(value).ok_or("a text size is 50 to 300")?;
+            }
             _ => return Err(format!("no setting {name}")),
         }
     }

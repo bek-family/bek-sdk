@@ -37,6 +37,16 @@ pub enum Face {
 }
 
 impl SpanStyle {
+    /// As large `scale` times, if it is text; an icon as it is.
+    #[must_use]
+    pub fn scaled(self, scale: f32) -> Self {
+        if self.face != Face::Text || (scale - 1.0).abs() < f32::EPSILON {
+            return self;
+        }
+        let (size, line_height) = (self.size * scale, self.line_height * scale);
+        Self { size, line_height, letter_spacing: self.letter_spacing * scale, ..self }
+    }
+
     /// Plain text of `size`, its lines 1.25 times as high.
     #[must_use]
     pub fn new(size: f32, weight: FontWeight, color: Color) -> Self {
@@ -80,6 +90,12 @@ impl Fonts {
     /// `spans` laid out as one paragraph, at most `width` wide, or as wide
     /// as they like.
     pub fn paragraph(&mut self, spans: &[Span<'_>], flow: Flow, width: Option<f32>) -> Paragraph {
+        let scale = self.text_scale;
+        let scaled: Vec<Span<'_>> = spans
+            .iter()
+            .map(|span| Span { text: span.text, style: span.style.scaled(scale) })
+            .collect();
+        let spans = scaled.as_slice();
         let first = spans
             .first()
             .map_or(SpanStyle::new(16.0, FontWeight::Regular, Color::BLACK), |span| span.style);

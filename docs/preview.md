@@ -9,18 +9,24 @@ bek-preview app.component.wasm                     # live, at http://127.0.0.1:7
 bek-preview shot app.component.wasm out.png tap:268,244 --tree   # one screen, after the steps
 ```
 
-The app's manifest is `--manifest <manifest.toml>`, or the one its package carries (bek-host's ADR-1), or the `manifest.toml` of the folder it was built in, the nearest above its component. Its store is kept in a folder of the temporary one, or `--data <folder>`. `bek-preview --help` lists every option.
+The app's manifest is `--manifest <manifest.toml>`, or the one its package carries (bek-host's ADR-1), or the `manifest.toml` of the folder it was built in, the nearest above its component. That folder's `ui/` and `i18n/` are the app's own files, read as they are now. Its store is kept in a folder of the temporary one, or `--data <folder>`. `bek-preview --help` lists every option; `bek-app preview` builds an app and shows it so.
+
+The phone's services the preview stands in for:
+- `--phone <file>`: its contacts, calls and messages, JSON (`crates/preview/src/phone.rs` shows the shape). A dial is logged, a message sent is added, a contact saved or removed is so;
+- `--place <lat,lon>`: where the phone is;
+- `--files <folder>`: the shared files, else a folder beside the app's store;
+- notifications, alarms and wakes are logged.
 
 ## The page
 
-The page at `http://127.0.0.1:7300` shows the app in a phone. A click taps, a drag or the wheel scrolls, keys type into the field in focus, Esc is Back. The toolbar starts the app again (its store kept) or resets it (its store emptied), and changes the theme, the phone's language, the page's size, whether time stands still, and the zoom.
+The page at `http://127.0.0.1:7300` shows the app in a phone. A click taps, a drag or the wheel scrolls, keys type into the field in focus, Esc is Back. The toolbar starts the app again (its store kept) or resets it (its store emptied), and changes the theme, the phone's language, the text's size (as a phone's font size setting, `--text-size`), the page's size, whether time stands still, and the zoom.
 
 Beside the phone:
 - **Elements:** the page's nodes. Inspect picks one on the screen; each shows its box and its computed style.
 - **Log:** what the app logged, and what the preview did (started, stopped and why, a new build).
 - **Store:** what the app keeps, by key.
 
-A new build of the component is taken once the file has stayed the same for a moment, and the app starts again with its store kept.
+A new build of the component, or a change of the app's own files (`ui/`, `i18n/`), is taken once the files have stayed the same for a moment, and the app starts again with its store kept: a word or a look changed shows without a new build.
 
 ## The API
 
@@ -28,7 +34,7 @@ The page uses an API, and so can an editor, a test or an agent. It answers only 
 
 | Request | What it gives or does |
 | --- | --- |
-| `GET /api/state` | The state as JSON: `version`, `screen` (a new number when the pixels changed), `app` (`name`, `title`, `component`), `running`, `error`, `settings` (`width`, `height`, `dark`, `locale`, `fixed_time`), `timing` (`start`, `update`, `draw` in ms; `updates`), `last_log` |
+| `GET /api/state` | The state as JSON: `version`, `screen` (a new number when the pixels changed), `app` (`name`, `title`, `component`), `running`, `error`, `settings` (`width`, `height`, `dark`, `locale`, `fixed_time`, `text_size`), `timing` (`start`, `update`, `draw` in ms; `updates`), `last_log` |
 | `GET /api/state?after=N` | The same, once its version is past `N` (or after 20 seconds, as it is): a reader follows the app with it |
 | `GET /api/screen.png` | The page as the phone draws it |
 | `GET /api/tree` | The page's nodes as JSON: `id`, `depth`, `kind` (`element` with `tag`, `attributes`, `classes`, `listeners`, `value`, `focused`; or `text` with `text`), `rect` (`[x, y, width, height]` on the screen, scrolled), `style` |
@@ -42,7 +48,7 @@ The page uses an API, and so can an editor, a test or an agent. It answers only 
 | `POST /api/key?name=` | `backspace` or `enter` |
 | `POST /api/reload` | The app started again, its store kept |
 | `POST /api/reset` | The app started again with its store emptied |
-| `POST /api/settings?…` | Any of `size=536x984`, `dark=true`, `locale=uz-UZ`, `fixed_time=true` |
+| `POST /api/settings?…` | Any of `size=536x984`, `dark=true`, `locale=uz-UZ`, `fixed_time=true`, `text_size=115` |
 
 Every POST answers with the state once its effect is on the screen. A request it cannot do is answered `400` with why.
 

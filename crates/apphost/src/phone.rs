@@ -1,14 +1,9 @@
 //! What the phone gives an app more than bek-host does: notifications,
-//! wakes, contacts and alarms (calls, messages and the phone's place are in
+//! wakes and alarms (calls, messages, contacts and the phone's place are in
 //! `calls`; the shared files in `files`; the camera in `camera`; sound and
 //! video in `media`).
-//!
-//! The services behind them come in the next sprints (docs/plan.md, R3 and
-//! R4). Until then each answers as a phone without that service would:
-//! nothing to list, nothing done, and `false` where the app asks whether
-//! it worked.
 
-use crate::bindings::bek::phone::{alarm, background, contacts, notify};
+use crate::bindings::bek::phone::{alarm, background, notify};
 use crate::state::{AlarmRequest, AlarmState, AppState, Notice};
 
 impl notify::Host for AppState {
@@ -53,20 +48,6 @@ impl background::Host for AppState {
 
     fn woken(&mut self) -> wasmtime::Result<bool> {
         Ok(self.woken)
-    }
-}
-
-impl contacts::Host for AppState {
-    fn list(&mut self) -> wasmtime::Result<Vec<contacts::Contact>> {
-        Ok(Vec::new())
-    }
-
-    fn save(&mut self, _name: String, _number: String) -> wasmtime::Result<()> {
-        Ok(())
-    }
-
-    fn remove(&mut self, _number: String) -> wasmtime::Result<()> {
-        Ok(())
     }
 }
 

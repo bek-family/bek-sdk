@@ -18,7 +18,11 @@ options:
   --size <WxH>        the page's size (536x984: the phone in QEMU without its bars)
   --dark              the dark theme
   --locale <tag>      the phone's language (en-US)
+  --text-size <n>     the text's size, in percent (100), as a phone's font size setting
   --fixed-time        time stands still at the phone's test moment (always, for shot)
+  --phone <file>      the phone's contacts, calls and messages, JSON (bek-preview's phone.rs)
+  --place <lat,lon>   where the phone is, degrees north and east
+  --files <folder>    the phone's shared files (else a folder beside the app's store)
   --tree              shot: the page's nodes printed after the steps
 
 steps (shot):
@@ -36,13 +40,18 @@ pub enum Command {
     Shot { app: AppOptions, out: PathBuf, steps: Vec<Step>, tree: bool },
 }
 
-/// Which app, and how it is shown.
-#[derive(Debug, PartialEq)]
+/// Which app, how it is shown, and the phone's services it is given.
+#[derive(Debug, Default, PartialEq)]
 pub struct AppOptions {
     pub component: PathBuf,
     pub manifest: Option<PathBuf>,
     pub data: Option<PathBuf>,
     pub settings: Settings,
+    /// The file of the phone's contacts, calls and messages; where the
+    /// phone is; and its shared files.
+    pub phone: Option<PathBuf>,
+    pub place: Option<(f64, f64)>,
+    pub files: Option<PathBuf>,
 }
 
 /// A step of a shot.
@@ -62,6 +71,9 @@ struct Read {
     data: Option<PathBuf>,
     settings: Settings,
     tree: bool,
+    phone: Option<PathBuf>,
+    place: Option<(f64, f64)>,
+    files: Option<PathBuf>,
 }
 
 /// Reads the command line, the program's name left out.
@@ -78,8 +90,15 @@ pub fn parse(arguments: &[String]) -> Result<Command, String> {
     let read = read(rest)?;
     let mut positional = read.positional.into_iter();
     let component = positional.next().ok_or("which app? name its .wasm")?.into();
-    let mut app =
-        AppOptions { component, manifest: read.manifest, data: read.data, settings: read.settings };
+    let mut app = AppOptions {
+        component,
+        manifest: read.manifest,
+        data: read.data,
+        settings: read.settings,
+        phone: read.phone,
+        place: read.place,
+        files: read.files,
+    };
     if !shot {
         if let Some(extra) = positional.next() {
             return Err(format!("{extra}: one app at a time"));
@@ -101,19 +120,12 @@ fn read(arguments: &[String]) -> Result<Read, String> {
             "--port" => read.port = Some(value()?.parse().map_err(|_| "a port is a number")?),
             "--manifest" => read.manifest = Some(value()?.into()),
             "--data" => read.data = Some(value()?.into()),
-            "--size" => {
-                let size = value()?;
-                (read.settings.width, read.settings.height) =
-                    settings::size(size).ok_or(format!("{size}: a size is like 536x984"))?;
+            "--phone" => read.phone = Some(value()?.into()),
+            "--files" => read.files = Some(value()?.into()),
+            "--size" | "--locale" | "--text-size" | "--place" => {
+                described(&mut read, argument, value()?)?;
             }
             "--dark" => read.settings.dark = true,
-            "--locale" => {
-                let locale = value()?;
-                if !settings::is_locale(locale) {
-                    return Err(format!("{locale} is not a language tag"));
-                }
-                read.settings.locale.clone_from(locale);
-            }
             "--fixed-time" => read.settings.fixed_time = true,
             "--tree" => read.tree = true,
             "-h" | "--help" => return Err(USAGE.to_owned()),
@@ -122,6 +134,28 @@ fn read(arguments: &[String]) -> Result<Read, String> {
         }
     }
     Ok(read)
+}
+
+/// An option whose value says something of its own: the page's size, the
+/// language, the text's size, or the phone's place.
+fn described(read: &mut Read, option: &str, value: &str) -> Result<(), String> {
+    match option {
+        "--size" => {
+            (read.settings.width, read.settings.height) =
+                settings::size(value).ok_or(format!("{value}: a size is like 536x984"))?;
+        }
+        "--locale" if settings::is_locale(value) => value.clone_into(&mut read.settings.locale),
+        "--locale" => return Err(format!("{value} is not a language tag")),
+        "--text-size" => {
+            read.settings.text_size =
+                settings::text_size(value).ok_or(format!("{value}: a text size is 50 to 300"))?;
+        }
+        _ => {
+            let place = crate::phone::place(value);
+            read.place = Some(place.ok_or(format!("{value}: a place is like 41.31,69.28"))?);
+        }
+    }
+    Ok(())
 }
 
 /// A step: `tap:X,Y`, `scroll:X,Y,DX,DY`, `back`, `type:TEXT`, `key:K` or

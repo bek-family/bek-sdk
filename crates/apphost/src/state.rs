@@ -19,6 +19,7 @@ use crate::own::OwnFiles;
 use crate::storage::Storage;
 use crate::store::{StoreAsk, StoreView};
 use crate::system::{System, SystemAsk};
+use crate::words::Words;
 
 /// What the system tells an app about where it runs.
 #[derive(Clone, Debug)]
@@ -140,8 +141,10 @@ pub struct AppState {
     pub camera: CameraState,
     pub audio: AudioView,
     pub video: VideoState,
-    /// Its own files: markup, style, translations.
+    /// Its own files: markup, style, translations; and its words, read
+    /// from those.
     pub own: OwnFiles,
+    pub words: Words,
     pub limits: StoreLimits,
     wasi: WasiCtx,
     table: ResourceTable,
@@ -174,6 +177,7 @@ impl AppState {
             audio: AudioView::default(),
             video: VideoState::default(),
             own: OwnFiles::default(),
+            words: Words::default(),
             limits,
             wasi: WasiCtx::builder().build(),
             table: ResourceTable::new(),
