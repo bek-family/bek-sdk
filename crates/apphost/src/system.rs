@@ -48,8 +48,8 @@ pub struct WifiNetwork {
     pub connected: bool,
 }
 
-/// What Settings asked of the phone: of its Wi-Fi, and of its system's
-/// updates.
+/// What Settings asked of the phone: of its Wi-Fi, of its system's
+/// updates, and a factory reset.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum SystemAsk {
     WifiScan,
@@ -60,6 +60,7 @@ pub enum SystemAsk {
     },
     CheckUpdate,
     InstallUpdate,
+    FactoryReset,
 }
 
 /// The most asks an app may leave untaken, and the longest name and
@@ -214,6 +215,11 @@ impl Host for AppState {
 
     fn install_system_update(&mut self) -> wasmtime::Result<()> {
         self.ask_system(SystemAsk::InstallUpdate);
+        Ok(())
+    }
+
+    fn factory_reset(&mut self) -> wasmtime::Result<()> {
+        self.ask_system(SystemAsk::FactoryReset);
         Ok(())
     }
 

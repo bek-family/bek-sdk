@@ -241,8 +241,8 @@ impl App {
         self.store.data_mut().store = store;
     }
 
-    /// What it asked of the phone's Wi-Fi and updates since it was last
-    /// asked, in order.
+    /// What it asked of the phone's Wi-Fi, its updates and a factory reset
+    /// since it was last asked, in order.
     pub fn take_system_asks(&mut self) -> Vec<SystemAsk> {
         std::mem::take(&mut self.store.data_mut().requests.system)
     }

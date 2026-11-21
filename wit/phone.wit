@@ -312,6 +312,11 @@ interface system {
     /// The newer system installed, once the person says yes on the
     /// phone's own sheet; the phone then restarts into it.
     install-system-update: func();
+    /// Everything the user has on the phone erased, once the person says
+    /// yes on the phone's own sheet and gives the PIN, if one is set: the
+    /// phone restarts into its recovery, which erases it, and starts as
+    /// new.
+    factory-reset: func();
 }
 
 /// The phone's store, for its Store app: what the phone's repository
