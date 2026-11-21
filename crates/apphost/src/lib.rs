@@ -154,7 +154,9 @@ impl App {
     pub fn start(engine: &Engine, component: &[u8], setup: Setup) -> Result<Self, AppError> {
         let own = match setup.own_files {
             Some(folder) => OwnFiles::Folder(folder),
-            None => OwnFiles::Packed(package::resources::of_component(component).unwrap_or_default()),
+            None => {
+                OwnFiles::Packed(package::resources::of_component(component).unwrap_or_default())
+            }
         };
         let component = Component::from_binary(engine, component)
             .map_err(|error| AppError::Compile(error.to_string()))?;

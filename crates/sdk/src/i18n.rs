@@ -156,7 +156,11 @@ fn bundle(language: &str) -> Option<FluentBundle<FluentResource>> {
 }
 
 /// `key` given `args`, from the first of `bundles` that has it.
-fn word(bundles: &[FluentBundle<FluentResource>], key: &str, args: &[(&str, Arg)]) -> Option<String> {
+fn word(
+    bundles: &[FluentBundle<FluentResource>],
+    key: &str,
+    args: &[(&str, Arg)],
+) -> Option<String> {
     let mut fluent = FluentArgs::new();
     for (name, arg) in args {
         let value = match arg {
