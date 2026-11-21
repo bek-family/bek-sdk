@@ -108,34 +108,82 @@ fn box_blur(data: &mut [u8], width: usize, radius: usize) {
     if radius == 0 || width == 0 {
         return;
     }
-    let height = data.len() / width;
-    let mut line = Vec::with_capacity(width.max(height));
+    let mut line = Vec::with_capacity(width);
     for row in data.chunks_exact_mut(width) {
         line.clear();
         line.extend_from_slice(row);
         blur_line(&line, row, radius);
     }
-    let mut column = vec![0; height];
-    for x in 0..width {
-        line.clear();
-        line.extend((0..height).map(|y| data[y * width + x]));
-        blur_line(&line, &mut column, radius);
-        for (y, value) in column.iter().enumerate() {
-            data[y * width + x] = *value;
+    blur_columns(data, width, radius);
+}
+
+/// Each column blurred as `blur_line` blurs a line, its running sums kept
+/// for a whole row at a time, a row after another.
+fn blur_columns(data: &mut [u8], width: usize, radius: usize) {
+    let source = data.to_vec();
+    let rows: Vec<&[u8]> = source.chunks_exact(width).collect();
+    let mean = Mean::of(radius);
+    let mut sums = vec![0u32; width];
+    for row in rows.iter().take(radius) {
+        sums.iter_mut().zip(*row).for_each(|(sum, &value)| *sum += u32::from(value));
+    }
+    for (index, out) in data.chunks_exact_mut(width).enumerate() {
+        if let Some(entering) = rows.get(index + radius) {
+            sums.iter_mut().zip(*entering).for_each(|(sum, &value)| *sum += u32::from(value));
         }
+        for (cell, sum) in out.iter_mut().zip(&sums) {
+            *cell = mean.of_sum(*sum);
+        }
+        if let Some(leaving) = index.checked_sub(radius) {
+            sums.iter_mut().zip(rows[leaving]).for_each(|(sum, &value)| *sum -= u32::from(value));
+        }
+    }
+}
+
+/// The mean of a window of values, rounded, from their sum: the division
+/// by the window's size done as a multiplication and a shift, which give
+/// the same quotient for any sum of up to 2^20 (Granlund and Montgomery),
+/// that is for windows up to 4103 values of a byte each.
+#[derive(Clone, Copy)]
+struct Mean {
+    window: u32,
+    multiplier: u64,
+    shift: u32,
+}
+
+impl Mean {
+    /// Exact for numerators below this.
+    const BELOW: u32 = 1 << 20;
+
+    fn of(radius: usize) -> Self {
+        let window = (2 * radius + 1) as u32;
+        let shift = 20 + window.next_power_of_two().trailing_zeros();
+        let multiplier = (1u64 << shift).div_ceil(u64::from(window));
+        Self { window, multiplier, shift }
+    }
+
+    /// `sum` divided by the window's size, rounded to the nearest.
+    fn of_sum(self, sum: u32) -> u8 {
+        let rounded = sum + self.window / 2;
+        let mean = if rounded < Self::BELOW {
+            ((u64::from(rounded) * self.multiplier) >> self.shift) as u32
+        } else {
+            rounded / self.window
+        };
+        mean as u8
     }
 }
 
 /// `line` blurred into `out`, by a running sum over a window `radius` to
 /// each side; what lies beyond the ends counts as nothing.
 fn blur_line(line: &[u8], out: &mut [u8], radius: usize) {
-    let window = (2 * radius + 1) as u32;
+    let mean = Mean::of(radius);
     let mut sum: u32 = line.iter().take(radius).map(|&value| u32::from(value)).sum();
     for (index, cell) in out.iter_mut().enumerate() {
         if let Some(&entering) = line.get(index + radius) {
             sum += u32::from(entering);
         }
-        *cell = ((sum + window / 2) / window) as u8;
+        *cell = mean.of_sum(sum);
         if let Some(leaving) = index.checked_sub(radius) {
             sum -= u32::from(line[leaving]);
         }
@@ -153,6 +201,29 @@ mod tests {
         let mut out = vec![0u8; 9];
         blur_line(&row, &mut out, 1);
         assert_eq!(out, [0, 0, 0, 30, 30, 30, 0, 0, 0]);
+    }
+
+    #[test]
+    fn a_mean_is_the_division_it_stands_for() {
+        for radius in (0..80).chain([200, 1000, 2051]) {
+            let mean = Mean::of(radius);
+            let window = mean.window;
+            for sum in (0..=255 * window).step_by(if radius > 80 { 97 } else { 1 }) {
+                assert_eq!(mean.of_sum(sum), ((sum + window / 2) / window) as u8, "{sum}/{window}");
+            }
+        }
+    }
+
+    #[test]
+    fn the_columns_are_blurred_as_a_line_is() {
+        let (width, height) = (3, 7);
+        let mut data: Vec<u8> = (0..width * height).map(|value| (value * 37 % 251) as u8).collect();
+        let column: Vec<u8> = (0..height).map(|y| data[y * width + 1]).collect();
+        let mut expected = vec![0; height];
+        blur_line(&column, &mut expected, 2);
+        blur_columns(&mut data, width, 2);
+        let blurred: Vec<u8> = (0..height).map(|y| data[y * width + 1]).collect();
+        assert_eq!(blurred, expected);
     }
 
     #[test]
