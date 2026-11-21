@@ -13,6 +13,7 @@ use wasmtime_wasi::{WasiCtx, WasiCtxView, WasiView};
 use crate::calls::{PhoneAsk, PhoneView};
 use crate::camera::{CameraAsk, CameraState};
 use crate::files::Shared;
+use crate::media::{AudioAsk, AudioView, VideoAsk, VideoState};
 use crate::net::Fetches;
 use crate::storage::Storage;
 use crate::store::{StoreAsk, StoreView};
@@ -102,8 +103,11 @@ pub struct Requests {
     pub system: Vec<SystemAsk>,
     /// What it dialed and sent, in order.
     pub phone: Vec<PhoneAsk>,
-    /// What it asked of the camera, in order.
+    /// What it asked of the camera, the phone's sound and its video, in
+    /// order.
     pub camera: Vec<CameraAsk>,
+    pub audio: Vec<AudioAsk>,
+    pub video: Vec<VideoAsk>,
 }
 
 /// The soonest an app's `request-frame` is honoured: one frame at 60 Hz.
@@ -129,9 +133,12 @@ pub struct AppState {
     pub store: StoreView,
     /// The phone's calls, messages and place.
     pub phone: PhoneView,
-    /// The phone's shared files, and its camera.
+    /// The phone's shared files, its camera, what its speaker plays, and
+    /// the app's video.
     pub shared: Shared,
     pub camera: CameraState,
+    pub audio: AudioView,
+    pub video: VideoState,
     pub limits: StoreLimits,
     wasi: WasiCtx,
     table: ResourceTable,
@@ -161,6 +168,8 @@ impl AppState {
             phone: PhoneView::default(),
             shared: Shared::default(),
             camera: CameraState::default(),
+            audio: AudioView::default(),
+            video: VideoState::default(),
             limits,
             wasi: WasiCtx::builder().build(),
             table: ResourceTable::new(),

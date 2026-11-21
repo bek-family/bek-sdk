@@ -162,7 +162,7 @@ interface files {
 
 /// The phone's camera: what it sees, and photos taken of it, kept in
 /// the shared Pictures folder named by when they were taken, as Android's
-/// camera names its photos (IMG_20261110_120000.png); and videos,
+/// camera names its photos (IMG_20261110_120000.jpg); and videos,
 /// Motion JPEG in AVI, kept in the shared Movies folder the same way
 /// (VID_20261110_120000.avi). Only for an app whose manifest needs camera;
 /// another's view is none, and its take takes nothing.
@@ -193,8 +193,8 @@ interface camera {
     use-front: func(front: bool);
 }
 
-/// Sound an app plays: a WAV file of the phone's shared files through
-/// its speaker, one at a time for the whole phone, as Android's media
+/// Sound an app plays: a song of the phone's shared files through its
+/// speaker, one at a time for the whole phone, as Android's media
 /// playback is: a notification's chime pauses it a moment, and a call or
 /// an alarm stops it. Only for an app whose manifest needs files, which
 /// may read them; another's play plays nothing.

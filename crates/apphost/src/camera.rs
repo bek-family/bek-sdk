@@ -2,8 +2,9 @@
 //! embedder says which cameras the phone has, and gives the app what the
 //! one it uses sees, frame by frame, once the app asked for its view: the
 //! view is a picture of the app's, put in place as each frame comes. A
-//! photo, or the other camera, the app asks for; the embedder takes the
-//! photo into the shared Pictures folder, and says its name.
+//! photo, a video, or the other camera, the app asks for; the embedder
+//! takes the photo into the shared Pictures folder, or records the video
+//! into Movies, and says its name.
 
 use render::Bitmap;
 
@@ -24,16 +25,21 @@ pub enum CameraAsk {
     Take,
     /// The camera on the front, or the one on the back.
     UseFront(bool),
+    /// A video begun, and ended.
+    StartVideo,
+    StopVideo,
 }
 
 /// The camera as an app has it: the phone's cameras, its view's picture
-/// once it asked for it, the camera it uses, and its last photo's name.
+/// once it asked for it, the camera it uses, its last photo's or video's
+/// name, and whether it records.
 #[derive(Debug, Default)]
 pub struct CameraState {
     pub cameras: Cameras,
     pub view: Option<u32>,
     pub front: bool,
     pub last: Option<String>,
+    pub recording: bool,
 }
 
 /// The most asks an app may leave untaken.
@@ -66,15 +72,23 @@ impl camera::Host for AppState {
     }
 
     fn start_video(&mut self) -> wasmtime::Result<()> {
+        if !self.camera.recording && self.camera.view.is_some() {
+            self.camera.recording = true;
+            self.ask_camera(CameraAsk::StartVideo);
+        }
         Ok(())
     }
 
     fn stop_video(&mut self) -> wasmtime::Result<()> {
+        if self.camera.recording {
+            self.camera.recording = false;
+            self.ask_camera(CameraAsk::StopVideo);
+        }
         Ok(())
     }
 
     fn recording(&mut self) -> wasmtime::Result<bool> {
-        Ok(false)
+        Ok(self.camera.recording)
     }
 
     fn has_front(&mut self) -> wasmtime::Result<bool> {

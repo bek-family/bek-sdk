@@ -156,7 +156,7 @@ impl AppState {
     }
 
     /// Where `path` of the shared files is, for an app that may reach them.
-    fn shared_at(&self, path: &str) -> Option<PathBuf> {
+    pub(crate) fn shared_at(&self, path: &str) -> Option<PathBuf> {
         if self.may("files") { self.shared.at(path) } else { None }
     }
 }

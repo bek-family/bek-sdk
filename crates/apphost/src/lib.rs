@@ -8,6 +8,7 @@ mod camera;
 mod dom;
 mod files;
 mod host_api;
+mod media;
 mod net;
 mod phone;
 mod state;
@@ -27,6 +28,7 @@ use wasmtime::{Cache, CacheConfig, Config, Store, StoreLimitsBuilder};
 pub use calls::{CallRecord, MessageRecord, PhoneAsk, PhoneView};
 pub use camera::{CameraAsk, Cameras};
 pub use files::FOLDERS as SHARED_FOLDERS;
+pub use media::{AudioAsk, AudioView, VideoAsk};
 pub use net::{MAX_BODY, MAX_IN_FLIGHT, Network, origin_of};
 pub use package::Manifest;
 pub use state::{AlarmRequest, AlarmState, CatalogEntry, Context, Notice};
@@ -227,10 +229,48 @@ impl App {
         std::mem::take(&mut self.store.data_mut().requests.camera)
     }
 
-    /// Its last photo's name in the shared Pictures folder, as the phone
-    /// took it, for its `last` to say.
+    /// Its last photo's name in the shared Pictures folder, or its last
+    /// video's in Movies, as the phone kept it, for its `last` to say.
     pub fn set_camera_last(&mut self, name: String) {
         self.store.data_mut().camera.last = Some(name);
+    }
+
+    /// Its video's recording ended by the phone: the camera stopped, or
+    /// the app was left.
+    pub fn stop_recording(&mut self) {
+        self.store.data_mut().camera.recording = false;
+    }
+
+    /// What the phone's speaker plays, for its `audio` to read.
+    pub fn set_audio(&mut self, audio: AudioView) {
+        self.store.data_mut().audio = audio;
+    }
+
+    /// What it asked of the phone's sound since it was last asked, in
+    /// order.
+    pub fn take_audio_asks(&mut self) -> Vec<AudioAsk> {
+        std::mem::take(&mut self.store.data_mut().requests.audio)
+    }
+
+    /// What it asked of its video since it was last asked, in order.
+    pub fn take_video_asks(&mut self) -> Vec<VideoAsk> {
+        std::mem::take(&mut self.store.data_mut().requests.video)
+    }
+
+    /// A frame of its video, put in its view's place: `rgba`, `width` by
+    /// `height`. Whether it plays one.
+    pub fn put_video_frame(&mut self, width: u32, height: u32, rgba: Vec<u8>) -> bool {
+        let state = self.store.data_mut();
+        let (Some(view), Some(frame)) = (state.video.view, Bitmap::from_rgba(width, height, rgba))
+        else {
+            return false;
+        };
+        state.images.replace(view, frame)
+    }
+
+    /// Its video ended, or could not play: its last frame stays.
+    pub fn video_ended(&mut self) {
+        self.store.data_mut().video.playing = false;
     }
 
     /// Another app it asked to open, by its source.

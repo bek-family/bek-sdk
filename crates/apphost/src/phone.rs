@@ -1,14 +1,14 @@
 //! What the phone gives an app more than bek-host does: notifications,
-//! wakes, contacts, alarms, sound and video (calls, messages and the
-//! phone's place are in `calls`; the shared files in `files`; the camera
-//! in `camera`).
+//! wakes, contacts and alarms (calls, messages and the phone's place are in
+//! `calls`; the shared files in `files`; the camera in `camera`; sound and
+//! video in `media`).
 //!
 //! The services behind them come in the next sprints (docs/plan.md, R3 and
 //! R4). Until then each answers as a phone without that service would:
 //! nothing to list, nothing done, and `false` where the app asks whether
 //! it worked.
 
-use crate::bindings::bek::phone::{alarm, audio, background, contacts, notify, video};
+use crate::bindings::bek::phone::{alarm, background, contacts, notify};
 use crate::state::{AlarmRequest, AlarmState, AppState, Notice};
 
 impl notify::Host for AppState {
@@ -103,61 +103,5 @@ impl alarm::Host for AppState {
 
     fn next(&mut self) -> wasmtime::Result<Option<i64>> {
         Ok(self.alarm.next)
-    }
-}
-
-impl audio::Host for AppState {
-    fn play(&mut self, _path: String) -> wasmtime::Result<bool> {
-        Ok(false)
-    }
-
-    fn stop(&mut self) -> wasmtime::Result<()> {
-        Ok(())
-    }
-
-    fn playing(&mut self) -> wasmtime::Result<Option<String>> {
-        Ok(None)
-    }
-
-    fn pause(&mut self) -> wasmtime::Result<()> {
-        Ok(())
-    }
-
-    fn resume(&mut self) -> wasmtime::Result<()> {
-        Ok(())
-    }
-
-    fn paused(&mut self) -> wasmtime::Result<bool> {
-        Ok(false)
-    }
-
-    fn position(&mut self) -> wasmtime::Result<u32> {
-        Ok(0)
-    }
-
-    fn duration(&mut self) -> wasmtime::Result<u32> {
-        Ok(0)
-    }
-
-    fn seek(&mut self, _ms: u32) -> wasmtime::Result<()> {
-        Ok(())
-    }
-}
-
-impl video::Host for AppState {
-    fn play(&mut self, _path: String) -> wasmtime::Result<()> {
-        Ok(())
-    }
-
-    fn view(&mut self) -> wasmtime::Result<Option<u32>> {
-        Ok(None)
-    }
-
-    fn playing(&mut self) -> wasmtime::Result<bool> {
-        Ok(false)
-    }
-
-    fn stop(&mut self) -> wasmtime::Result<()> {
-        Ok(())
     }
 }
