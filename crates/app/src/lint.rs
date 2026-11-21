@@ -122,8 +122,10 @@ fn markup_in_code(folder: &Path, file: &Path, found: &mut Vec<String>) {
     let text = fs::read_to_string(file).unwrap_or_default();
     for (line, literal) in literals(&text) {
         let markup = has_tag(&literal);
-        let style = PROPERTIES.iter().any(|property| literal.contains(property))
-            || (literal.contains('{') && literal.contains('}') && literal.contains(':'));
+        // A rule's braces, a declaration's colon and its semicolon: a
+        // format string's `{h:02}` has no semicolon.
+        let rule = ['{', '}', ':', ';'].iter().all(|mark| literal.contains(*mark));
+        let style = PROPERTIES.iter().any(|property| literal.contains(property)) || rule;
         if markup || style {
             let what = if markup { "markup" } else { "style" };
             let name = shown(folder, file);
@@ -313,6 +315,11 @@ fn named_keys(code: &[PathBuf], markup: &[PathBuf]) -> Vec<(PathBuf, String)> {
         let text = fs::read_to_string(file).unwrap_or_default();
         for mark in marks {
             for (at, _) in text.match_indices(mark) {
+                // `t("` of `t("key")`, not of `print("` or `tint("`.
+                let before = text[..at].chars().next_back();
+                if before.is_some_and(|c| c.is_alphanumeric() || c == '_' || c == '-') {
+                    continue;
+                }
                 let rest = &text[at + mark.len()..];
                 if let Some(key) = rest.split(end).next().filter(|key| !key.is_empty()) {
                     named.push((file.clone(), key.to_owned()));
@@ -383,6 +390,21 @@ mod tests {
     fn a_comment_of_css_is_no_color() {
         let css = "/* white\n */ a { color: var(--bek-ink); }\n/* #fff */";
         assert_eq!(without_comments(css), "\n a { color: var(--bek-ink); }\n");
+    }
+
+    #[test]
+    fn a_format_string_is_no_style_and_tint_is_no_word() {
+        let folder = std::env::temp_dir().join(format!("bek-lint-{}", std::process::id()));
+        fs::create_dir_all(folder.join("src")).unwrap();
+        let code =
+            "let a = format!(\"{h:02}:{m:02}\");\nlet b = tint(\"x\");\nlet c = t(\"hi\");\n";
+        fs::write(folder.join("src/lib.rs"), code).unwrap();
+        let mut found = Vec::new();
+        markup_in_code(&folder, &folder.join("src/lib.rs"), &mut found);
+        assert_eq!(found, Vec::<String>::new());
+        let named = named_keys(&[folder.join("src/lib.rs")], &[]);
+        let keys: Vec<&str> = named.iter().map(|(_, key)| key.as_str()).collect();
+        assert_eq!(keys, ["hi"]);
     }
 
     #[test]

@@ -320,7 +320,9 @@ impl Session {
             for ask in asked {
                 self.log.push(Source::App, crate::phone::answer(&mut self.origin.phone, ask));
             }
+            // What it asked is done: it sees so at its next update, now.
             app.set_phone(self.origin.phone.clone());
+            app.refresh();
         }
         if let Some(source) = app.take_open_request() {
             self.log.push(Source::Preview, format!("the app asked to open {source}"));
