@@ -10,6 +10,21 @@ use std::process::{Command, Stdio};
 
 use package::{Manifest, resources};
 
+/// The tools a build needs more than cargo: wasi-sdk's folder, for C.
+#[derive(Clone, Debug, Default)]
+pub struct Tools {
+    pub wasi_sdk: Option<PathBuf>,
+}
+
+impl Tools {
+    /// The tools as this computer's environment names them:
+    /// `WASI_SDK_PATH`.
+    #[must_use]
+    pub fn from_env() -> Self {
+        Self { wasi_sdk: std::env::var_os("WASI_SDK_PATH").map(PathBuf::from) }
+    }
+}
+
 /// An app built: its manifest, and its package.
 pub struct Built {
     pub manifest: Manifest,
@@ -52,17 +67,27 @@ pub fn language(folder: &Path) -> Result<Language, String> {
     Err(format!("{}: no Cargo.toml, and no .c in src/", folder.display()))
 }
 
-/// The app in `folder` built and packed.
+/// The app in `folder` built and packed, with the tools the environment
+/// names.
 ///
 /// # Errors
 ///
 /// When its manifest is wrong, its code does not build, or its files
 /// cannot be packed.
 pub fn build(folder: &Path) -> Result<Built, String> {
+    build_with(folder, &Tools::from_env())
+}
+
+/// The app in `folder` built and packed, with `tools`.
+///
+/// # Errors
+///
+/// As `build`.
+pub fn build_with(folder: &Path, tools: &Tools) -> Result<Built, String> {
     let manifest = manifest(folder)?;
     let component = match language(folder)? {
         Language::Rust => rust(folder)?,
-        Language::C => crate::c::build(folder, &manifest.name)?,
+        Language::C => crate::c::build(folder, &manifest.name, tools.wasi_sdk.as_deref())?,
     };
     let code = fs::read(&component).map_err(|error| format!("{}: {error}", component.display()))?;
     let files = resources::in_folder(folder)?;

@@ -3,7 +3,7 @@
 //! the world `bek-app` carries, at each build, into `target/bek/c`; the
 //! app's `src/*.c` compiled with them by wasi-sdk's clang for
 //! `wasm32-wasip2`, whose linker makes the component. wasi-sdk is the one
-//! `WASI_SDK_PATH` names.
+//! the build is given (`WASI_SDK_PATH`, for `bek-app`).
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -15,8 +15,6 @@ use wit_parser::Resolve;
 /// The phone's world, as `bek-app` was built with it.
 const PHONE_WIT: &str = include_str!("../../../wit/phone.wit");
 const HOST_WIT: &str = include_str!("../../../wit/deps/bek-host/world.wit");
-/// The variable that names wasi-sdk's folder.
-const SDK_VARIABLE: &str = "WASI_SDK_PATH";
 
 /// Where the template's files go in a C app's folder, and what each holds.
 pub const TEMPLATE: &[(&str, &str)] = &[
@@ -33,17 +31,17 @@ pub const TEMPLATE: &[(&str, &str)] = &[
     ("tests/start.toml", include_str!("../templates/c/tests/start.toml")),
 ];
 
-/// The C app in `folder`, named `name`, built; its component.
+/// The C app in `folder`, named `name`, built with the wasi-sdk of
+/// `sdk`; its component.
 ///
 /// # Errors
 ///
-/// When wasi-sdk is not found, the bindings cannot be made, or the code
-/// does not compile.
-pub fn build(folder: &Path, name: &str) -> Result<PathBuf, String> {
-    let sdk = std::env::var_os(SDK_VARIABLE)
-        .map(PathBuf::from)
+/// When there is no wasi-sdk there, the bindings cannot be made, or the
+/// code does not compile.
+pub fn build(folder: &Path, name: &str, sdk: Option<&Path>) -> Result<PathBuf, String> {
+    let sdk = sdk
         .filter(|sdk| sdk.join("bin/clang").exists())
-        .ok_or_else(|| format!("{SDK_VARIABLE} names no wasi-sdk (wasi-sdk 34 or later)"))?;
+        .ok_or("no wasi-sdk (34 or later) is named: WASI_SDK_PATH names its folder")?;
     let out = folder.join("target/bek/c");
     fs::create_dir_all(&out).map_err(|error| format!("{}: {error}", out.display()))?;
     bindings(&out)?;
