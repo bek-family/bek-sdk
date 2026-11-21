@@ -85,6 +85,9 @@ pub struct Origin {
     pub needs: Vec<String>,
     /// The origins it may reach: its manifest's `network`.
     pub origins: Vec<String>,
+    /// The folder it is written in, whose own files (`ui/`, `i18n/`) it is
+    /// given as they are now; else its package's.
+    pub folder: Option<PathBuf>,
 }
 
 pub struct Session {
@@ -234,6 +237,7 @@ impl Session {
             shared: shared_beside(&self.origin.data),
             // A computer has no phone's camera.
             cameras: Cameras::default(),
+            own_files: self.origin.folder.clone(),
         };
         let app = fs::read(&self.origin.identity.component)
             .map_err(|error| format!("the component cannot be read: {error}"))

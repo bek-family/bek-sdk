@@ -1,13 +1,11 @@
-//! An example app: a title, a count and a button that adds one to it.
+//! An example app: a title, a count and a button that adds one to it. Its
+//! page and its look are its own files (`ui/`), its words its translations
+//! (`i18n/`), which its package carries.
 
 use std::cell::RefCell;
 
 use bek_sdk::Guest;
 use bek_sdk::bek::host::dom::{self, Event};
-
-/// The page's look, and the page.
-const STYLE: &str = include_str!("../ui/style.css");
-const PAGE: &str = include_str!("../ui/main.html");
 
 /// What the app keeps between updates.
 struct Counter {
@@ -25,8 +23,9 @@ struct App;
 impl Guest for App {
     fn init() {
         let root = dom::root();
-        dom::add_stylesheet(STYLE);
-        let _ = dom::set_markup(root, PAGE);
+        dom::add_stylesheet(&bek_sdk::resource("ui/style.css").unwrap_or_default());
+        let _ = dom::set_markup(root, &bek_sdk::resource("ui/main.html").unwrap_or_default());
+        bek_sdk::i18n::translate(root);
         let shown = first(root, ".count");
         let add = first(root, ".add");
         dom::listen(add, "click");

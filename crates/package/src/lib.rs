@@ -4,10 +4,12 @@
 //! signed by the repository's key, which a phone knows beforehand. A phone
 //! installs a package only when the index's signature holds and the
 //! package is, byte for byte, the one the index lists, signed by the
-//! publisher it names.
+//! publisher it names. A package carries the app's own files too
+//! ([`resources`]).
 
 mod index;
 mod manifest;
+pub mod resources;
 
 pub use bek_manifest::{Key, publisher_id, sign, with_manifest};
 pub use ed25519_dalek::VerifyingKey;

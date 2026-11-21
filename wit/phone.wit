@@ -370,6 +370,16 @@ interface store {
     uninstall: func(name: string);
 }
 
+/// The app's own files, as its package carries them: its markup and its
+/// style (ui/), its translations (i18n/, Fluent's .ftl, a file a
+/// language). In the preview they are read from the app's folder as they
+/// are, so that a change shows without a new build.
+interface resources {
+    /// The text of the file at path in the app's folder ("ui/main.html");
+    /// none when there is no such file.
+    get: func(path: string) -> option<string>;
+}
+
 world phone-app {
     include bek:host/mini-app@1.2.0;
     import notify;
@@ -385,4 +395,5 @@ world phone-app {
     import video;
     import system;
     import store;
+    import resources;
 }

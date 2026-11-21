@@ -15,6 +15,7 @@ use crate::camera::{CameraAsk, CameraState};
 use crate::files::Shared;
 use crate::media::{AudioAsk, AudioView, VideoAsk, VideoState};
 use crate::net::Fetches;
+use crate::own::OwnFiles;
 use crate::storage::Storage;
 use crate::store::{StoreAsk, StoreView};
 use crate::system::{System, SystemAsk};
@@ -139,6 +140,8 @@ pub struct AppState {
     pub camera: CameraState,
     pub audio: AudioView,
     pub video: VideoState,
+    /// Its own files: markup, style, translations.
+    pub own: OwnFiles,
     pub limits: StoreLimits,
     wasi: WasiCtx,
     table: ResourceTable,
@@ -170,6 +173,7 @@ impl AppState {
             camera: CameraState::default(),
             audio: AudioView::default(),
             video: VideoState::default(),
+            own: OwnFiles::default(),
             limits,
             wasi: WasiCtx::builder().build(),
             table: ResourceTable::new(),

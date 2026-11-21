@@ -10,6 +10,7 @@ mod files;
 mod host_api;
 mod media;
 mod net;
+mod own;
 mod phone;
 mod state;
 mod storage;
@@ -38,6 +39,7 @@ pub use wasmtime::Engine;
 
 use crate::bindings::PhoneApp;
 use crate::net::Fetches;
+use crate::own::OwnFiles;
 use crate::state::AppState;
 use crate::storage::Storage;
 
@@ -131,6 +133,9 @@ pub struct Setup {
     pub shared: Option<PathBuf>,
     /// The phone's cameras, for an app whose manifest needs `camera`.
     pub cameras: Cameras,
+    /// The folder its own files (`ui/`, `i18n/`) are read from, as they
+    /// are now: the preview's; else they are its package's.
+    pub own_files: Option<PathBuf>,
 }
 
 /// An app, running.
@@ -147,6 +152,10 @@ impl App {
     /// When it is not a component of the phone's world, or traps, or
     /// overspends its time or memory while starting.
     pub fn start(engine: &Engine, component: &[u8], setup: Setup) -> Result<Self, AppError> {
+        let own = match setup.own_files {
+            Some(folder) => OwnFiles::Folder(folder),
+            None => OwnFiles::Packed(package::resources::of_component(component).unwrap_or_default()),
+        };
         let component = Component::from_binary(engine, component)
             .map_err(|error| AppError::Compile(error.to_string()))?;
         let linker = linker(engine).map_err(|error| AppError::Compile(error.to_string()))?;
@@ -157,6 +166,7 @@ impl App {
         (state.alarm, state.woken) = (setup.alarm, setup.woken);
         state.shared = files::Shared::new(setup.shared);
         state.camera.cameras = setup.cameras;
+        state.own = own;
         let mut store = Store::new(engine, state);
         store.limiter(|state| &mut state.limits);
         // Before instantiation too: a component may run code while it is

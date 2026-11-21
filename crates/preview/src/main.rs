@@ -22,7 +22,7 @@ mod watch;
 
 use std::fs;
 use std::net::TcpListener;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::sync::Arc;
 use std::sync::mpsc::{self, RecvTimeoutError};
@@ -105,7 +105,9 @@ fn origin(app: &AppOptions) -> Result<Origin, String> {
     // lets it do everything, as one cannot be told from the other.
     let origins = manifest.as_ref().map_or_else(Vec::new, |m| m.network.clone());
     let needs = manifest.map_or_else(|| ALL_NEEDS.map(str::to_owned).to_vec(), |m| m.needs);
-    Ok(Origin { identity, data, needs, origins })
+    let written = written_manifest(app).and_then(|path| fs::canonicalize(path).ok());
+    let folder = written.and_then(|path| path.parent().map(Path::to_owned));
+    Ok(Origin { identity, data, needs, origins, folder })
 }
 
 /// Everything an app may need (the phone's world's interfaces say which),
@@ -135,15 +137,21 @@ fn manifest_of(app: &AppOptions) -> Result<Option<Manifest>, String> {
             return Ok(packed);
         }
     }
-    let above = || {
-        let folders = app.component.ancestors().skip(1);
-        folders.map(|folder| folder.join(Manifest::FILE)).find(|path| path.exists())
-    };
-    let Some(path) = app.manifest.clone().or_else(above) else {
+    let Some(path) = written_manifest(app) else {
         return Ok(None);
     };
     let text = fs::read_to_string(&path).map_err(|error| format!("{}: {error}", path.display()))?;
     Manifest::parse(&text).map(Some).map_err(|error| format!("{}: {error}", path.display()))
+}
+
+/// The app's `manifest.toml`: the one given, else the nearest above its
+/// component, in the folder the app is written in.
+fn written_manifest(app: &AppOptions) -> Option<PathBuf> {
+    let above = || {
+        let folders = app.component.ancestors().skip(1);
+        folders.map(|folder| folder.join(Manifest::FILE)).find(|path| path.exists())
+    };
+    app.manifest.clone().or_else(above)
 }
 
 /// The app's name by its file: `counter` for `counter.component.wasm`.

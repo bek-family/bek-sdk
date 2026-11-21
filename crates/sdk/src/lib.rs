@@ -37,4 +37,12 @@ mod world {
 
 pub use world::*;
 
+pub mod i18n;
 pub mod ui;
+
+/// The text of the app's own file at `path` in its folder (`ui/main.html`,
+/// `i18n/uz.ftl`), as its package carries it; none when it has none.
+#[must_use]
+pub fn resource(path: &str) -> Option<String> {
+    bek::phone::resources::get(path)
+}
