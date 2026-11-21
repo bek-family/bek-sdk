@@ -11,6 +11,8 @@ pub struct Canvas {
     /// The clips in force, innermost last; each already within the one
     /// before it.
     clips: Vec<Clip>,
+    /// The shadows drawn last, blurred.
+    pub(crate) shadows: Vec<crate::shadow::Blurred>,
 }
 
 /// What may be drawn on: a box, and the same box as a mask for the shapes
@@ -29,7 +31,7 @@ impl Canvas {
     #[must_use]
     pub fn new(width: u32, height: u32) -> Self {
         let pixmap = Pixmap::new(width, height).expect("a canvas is at least a pixel");
-        Self { pixmap, clips: Vec::new() }
+        Self { pixmap, clips: Vec::new(), shadows: Vec::new() }
     }
 
     #[must_use]
@@ -152,10 +154,11 @@ impl Canvas {
             && area.bottom() <= self.pixmap.height() as i32
             && x >= 0
             && y >= 0;
-        inside
-            .then(|| self.pixmap.clone_rect(area))
-            .flatten()
-            .map(|pixmap| Self { pixmap, clips: Vec::new() })
+        inside.then(|| self.pixmap.clone_rect(area)).flatten().map(|pixmap| Self {
+            pixmap,
+            clips: Vec::new(),
+            shadows: Vec::new(),
+        })
     }
 
     /// Its pixels, for another canvas to draw.
