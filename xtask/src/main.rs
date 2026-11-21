@@ -3,12 +3,14 @@
 //! - `check`: formatting, lints (warnings refused) and unit tests, as every
 //!   change must pass them;
 //! - `examples`: the example apps built for WebAssembly, each put in
-//!   `target/examples` as `<name>.component.wasm` beside `<name>.manifest`,
-//!   as the phone and the preview take them.
+//!   `target/examples` as `<name>.component.wasm` with its manifest packed
+//!   in, as the phone and the preview take them.
 
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode};
+
+use package::Manifest;
 
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 
@@ -78,8 +80,9 @@ fn examples() -> Result<Vec<PathBuf>> {
             return Err(format!("{} did not build", folder.display()).into());
         }
         let component = out.join(format!("{name}.component.wasm"));
-        fs::copy(folder.join(format!("target/{APP_TARGET}/release/{name}.wasm")), &component)?;
-        fs::copy(folder.join("manifest"), out.join(format!("{name}.manifest")))?;
+        let manifest = Manifest::parse(&fs::read_to_string(folder.join(Manifest::FILE))?)?;
+        let bare = fs::read(folder.join(format!("target/{APP_TARGET}/release/{name}.wasm")))?;
+        fs::write(&component, package::with_manifest(&bare, &manifest.packed())?)?;
         built.push(component);
     }
     Ok(built)

@@ -1,0 +1,9 @@
+name = "tasks"
+version = "1"
+publisher = "bek"
+
+[title]
+en = "Tasks"
+
+[about]
+en = "Tasks, done or not: an app written with Bek UI's widgets"

@@ -13,7 +13,7 @@ usage:
 
 options:
   --port <n>          the page's port on 127.0.0.1 (7300)
-  --manifest <file>   the app's manifest (else its package's own, else <name>.manifest beside it)
+  --manifest <file>   the app's manifest.toml (else its package's own, else the one above it)
   --data <folder>     where the app keeps its store (else one in the temporary folder)
   --size <WxH>        the page's size (536x984: the phone in QEMU without its bars)
   --dark              the dark theme

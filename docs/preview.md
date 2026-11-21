@@ -9,7 +9,7 @@ bek-preview app.component.wasm                     # live, at http://127.0.0.1:7
 bek-preview shot app.component.wasm out.png tap:268,244 --tree   # one screen, after the steps
 ```
 
-The app's manifest is `--manifest <file>`, or the one its package carries (a signed component, bek-host's ADR-1), or `<name>.manifest` beside its component. Its store is kept in a folder of the temporary one, or `--data <folder>`. `bek-preview --help` lists every option.
+The app's manifest is `--manifest <manifest.toml>`, or the one its package carries (bek-host's ADR-1), or the `manifest.toml` of the folder it was built in, the nearest above its component. Its store is kept in a folder of the temporary one, or `--data <folder>`. `bek-preview --help` lists every option.
 
 ## The page
 

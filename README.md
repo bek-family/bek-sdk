@@ -57,7 +57,7 @@ impl bek_sdk::Guest for App {
 bek_sdk::export!(App);
 ```
 
-`cargo build --release --target wasm32-wasip2` builds it as a component; `bek-preview target/wasm32-wasip2/release/<name>.wasm --manifest manifest` shows it. See `examples/counter`.
+Its `manifest.toml` names it and says what it needs (`crates/package/src/manifest.rs`). `cargo build --release --target wasm32-wasip2` builds it as a component; `bek-preview target/wasm32-wasip2/release/<name>.wasm` shows it, with the `manifest.toml` above it. See `examples/counter`.
 
 The repository is private, as all of bek-family's are: cargo fetches it (and bek-host, for `bek-dom`) with git itself (`net.git-fetch-with-cli`), which has the credentials, and `cargo install --git https://github.com/bek-family/bek-sdk bek-preview` needs access to it.
 

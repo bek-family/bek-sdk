@@ -177,8 +177,8 @@ mod tests {
 
     /// A package of `name` at `version`, signed by `key`.
     fn packed(name: &str, version: &str, key: &SigningKey) -> Vec<u8> {
-        let manifest =
-            Manifest::parse(&format!("name: {name}\nversion: {version}\nneeds: storage"));
+        let mut manifest = Manifest::named(name, version);
+        manifest.needs.push("storage".to_owned());
         let packed = bek_manifest::with_manifest(COMPONENT, &manifest.packed()).unwrap();
         bek_manifest::sign(&packed, key).unwrap()
     }

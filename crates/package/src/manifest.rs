@@ -1,22 +1,45 @@
 //! What an app says about itself. In its package it travels inside the
 //! component, as bek-host's `bek-manifest` section (its ADR-1), with its
-//! publisher's signature after it; while it is written, it is a `manifest`
-//! file beside the code, a `key: value` line each, as the phone's apps
-//! have it:
+//! publisher's signature after it; while it is written, it is the app's
+//! `manifest.toml`, its title and what it is about in each language it has
+//! them in, English first:
 //!
-//! ```text
-//! name: calculator
-//! version: 1
-//! title: Calculator
-//! title.uz: Kalkulyator
-//! about: Add, subtract, multiply and divide
-//! needs: files
-//! network: https://api.example.com
+//! ```toml
+//! name = "calculator"
+//! version = "1.0.0"
+//! needs = ["files"]
+//! network = ["https://api.example.com"]
+//!
+//! [title]
+//! en = "Calculator"
+//! uz = "Kalkulyator"
+//!
+//! [about]
+//! en = "Add, subtract, multiply and divide"
 //! ```
 
 use std::collections::BTreeMap;
 
 use bek_manifest::{Permission, SignedBy, Translation};
+use serde::Deserialize;
+
+/// A `manifest.toml`, as it is written.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Written {
+    name: String,
+    version: String,
+    #[serde(default)]
+    publisher: String,
+    #[serde(default)]
+    needs: Vec<String>,
+    #[serde(default)]
+    network: Vec<String>,
+    #[serde(default)]
+    title: BTreeMap<String, String>,
+    #[serde(default)]
+    about: BTreeMap<String, String>,
+}
 
 /// An app's manifest, read.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -25,7 +48,7 @@ pub struct Manifest {
     pub name: String,
     pub version: String,
     /// Who vouches for it: in a package, the publisher whose key signed it
-    /// (bek-host's ADR-1); in a `manifest` file, what its `publisher` line
+    /// (bek-host's ADR-1); in a `manifest.toml`, what its `publisher`
     /// says.
     pub publisher: String,
     /// What it may do more than draw: `files`, `notify`, …
@@ -39,27 +62,44 @@ pub struct Manifest {
 }
 
 impl Manifest {
-    /// Reads a manifest; lines it does not know are passed over.
-    #[must_use]
-    pub fn parse(text: &str) -> Self {
-        let mut manifest = Self::default();
-        for (key, value) in text.lines().filter_map(|line| line.split_once(':')) {
-            let value = value.trim().to_owned();
-            let (field, language) = key.trim().split_once('.').unwrap_or((key.trim(), ""));
-            match field {
-                "name" => manifest.name = value,
-                "version" => manifest.version = value,
-                "publisher" => manifest.publisher = value,
-                "needs" => manifest.needs = value.split_whitespace().map(str::to_owned).collect(),
-                "network" => {
-                    manifest.network = value.split_whitespace().map(str::to_owned).collect();
-                }
-                "title" => _ = manifest.titles.insert(language.to_owned(), value),
-                "about" => _ = manifest.abouts.insert(language.to_owned(), value),
-                _ => {}
-            }
+    /// The file an app's manifest is written in, in its folder.
+    pub const FILE: &str = "manifest.toml";
+
+    /// A `manifest.toml` read.
+    ///
+    /// # Errors
+    ///
+    /// When it is not TOML, lacks a name or a version, has a field no
+    /// manifest has, or a name that is not lowercase letters, digits and
+    /// dashes.
+    pub fn parse(text: &str) -> Result<Self, String> {
+        let written: Written = toml::from_str(text).map_err(|error| error.message().to_owned())?;
+        let good = |character: char| character.is_ascii_lowercase() || character.is_ascii_digit();
+        let name = &written.name;
+        if name.is_empty() || !name.chars().all(|character| good(character) || character == '-') {
+            return Err(format!("\"{name}\" is no app's name: lowercase letters, digits, -"));
         }
-        manifest
+        let english = |texts: BTreeMap<String, String>| {
+            let named = |(language, text): (String, String)| {
+                (if language == "en" { String::new() } else { language }, text)
+            };
+            texts.into_iter().map(named).collect()
+        };
+        Ok(Self {
+            name: written.name,
+            version: written.version,
+            publisher: written.publisher,
+            needs: written.needs,
+            network: written.network,
+            titles: english(written.title),
+            abouts: english(written.about),
+        })
+    }
+
+    /// An app's manifest of no more than its name and its version.
+    #[must_use]
+    pub fn named(name: &str, version: &str) -> Self {
+        Self { name: name.to_owned(), version: version.to_owned(), ..Self::default() }
     }
 
     /// Its title in `language` (`uz`), else in English, else its name.
@@ -170,12 +210,23 @@ fn localized<'a>(texts: &'a BTreeMap<String, String>, language: &str) -> Option<
 mod tests {
     use super::*;
 
-    const CALCULATOR: &str = "name: calculator\nversion: 1\ntitle: Calculator\n\
-        title.uz: Kalkulyator\nabout: Add numbers\npublisher: bek\nneeds: files notify\n";
+    const CALCULATOR: &str = r#"
+name = "calculator"
+version = "1"
+publisher = "bek"
+needs = ["files", "notify"]
+
+[title]
+en = "Calculator"
+uz = "Kalkulyator"
+
+[about]
+en = "Add numbers"
+"#;
 
     #[test]
     fn a_manifest_is_read_field_by_field() {
-        let manifest = Manifest::parse(CALCULATOR);
+        let manifest = Manifest::parse(CALCULATOR).unwrap();
         assert_eq!(manifest.name, "calculator");
         assert_eq!(manifest.version, "1");
         assert_eq!(manifest.publisher, "bek");
@@ -186,10 +237,12 @@ mod tests {
     #[test]
     fn a_manifest_packed_into_a_component_reads_back_signed() {
         let manifest = Manifest::parse(
-            "name: calculator\nversion: 2\ntitle: Calculator\ntitle.uz: Kalkulyator\n\
-             about: Add numbers\nabout.ru: Складывает числа\nneeds: files notify\n\
-             network: https://api.example.com\n",
-        );
+            "name = 'calculator'\nversion = '2'\nneeds = ['files', 'notify']\n\
+             network = ['https://api.example.com']\n\
+             title = { en = 'Calculator', uz = 'Kalkulyator' }\n\
+             about = { en = 'Add numbers', ru = 'Складывает числа' }\n",
+        )
+        .unwrap();
         let component = b"\0asm\x0d\0\x01\0";
         let packed = bek_manifest::with_manifest(component, &manifest.packed()).unwrap();
         let key = bek_manifest::Key::from_bytes(&[7; 32]);
@@ -205,10 +258,19 @@ mod tests {
 
     #[test]
     fn a_title_falls_back_to_english_then_to_the_name() {
-        let manifest = Manifest::parse(CALCULATOR);
+        let manifest = Manifest::parse(CALCULATOR).unwrap();
         assert_eq!(manifest.title("uz"), "Kalkulyator");
         assert_eq!(manifest.title("ru"), "Calculator");
         assert_eq!(manifest.about("uz"), "Add numbers");
-        assert_eq!(Manifest::parse("name: clock").title("en"), "clock");
+        assert_eq!(Manifest::named("clock", "1").title("en"), "clock");
+    }
+
+    #[test]
+    fn a_manifest_that_is_wrong_says_how() {
+        assert!(Manifest::parse("name = 'clock'").unwrap_err().contains("version"));
+        let unknown = Manifest::parse("name = 'clock'\nversion = '1'\ncolour = 'red'");
+        assert!(unknown.unwrap_err().contains("colour"));
+        let name = Manifest::parse("name = 'My Clock'\nversion = '1'").unwrap_err();
+        assert!(name.contains("no app's name"), "{name}");
     }
 }

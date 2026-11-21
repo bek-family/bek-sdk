@@ -1,0 +1,9 @@
+name = "counter"
+version = "1"
+publisher = "bek"
+
+[title]
+en = "Counter"
+
+[about]
+en = "Counts taps: an example of the SDK"

@@ -1,0 +1,9 @@
+name = "gallery"
+version = "1"
+publisher = "bek"
+
+[title]
+en = "Gallery"
+
+[about]
+en = "Bek UI's components, each as an app uses it"
