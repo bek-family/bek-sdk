@@ -58,6 +58,8 @@ pub enum SystemAsk {
         name: String,
         passphrase: String,
     },
+    /// The network named forgotten.
+    WifiForget(String),
     CheckUpdate,
     InstallUpdate,
     FactoryReset,
@@ -220,6 +222,13 @@ impl Host for AppState {
 
     fn factory_reset(&mut self) -> wasmtime::Result<()> {
         self.ask_system(SystemAsk::FactoryReset);
+        Ok(())
+    }
+
+    fn wifi_forget(&mut self, name: String) -> wasmtime::Result<()> {
+        if name.len() <= MAX_NAME {
+            self.ask_system(SystemAsk::WifiForget(name));
+        }
         Ok(())
     }
 

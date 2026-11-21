@@ -299,6 +299,9 @@ interface system {
     /// The network named joined with its passphrase, "" for an open one;
     /// the phone keeps it, to join it again.
     wifi-join: func(name: string, passphrase: string);
+    /// The network named forgotten: left, if it is joined, and its
+    /// passphrase no longer kept.
+    wifi-forget: func(name: string);
 
     /// The version of the system the phone's repository has, when it is
     /// newer than the phone's; none until the repository was looked at.
