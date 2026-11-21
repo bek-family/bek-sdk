@@ -18,6 +18,7 @@ const RUST: Template = &[
     ("clippy.toml", include_str!("../templates/rust/clippy.toml")),
     ("rustfmt.toml", include_str!("../templates/rust/rustfmt.toml")),
     (".gitignore", include_str!("../templates/rust/gitignore")),
+    (".cargo/config.toml", include_str!("../templates/rust/cargo/config.toml")),
     ("manifest.toml", include_str!("../templates/rust/manifest.toml")),
     ("README.md", include_str!("../templates/rust/README.md")),
     ("src/lib.rs", include_str!("../templates/rust/src/lib.rs")),
