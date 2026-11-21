@@ -1,0 +1,11 @@
+name = "{{name}}"
+version = "0.1.0"
+needs = ["storage"]
+
+[title]
+en = "{{title}}"
+uz = "{{title}}"
+ru = "{{title}}"
+
+[about]
+en = "{{title}}, a Bek OS app"

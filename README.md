@@ -6,15 +6,16 @@ The kit for writing apps of [Bek OS](https://github.com/bek-family), a phone sys
 - the crates that run an app and draw its page, which the phone itself uses;
 - **bek-preview**, which runs an app on the computer exactly as the phone does.
 
-**Status:** started (Bek OS's plan, R6). Rust apps have their bindings in `bek-sdk`, and `examples/counter` is an example app. bek-preview shows an app live, with its elements, its log and its store. It takes a new build at once, has an API for editors and agents, and can write single screens for tests. [Karvon Studio](https://github.com/karvon-studio/karvon) shows it in its Bek Preview window. Still to come: templates for C, C#, Go and Zig, `bek-app new/lint/pack`, and the system's components (`<x-button>`, …) with their style tokens.
+**Status:** started (Bek OS's plan, R6). `bek-app` begins an app from a template, builds it, previews it, tests it headless, holds it to the rules and signs it. Rust apps have their bindings and Bek UI's widgets in `bek-sdk`, their words in Fluent translations. bek-preview shows an app live, with its elements, its log and its store; it takes a new build at once, has an API for editors and agents, and writes single screens for tests. [Karvon Studio](https://github.com/karvon-studio/karvon) shows it in its Bek Preview window. Still to come: a C template, the preview's hot reload of `ui/` and translations, its font scale and stand-in services.
 
 ## Layout
 
 | Path | What |
 | --- | --- |
 | `wit/` | The phone's world, `bek:phone`, over bek-host's `bek:host` (`wit/deps/bek-host`) |
+| `crates/app` | `bek-app`: an app begun from a template (`templates/`), built, previewed, tested, linted and signed |
 | `crates/sdk` | `bek-sdk`: the world as Rust, for an app to call the system through and to export itself with `bek_sdk::export!`; and Bek UI's widgets (`bek_sdk::ui`, `bek_sdk::run!`) |
-| `crates/preview` | `bek-preview`: an app run and drawn as on the phone, live in a browser or as one screen ([docs/preview.md](docs/preview.md)) |
+| `crates/preview` | `bek-preview`: an app run and drawn as on the phone, live in a browser or as one screen ([docs/preview.md](docs/preview.md)); a library too, with the headless tests' runner |
 | `crates/package` | `bek-package`: an app's package (one component carrying its manifest and its publisher's signature, bek-host's ADR-1), a repository's signed index, and the checks a phone makes before it installs a package |
 | `crates/apphost` | `bek-apphost`: the apps' host. It runs the phone's world in wasmtime, bounded in time and memory, and keeps manifests and each app's store |
 | `crates/page` | `bek-page`: an app's page drawn with `bek-render`. The page is bek-host's element tree (`bek-dom`): its CSS and its layout. Also taps, scrolling and Back |
@@ -30,34 +31,69 @@ An app's UI is made of Bek UI's components, in either of two ways that look the 
 - **In markup, from any language:** `<x-page>`, `<x-title>`, `<x-section>`, `<x-row>` (with `<x-tile>`, `<x-text>`, `<x-value>`), `<x-icon>`, `<x-card>`, `<x-chips>`/`<x-chip>`, `<x-tabs>`/`<x-tab>`, `<x-field>`, `<x-search>`, `<x-dialog>`, `<x-sheet>`, `<x-snackbar>`, `<x-fab>`, `<x-nav-bar>`/`<x-nav-item>`, `<x-avatar>`, `<x-badge>`, `<x-empty>`, buttons by weight (`class="filled|tonal|outlined|text"`), `<input type="checkbox" switch>`. The host styles them in the system's tokens, light and dark; icons are Material Symbols by name (`<x-icon>wifi</x-icon>`). `examples/gallery` shows each.
 - **With widgets, in Rust (`bek_sdk::ui`), as Flutter's:** a state, a view of widgets made from it (`page`, `section`, `ListTile`, `switch`, `field`, `chips`, `dialog`…), and messages that change it; the runtime changes the page only where the view differs. `examples/tasks` is an app written so.
 
-## An app in Rust
+## Making an app
 
-```toml
-[lib]
-crate-type = ["cdylib"]
-
-[dependencies]
-bek-sdk = { git = "https://github.com/bek-family/bek-sdk" }
+```sh
+cargo install --git https://github.com/bek-family/bek-sdk bek-app
+bek-app new notes             # notes/: a Rust app of Bek UI's widgets, from the template
+cd notes
+bek-app preview               # built and shown live at http://127.0.0.1:7300
+bek-app test                  # its tests/*.toml, headless; --bless takes new shots
+bek-app lint                  # the rules every app keeps
+bek-app key ../my.key         # a publisher's key, once
+bek-app pack --key ../my.key  # target/bek/notes-0.1.0.wasm, signed, for a repository
 ```
+
+An app's folder:
+
+| Path | What |
+| --- | --- |
+| `manifest.toml` | Its name, version, what it needs and may reach, its title and what it is about in each language (`crates/package/src/manifest.rs`) |
+| `src/` | Its code: its state, its view, its messages |
+| `ui/` | Its own look (`style.css`, in the system's tokens only) and any markup, which its package carries |
+| `i18n/` | Its words, Fluent's `.ftl`: `en.ftl`, `uz.ftl`, `ru.ftl`, each with every word; `bek_sdk::i18n::t("key")` in code, `data-t="key"` in markup |
+| `tests/` | Its headless tests, `<name>.toml`: taps, typing, Back, what the page must say, and shots held to `goldens.txt` (`crates/preview/src/check.rs`) |
+
+`bek-app build` makes its package, `target/bek/<name>.wasm`: its component with its own files (`ui/`, `i18n/`, the `bek-resources` section) and its manifest packed in. `bek-app lint` holds it to the rules: lines of at most 100 characters; no markup or style in its code; every word in all three translations; colors from tokens only; a headless test; rustfmt and clippy (pedantic, functions of at most 40 lines).
+
+The template's code, in short:
 
 ```rust
-use bek_sdk::bek::host::dom;
+use bek_sdk::i18n::{t, t_with};
+use bek_sdk::ui::{App, Node, Weight, button, caption, page, title};
 
-struct App;
-
-impl bek_sdk::Guest for App {
-    fn init() {
-        dom::add_stylesheet(include_str!("../ui/style.css"));
-        let _ = dom::set_markup(dom::root(), include_str!("../ui/main.html"));
-    }
-
-    fn update() {}
+#[derive(Default)]
+struct State {
+    taps: u32,
 }
 
-bek_sdk::export!(App);
+#[derive(Clone)]
+enum Msg {
+    Tap,
+}
+
+impl App for State {
+    type Msg = Msg;
+
+    fn view(&self) -> Node<Msg> {
+        page([
+            title(t("app-title")),
+            caption(t_with("app-taps", &[("count", self.taps.into())])),
+            button(t("app-tap"), Weight::Filled, Msg::Tap),
+        ])
+    }
+
+    fn update(&mut self, message: Msg) {
+        match message {
+            Msg::Tap => self.taps += 1,
+        }
+    }
+}
+
+bek_sdk::run!(State);
 ```
 
-Its `manifest.toml` names it and says what it needs (`crates/package/src/manifest.rs`). `cargo build --release --target wasm32-wasip2` builds it as a component; `bek-preview target/wasm32-wasip2/release/<name>.wasm` shows it, with the `manifest.toml` above it. See `examples/counter`.
+An app may write its page in markup instead, from any language, as `examples/counter` does: `bek_sdk::resource("ui/main.html")`, `dom::set_markup`, and `bek_sdk::i18n::translate`.
 
 The repository is private, as all of bek-family's are: cargo fetches it (and bek-host, for `bek-dom`) with git itself (`net.git-fetch-with-cli`), which has the credentials, and `cargo install --git https://github.com/bek-family/bek-sdk bek-preview` needs access to it.
 
@@ -67,7 +103,7 @@ Needs Rust (the toolchain in `rust-toolchain.toml` installs itself, with the `wa
 
 ```sh
 cargo xtask check       # formatting, lints and unit tests: every change passes them
-cargo xtask examples    # the example apps, in target/examples
+cargo xtask examples    # the example apps, built as bek-app builds them, in target/examples
 cargo run -p bek-preview -- target/examples/counter.component.wasm
 ```
 

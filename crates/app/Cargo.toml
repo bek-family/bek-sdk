@@ -1,0 +1,20 @@
+[package]
+name = "bek-app"
+description = "Bek OS apps made: begun from a template, built, previewed, tested, linted and packed"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+package = { package = "bek-package", path = "../package" }
+preview = { package = "bek-preview", path = "../preview" }
+# A publisher's new key.
+getrandom = "0.3"
+serde_json = "1"
+toml = { version = "0.9", default-features = false, features = ["parse", "serde", "std"] }
+
+[lints]
+workspace = true

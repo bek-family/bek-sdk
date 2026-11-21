@@ -22,7 +22,8 @@ pub trait App: Default + 'static {
     /// The state changed by `message`.
     fn update(&mut self, message: Self::Msg);
 
-    /// The app's own look, besides Bek UI's: a stylesheet, or nothing.
+    /// The app's own look, besides Bek UI's and its `ui/style.css`: a
+    /// stylesheet, or nothing.
     #[must_use]
     fn style() -> &'static str {
         ""
@@ -49,11 +50,14 @@ pub(crate) struct Runtime<A: App> {
     page: Option<Mounted>,
     handlers: Handlers<A::Msg>,
     back: bool,
+    /// The phone's language the page was made in, made again in another.
+    language: String,
 }
 
 impl<A: App> Runtime<A> {
     pub(crate) fn new() -> Self {
-        Self { app: A::default(), page: None, handlers: Handlers::new(), back: false }
+        let (page, handlers, language) = (None, Handlers::new(), String::new());
+        Self { app: A::default(), page, handlers, back: false, language }
     }
 
     /// The page made as the app's view says now.
@@ -101,13 +105,18 @@ thread_local! {
     static RUNTIME: RefCell<Option<Box<dyn Any>>> = const { RefCell::new(None) };
 }
 
-/// For `run!`: the app started, its look added, its page made.
+/// For `run!`: the app started, its look added (its `ui/style.css`, then
+/// its `style`), its page made.
 #[doc(hidden)]
 pub fn start<A: App>() {
+    if let Some(own) = crate::resource("ui/style.css") {
+        crate::bek::host::dom::add_stylesheet(&own);
+    }
     if !A::style().is_empty() {
         crate::bek::host::dom::add_stylesheet(A::style());
     }
     let mut runtime = Runtime::<A>::new();
+    runtime.language = crate::i18n::language();
     runtime.app.refresh();
     runtime.render(&mut HostDom);
     RUNTIME.with_borrow_mut(|slot| *slot = Some(Box::new(runtime)));
@@ -122,6 +131,11 @@ pub fn step<A: App>() {
             return;
         };
         let mut changed = runtime.app.refresh();
+        let language = crate::i18n::language();
+        if language != runtime.language {
+            runtime.language = language;
+            changed = true;
+        }
         for event in &events {
             changed |= runtime.answer(&event.kind, event.current, &event.value);
         }

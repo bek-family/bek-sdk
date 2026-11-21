@@ -1,0 +1,259 @@
+//! An app's headless tests: each `tests/<name>.toml` of its folder, steps
+//! a person would take and what the page must then show, run as the
+//! preview runs the app, its time standing still at the phone's test
+//! moment. A step is a table of one key:
+//!
+//! ```toml
+//! about = "A tap on Add one counts it"
+//! locale = "uz-UZ"   # the phone's language (en-US)
+//! dark = true        # the dark theme (light)
+//!
+//! [[step]]
+//! tap = "Add one"    # what shows these words, or a field with this placeholder
+//! [[step]]
+//! see = "1"          # some text, or a field's value, is these words
+//! [[step]]
+//! type = "milk"      # typed into the field in focus
+//! [[step]]
+//! key = "enter"      # or "backspace"
+//! [[step]]
+//! back = true
+//! [[step]]
+//! wait = 300         # ms, the app's frames and timers running
+//! [[step]]
+//! shot = "counted"   # the screen, as tests/goldens.txt has it
+//! ```
+//!
+//! A shot is held to the hash `tests/goldens.txt` gives its name; with
+//! `bless`, a new or changed one is written there, once a person has
+//! looked at it: each shot is written as a PNG in `target/bek/shots`.
+
+use std::collections::BTreeMap;
+use std::fmt::Write as _;
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
+
+use crate::inspect::{Node, What};
+use crate::log::Log;
+use crate::options::AppOptions;
+use crate::published;
+use crate::session::{Action, Key, Session};
+
+/// A test as its file has it.
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Written {
+    #[serde(default)]
+    about: String,
+    locale: Option<String>,
+    #[serde(default)]
+    dark: bool,
+    step: Vec<BTreeMap<String, toml::Value>>,
+}
+
+/// How the tests went: each test's name and what went wrong, if anything.
+#[derive(Debug, Default)]
+pub struct Outcome {
+    pub tests: Vec<(String, Option<String>)>,
+}
+
+impl Outcome {
+    /// Whether every test passed.
+    #[must_use]
+    pub fn passed(&self) -> bool {
+        self.tests.iter().all(|(_, failed)| failed.is_none())
+    }
+}
+
+/// The tests in `folder`'s `tests/`, of the app `app`; `bless` takes the
+/// shots as they are.
+///
+/// # Errors
+///
+/// When the tests cannot be read, or the golden file written.
+pub fn run(app: &AppOptions, folder: &Path, bless: bool) -> Result<Outcome, String> {
+    let tests = folder.join("tests");
+    let mut files: Vec<PathBuf> = fs::read_dir(&tests)
+        .map_err(|error| format!("{}: {error}", tests.display()))?
+        .filter_map(|entry| entry.ok().map(|entry| entry.path()))
+        .filter(|path| path.extension().is_some_and(|extension| extension == "toml"))
+        .collect();
+    files.sort();
+    let goldens_path = tests.join("goldens.txt");
+    let mut goldens = Goldens::read(&goldens_path);
+    let shots = folder.join("target/bek/shots");
+    let mut outcome = Outcome::default();
+    for file in files {
+        let name = file.file_stem().and_then(|stem| stem.to_str()).unwrap_or("test").to_owned();
+        let failed = one(app, &file, (&mut goldens, &shots, bless)).err();
+        outcome.tests.push((name, failed));
+    }
+    if bless {
+        goldens.write(&goldens_path)?;
+    }
+    Ok(outcome)
+}
+
+/// The test in `file`: its steps run; what went wrong, if anything.
+fn one(
+    app: &AppOptions,
+    file: &Path,
+    (goldens, shots, bless): (&mut Goldens, &Path, bool),
+) -> Result<(), String> {
+    let text = fs::read_to_string(file).map_err(|error| error.to_string())?;
+    let written: Written = toml::from_str(&text).map_err(|error| error.message().to_owned())?;
+    let mut settings = app.settings.clone();
+    settings.fixed_time = true;
+    settings.dark = written.dark;
+    if let Some(locale) = written.locale {
+        settings.locale = locale;
+    }
+    let mut origin = crate::origin(app)?;
+    origin.data = std::env::temp_dir().join(format!("bek-check-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&origin.data);
+    let engine = apphost::engine(None).map_err(|error| error.to_string())?;
+    let mut session = Session::new(engine, origin, settings, Log::new(false));
+    session.settle();
+    for (number, step) in written.step.iter().enumerate() {
+        let done = do_step(&mut session, step, (goldens, shots, bless));
+        done.map_err(|why| format!("step {}: {why}", number + 1))?;
+        if let Some(failure) = session.failure() {
+            return Err(format!("step {}: the app stopped: {failure}", number + 1));
+        }
+    }
+    let _ = written.about;
+    Ok(())
+}
+
+/// One step done, and the app updated and drawn after it.
+fn do_step(
+    session: &mut Session,
+    step: &BTreeMap<String, toml::Value>,
+    (goldens, shots, bless): (&mut Goldens, &Path, bool),
+) -> Result<(), String> {
+    let mut entries = step.iter();
+    let (Some((what, value)), None) = (entries.next(), entries.next()) else {
+        return Err("a step is one of tap, see, type, key, back, wait, shot".to_owned());
+    };
+    let text = || value.as_str().ok_or(format!("{what} is given words"));
+    match what.as_str() {
+        "tap" => {
+            let (x, y) = place_of(&session.nodes(), text()?)?;
+            session.act(Action::Tap { x, y });
+        }
+        "see" => seen(&session.nodes(), text()?)?,
+        "type" => session.act(Action::Type(text()?.to_owned())),
+        "key" => session.act(Action::Key(match text()? {
+            "enter" => Key::Enter,
+            "backspace" => Key::Backspace,
+            other => return Err(format!("no key {other}: enter or backspace")),
+        })),
+        "back" => session.act(Action::Back),
+        "wait" => {
+            let ms = value.as_integer().and_then(|ms| u64::try_from(ms).ok());
+            wait(session, Duration::from_millis(ms.ok_or("wait is given ms")?));
+        }
+        "shot" => goldens.check(text()?, session, shots, bless)?,
+        other => return Err(format!("no step {other}")),
+    }
+    session.settle();
+    Ok(())
+}
+
+/// The middle of what shows `words`, or of a field whose placeholder they
+/// are.
+fn place_of(nodes: &[Node], words: &str) -> Result<(f32, f32), String> {
+    let shows = |node: &Node| match &node.what {
+        What::Text { text } => text.trim() == words,
+        What::Element { attributes, .. } => {
+            attributes.iter().any(|(name, value)| name == "placeholder" && value == words)
+        }
+    };
+    let rect = nodes.iter().filter(|node| shows(node)).find_map(|node| node.rect);
+    let [x, y, width, height] = rect.ok_or(format!("nothing on the page says \"{words}\""))?;
+    Ok((x + width / 2.0, y + height / 2.0))
+}
+
+/// Whether some text of the page, or a field's value, is `words`.
+fn seen(nodes: &[Node], words: &str) -> Result<(), String> {
+    let says = |node: &Node| match &node.what {
+        What::Text { text } => text.trim() == words,
+        What::Element { value, .. } => value.as_deref() == Some(words),
+    };
+    if nodes.iter().any(says) {
+        return Ok(());
+    }
+    let texts: Vec<&str> = nodes
+        .iter()
+        .filter_map(|node| match &node.what {
+            What::Text { text } if !text.trim().is_empty() => Some(text.trim()),
+            _ => None,
+        })
+        .collect();
+    Err(format!("\"{words}\" is not on the page, which says: {}", texts.join(" | ")))
+}
+
+/// The app left to run for `time`: each frame it asks for, drawn.
+fn wait(session: &mut Session, time: Duration) {
+    let until = Instant::now() + time;
+    while let Some(left) = until.checked_duration_since(Instant::now()) {
+        std::thread::sleep(session.next_wake(Instant::now()).min(left));
+        if session.tick(Instant::now()) {
+            session.settle();
+        }
+        if left.is_zero() {
+            break;
+        }
+    }
+}
+
+/// The shots' hashes by their names, as `tests/goldens.txt` has them, a
+/// line each.
+struct Goldens {
+    hashes: BTreeMap<String, String>,
+}
+
+impl Goldens {
+    fn read(path: &Path) -> Self {
+        let text = fs::read_to_string(path).unwrap_or_default();
+        let hashes = text
+            .lines()
+            .filter_map(|line| line.split_once(' '))
+            .map(|(name, hash)| (name.to_owned(), hash.trim().to_owned()))
+            .collect();
+        Self { hashes }
+    }
+
+    fn write(&self, path: &Path) -> Result<(), String> {
+        let text = self.hashes.iter().fold(String::new(), |mut text, (name, hash)| {
+            let _ = writeln!(text, "{name} {hash}");
+            text
+        });
+        fs::write(path, text).map_err(|error| format!("{}: {error}", path.display()))
+    }
+
+    /// The screen as the shot `name`: written as a PNG in `shots`, its hash
+    /// held to the golden one, or taken as it with `bless`.
+    fn check(
+        &mut self,
+        name: &str,
+        session: &Session,
+        shots: &Path,
+        bless: bool,
+    ) -> Result<(), String> {
+        let png = shots.join(format!("{name}.png"));
+        fs::create_dir_all(shots).map_err(|error| error.to_string())?;
+        fs::write(&png, published::png(session.screen())).map_err(|error| error.to_string())?;
+        let hash = published::golden_hash(session.screen());
+        if bless {
+            self.hashes.insert(name.to_owned(), hash);
+            return Ok(());
+        }
+        match self.hashes.get(name) {
+            Some(golden) if *golden == hash => Ok(()),
+            Some(_) => Err(format!("the shot {name} changed: see {}", png.display())),
+            None => Err(format!("no golden for {name}: look at {}, then --bless", png.display())),
+        }
+    }
+}

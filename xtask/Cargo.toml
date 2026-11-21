@@ -6,7 +6,7 @@ rust-version.workspace = true
 publish.workspace = true
 
 [dependencies]
-package = { package = "bek-package", path = "../crates/package" }
+bek-app = { path = "../crates/app" }
 
 [lints]
 workspace = true

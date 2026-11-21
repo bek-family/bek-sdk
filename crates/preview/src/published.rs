@@ -138,3 +138,12 @@ fn hash(bytes: &[u8]) -> u64 {
         (hash ^ u64::from(byte)).wrapping_mul(0x0100_0000_01b3)
     })
 }
+
+/// The screen hashed, as a test's golden file names a shot by: its size
+/// and its pixels, FNV-1a, in hexadecimal; the same screen, the same hash,
+/// on any computer.
+#[must_use]
+pub fn golden_hash(canvas: &Canvas) -> String {
+    let size = [canvas.width().to_le_bytes(), canvas.height().to_le_bytes()].concat();
+    format!("{:016x}", hash(&[size.as_slice(), canvas.rgba()].concat()))
+}
