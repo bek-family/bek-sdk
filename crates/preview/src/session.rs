@@ -2,11 +2,11 @@
 //! it: what a person does to it, its new builds, and what it shows.
 
 use std::fs;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use apphost::{AlarmState, App, Engine, Network, Notice, Setup};
+use apphost::{AlarmState, App, Cameras, Engine, Network, Notice, Setup};
 use render::{Canvas, Color, Fonts};
 use serde::Serialize;
 
@@ -231,6 +231,9 @@ impl Session {
             // comes at the next look for a build.
             network: Network::new(&[], true, Arc::new(|| {})),
             origins: self.origin.origins.clone(),
+            shared: shared_beside(&self.origin.data),
+            // A computer has no phone's camera.
+            cameras: Cameras::default(),
         };
         let app = fs::read(&self.origin.identity.component)
             .map_err(|error| format!("the component cannot be read: {error}"))
@@ -395,4 +398,14 @@ fn said(notice: &Notice) -> String {
 
 fn millis_since(started: Instant) -> f64 {
     started.elapsed().as_secs_f64() * 1000.0
+}
+
+/// The shared files the app reaches: beside its own data, for every app
+/// the preview opens, with the folders a phone has.
+fn shared_beside(data: &Path) -> Option<PathBuf> {
+    let shared = data.parent()?.join("shared");
+    for folder in apphost::SHARED_FOLDERS {
+        fs::create_dir_all(shared.join(folder)).ok()?;
+    }
+    Some(shared)
 }

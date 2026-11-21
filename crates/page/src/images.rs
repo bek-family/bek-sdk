@@ -19,6 +19,25 @@ impl Images {
         self.next
     }
 
+    /// The picture `handle` shows put in the place of the one it showed;
+    /// whether it was one: a camera's view, new each frame.
+    pub fn replace(&mut self, handle: u32, bitmap: Bitmap) -> bool {
+        match self.bitmaps.get_mut(&handle) {
+            Some(kept) => {
+                *kept = bitmap;
+                true
+            }
+            None => false,
+        }
+    }
+
+    /// How many pixels the pictures kept hold, all told.
+    #[must_use]
+    pub fn pixels(&self) -> u64 {
+        let size = |bitmap: &Bitmap| u64::from(bitmap.width()) * u64::from(bitmap.height());
+        self.bitmaps.values().map(size).sum()
+    }
+
     #[must_use]
     pub fn get(&self, handle: u32) -> Option<&Bitmap> {
         self.bitmaps.get(&handle)
@@ -44,5 +63,15 @@ mod tests {
         assert_eq!(images.size(one), Some((1.0, 2.0)));
         assert_eq!(images.size(two), Some((3.0, 1.0)));
         assert!(images.get(99).is_none());
+    }
+
+    #[test]
+    fn a_picture_is_replaced_under_its_handle_only() {
+        let mut images = Images::default();
+        let one = images.insert(Bitmap::from_rgba(1, 1, vec![0; 4]).unwrap());
+        assert!(images.replace(one, Bitmap::from_rgba(2, 2, vec![0; 16]).unwrap()));
+        assert_eq!(images.size(one), Some((2.0, 2.0)));
+        assert_eq!(images.pixels(), 4);
+        assert!(!images.replace(7, Bitmap::from_rgba(1, 1, vec![0; 4]).unwrap()));
     }
 }

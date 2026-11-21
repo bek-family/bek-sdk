@@ -10,6 +10,7 @@ use crate::shapes::push_rounded_rect;
 use crate::{Canvas, Corners, Rect};
 
 /// A picture, `width` by `height` pixels.
+#[derive(Clone)]
 pub struct Bitmap {
     pixmap: Pixmap,
 }

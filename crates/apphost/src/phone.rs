@@ -1,15 +1,14 @@
 //! What the phone gives an app more than bek-host does: notifications,
-//! wakes, contacts, alarms, the shared files, the camera, sound and video
-//! (calls, messages and the phone's place are in `calls`).
+//! wakes, contacts, alarms, sound and video (calls, messages and the
+//! phone's place are in `calls`; the shared files in `files`; the camera
+//! in `camera`).
 //!
 //! The services behind them come in the next sprints (docs/plan.md, R3 and
 //! R4). Until then each answers as a phone without that service would:
 //! nothing to list, nothing done, and `false` where the app asks whether
 //! it worked.
 
-use crate::bindings::bek::phone::{
-    alarm, audio, background, camera, contacts, files, notify, video,
-};
+use crate::bindings::bek::phone::{alarm, audio, background, contacts, notify, video};
 use crate::state::{AlarmRequest, AlarmState, AppState, Notice};
 
 impl notify::Host for AppState {
@@ -104,75 +103,6 @@ impl alarm::Host for AppState {
 
     fn next(&mut self) -> wasmtime::Result<Option<i64>> {
         Ok(self.alarm.next)
-    }
-}
-
-impl files::Host for AppState {
-    fn list(&mut self, _path: String) -> wasmtime::Result<Vec<files::Entry>> {
-        Ok(Vec::new())
-    }
-
-    fn read(&mut self, _path: String) -> wasmtime::Result<Option<Vec<u8>>> {
-        Ok(None)
-    }
-
-    fn write(&mut self, _path: String, _data: Vec<u8>) -> wasmtime::Result<bool> {
-        Ok(false)
-    }
-
-    fn make_folder(&mut self, _path: String) -> wasmtime::Result<bool> {
-        Ok(false)
-    }
-
-    fn remove(&mut self, _path: String) -> wasmtime::Result<bool> {
-        Ok(false)
-    }
-
-    fn read_part(
-        &mut self,
-        _path: String,
-        _from: u64,
-        _len: u32,
-    ) -> wasmtime::Result<Option<Vec<u8>>> {
-        Ok(None)
-    }
-
-    fn image(&mut self, _path: String, _max: u32, _into: u32) -> wasmtime::Result<Option<u32>> {
-        Ok(None)
-    }
-}
-
-impl camera::Host for AppState {
-    fn view(&mut self) -> wasmtime::Result<Option<u32>> {
-        Ok(None)
-    }
-
-    fn take(&mut self) -> wasmtime::Result<()> {
-        Ok(())
-    }
-
-    fn last(&mut self) -> wasmtime::Result<Option<String>> {
-        Ok(None)
-    }
-
-    fn start_video(&mut self) -> wasmtime::Result<()> {
-        Ok(())
-    }
-
-    fn stop_video(&mut self) -> wasmtime::Result<()> {
-        Ok(())
-    }
-
-    fn recording(&mut self) -> wasmtime::Result<bool> {
-        Ok(false)
-    }
-
-    fn has_front(&mut self) -> wasmtime::Result<bool> {
-        Ok(false)
-    }
-
-    fn use_front(&mut self, _front: bool) -> wasmtime::Result<()> {
-        Ok(())
     }
 }
 

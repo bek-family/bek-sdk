@@ -4,7 +4,9 @@
 
 mod bindings;
 mod calls;
+mod camera;
 mod dom;
+mod files;
 mod host_api;
 mod net;
 mod phone;
@@ -18,10 +20,13 @@ use std::time::{Duration, Instant};
 
 use page::Images;
 use page::dom::Document;
+use render::Bitmap;
 use wasmtime::component::{Component, HasSelf, Linker};
 use wasmtime::{Cache, CacheConfig, Config, Store, StoreLimitsBuilder};
 
 pub use calls::{CallRecord, MessageRecord, PhoneAsk, PhoneView};
+pub use camera::{CameraAsk, Cameras};
+pub use files::FOLDERS as SHARED_FOLDERS;
 pub use net::{MAX_BODY, MAX_IN_FLIGHT, Network, origin_of};
 pub use package::Manifest;
 pub use state::{AlarmRequest, AlarmState, CatalogEntry, Context, Notice};
@@ -119,6 +124,11 @@ pub struct Setup {
     /// under `network`, the only ones it may reach.
     pub network: Network,
     pub origins: Vec<String>,
+    /// The phone's shared files, for an app whose manifest needs `files`;
+    /// none when the phone has none to give.
+    pub shared: Option<PathBuf>,
+    /// The phone's cameras, for an app whose manifest needs `camera`.
+    pub cameras: Cameras,
 }
 
 /// An app, running.
@@ -143,6 +153,8 @@ impl App {
         let fetches = Fetches::new(setup.network, &setup.origins);
         let mut state = AppState::new(storage, fetches, setup.context, setup.needs, limits);
         (state.alarm, state.woken) = (setup.alarm, setup.woken);
+        state.shared = files::Shared::new(setup.shared);
+        state.camera.cameras = setup.cameras;
         let mut store = Store::new(engine, state);
         store.limiter(|state| &mut state.limits);
         // Before instantiation too: a component may run code while it is
@@ -189,6 +201,36 @@ impl App {
     pub fn page(&mut self) -> (&mut Document, &Images) {
         let state = self.store.data_mut();
         (&mut state.document, &state.images)
+    }
+
+    /// The camera whose view it shows, once it asked for one: the one on
+    /// the front, or the one on the back.
+    #[must_use]
+    pub fn camera_view(&self) -> Option<bool> {
+        let camera = &self.store.data().camera;
+        camera.view.map(|_| camera.front)
+    }
+
+    /// What its camera sees now, put in its view's place: `rgba`, `width`
+    /// by `height`. Whether it shows a view.
+    pub fn put_camera_frame(&mut self, width: u32, height: u32, rgba: Vec<u8>) -> bool {
+        let state = self.store.data_mut();
+        let (Some(view), Some(frame)) = (state.camera.view, Bitmap::from_rgba(width, height, rgba))
+        else {
+            return false;
+        };
+        state.images.replace(view, frame)
+    }
+
+    /// What it asked of the camera since it was last asked, in order.
+    pub fn take_camera_asks(&mut self) -> Vec<CameraAsk> {
+        std::mem::take(&mut self.store.data_mut().requests.camera)
+    }
+
+    /// Its last photo's name in the shared Pictures folder, as the phone
+    /// took it, for its `last` to say.
+    pub fn set_camera_last(&mut self, name: String) {
+        self.store.data_mut().camera.last = Some(name);
     }
 
     /// Another app it asked to open, by its source.
