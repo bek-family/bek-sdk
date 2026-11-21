@@ -1,0 +1,10 @@
+name = "hello-c"
+version = "0.1.0"
+
+[title]
+en = "Hello C"
+uz = "Hello C"
+ru = "Hello C"
+
+[about]
+en = "Hello C, a Bek OS app in C"

@@ -2,7 +2,7 @@
 //! and its own files (`ui/`, `i18n/`) and its manifest packed in, as
 //! `target/bek/<name>.wasm` of its folder, unsigned: what the preview
 //! shows, and what `pack` signs. Rust is built by cargo for
-//! `wasm32-wasip2`.
+//! `wasm32-wasip2`; C by wasi-sdk's clang (`c`).
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -21,6 +21,8 @@ pub struct Built {
 pub enum Language {
     /// It has a `Cargo.toml`.
     Rust,
+    /// Its `src/` has `.c` files.
+    C,
 }
 
 /// The app's `manifest.toml`, read.
@@ -43,7 +45,11 @@ pub fn language(folder: &Path) -> Result<Language, String> {
     if folder.join("Cargo.toml").exists() {
         return Ok(Language::Rust);
     }
-    Err(format!("{}: no Cargo.toml", folder.display()))
+    let sources = fs::read_dir(folder.join("src")).into_iter().flatten().flatten();
+    if sources.into_iter().any(|entry| entry.path().extension().is_some_and(|ext| ext == "c")) {
+        return Ok(Language::C);
+    }
+    Err(format!("{}: no Cargo.toml, and no .c in src/", folder.display()))
 }
 
 /// The app in `folder` built and packed.
@@ -56,6 +62,7 @@ pub fn build(folder: &Path) -> Result<Built, String> {
     let manifest = manifest(folder)?;
     let component = match language(folder)? {
         Language::Rust => rust(folder)?,
+        Language::C => crate::c::build(folder, &manifest.name)?,
     };
     let code = fs::read(&component).map_err(|error| format!("{}: {error}", component.display()))?;
     let files = resources::in_folder(folder)?;

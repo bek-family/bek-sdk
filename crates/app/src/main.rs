@@ -10,7 +10,7 @@ use bek_app::{lint, pack};
 
 const USAGE: &str = "\
 usage:
-  bek-app new <name> [--title <words>] [--sdk <folder>]   a new app, in a folder of its name
+  bek-app new <name> [--lang rust|c] [--title <words>] [--sdk <folder>]   a new app, in a folder of its name
   bek-app build [<folder>]                  its package, unsigned: target/bek/<name>.wasm
   bek-app preview [<folder>] [options]      built and shown live (bek-preview's options)
   bek-app test [<folder>] [--bless]         built, and its tests/*.toml run headless
@@ -19,7 +19,8 @@ usage:
   bek-app key <file>                        a new publisher's key, its publisher's id said
 
 The folder is the app's, where its manifest.toml is (the current one).
---sdk takes bek-sdk from a folder of this computer rather than its repository.";
+--sdk takes bek-sdk from a folder of this computer rather than its repository
+(Rust). A C app is built with wasi-sdk, which WASI_SDK_PATH names.";
 
 fn main() -> ExitCode {
     let arguments: Vec<String> = std::env::args().skip(1).collect();
@@ -82,7 +83,12 @@ fn new_app(rest: &[String]) -> Result<(), String> {
     let name = rest.first().filter(|word| !word.starts_with("--")).ok_or(USAGE)?;
     let title = option(rest, "--title").map_or_else(|| new::title_of(name), str::to_owned);
     let sdk = option(rest, "--sdk").map(Path::new);
-    let new = New { name, title: &title, language: Language::Rust, sdk };
+    let language = match option(rest, "--lang").unwrap_or("rust") {
+        "rust" => Language::Rust,
+        "c" => Language::C,
+        other => return Err(format!("no template for {other}: rust or c")),
+    };
+    let new = New { name, title: &title, language, sdk };
     let folder = new::new(Path::new("."), &new)?;
     println!("bek-app: {} made; `cd {name} && bek-app preview`", folder.display());
     Ok(())

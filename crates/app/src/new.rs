@@ -1,7 +1,8 @@
 //! A new app, from a template: its folder, named as the app, with its
 //! manifest, its code, its translations in English, Uzbek and Russian, its
 //! look, a test and a README, ready to build, preview, test and lint. Rust
-//! apps are written with Bek UI's widgets.
+//! apps are written with Bek UI's widgets; C apps with Bek UI's components
+//! in markup, and the phone's world as wit-bindgen's C (`c`).
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -58,6 +59,7 @@ pub fn new(parent: &Path, new: &New<'_>) -> Result<PathBuf, String> {
     };
     let template = match new.language {
         Language::Rust => RUST,
+        Language::C => crate::c::TEMPLATE,
     };
     for (path, text) in template {
         let text = text.replace("{{name}}", new.name).replace("{{title}}", new.title);

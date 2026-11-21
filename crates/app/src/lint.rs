@@ -10,7 +10,8 @@
 //! - its look takes colors from the system's tokens only (`var(--bek-…)`);
 //! - it has a headless test (`tests/*.toml`);
 //! - Rust's code is as rustfmt has it, and clippy (pedantic, functions of
-//!   at most 40 lines, as its template says) finds nothing.
+//!   at most 40 lines, as its template says) finds nothing; C's is as
+//!   clang-format has it (its `.clang-format`), when there is clang-format.
 
 use std::collections::BTreeSet;
 use std::fs;
@@ -70,8 +71,10 @@ pub fn lint(folder: &Path) -> Result<Vec<String>, String> {
     if files(folder, "tests", &["toml"]).is_empty() {
         found.push("tests/: no headless test (tests/<name>.toml)".to_owned());
     }
-    if build::language(folder) == Ok(Language::Rust) {
-        rust_tools(folder, &mut found);
+    match build::language(folder) {
+        Ok(Language::Rust) => rust_tools(folder, &mut found),
+        Ok(Language::C) => clang_format(folder, &code, &mut found),
+        Err(_) => {}
     }
     Ok(found)
 }
@@ -324,6 +327,22 @@ fn named_keys(code: &[PathBuf], markup: &[PathBuf]) -> Vec<(PathBuf, String)> {
         after(file, &["data-t=\"", "data-t-placeholder=\""], '"');
     }
     named
+}
+
+/// clang-format on a C app's code, if this computer has it: what it finds.
+fn clang_format(folder: &Path, code: &[PathBuf], found: &mut Vec<String>) {
+    let output = Command::new("clang-format")
+        .current_dir(folder)
+        .args(["--dry-run", "--Werror"])
+        .args(code)
+        .output();
+    if let Ok(output) = output
+        && !output.status.success()
+    {
+        let said = String::from_utf8_lossy(&output.stderr);
+        let first = said.lines().find(|line| !line.trim().is_empty()).unwrap_or_default();
+        found.push(format!("clang-format: {first}"));
+    }
 }
 
 /// rustfmt and clippy on a Rust app: what they find.

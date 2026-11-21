@@ -1,0 +1,13 @@
+about = "The app opens on its title, and counts a tap"
+
+[[step]]
+see = "{{title}}"
+
+[[step]]
+tap = "Tap"
+
+[[step]]
+see = "One tap"
+
+[[step]]
+shot = "start"

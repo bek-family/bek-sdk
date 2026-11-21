@@ -5,7 +5,8 @@
 //! - `examples`: the example apps built as `bek-app build` builds them,
 //!   each put in `target/examples` as `<name>.component.wasm`, its own
 //!   files (`ui/`, `i18n/`) and its manifest packed in, as the phone and
-//!   the preview take them.
+//!   the preview take them; the C one only when `WASI_SDK_PATH` names
+//!   wasi-sdk.
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -69,6 +70,11 @@ fn examples() -> Result<Vec<PathBuf>> {
     let mut built = Vec::new();
     for entry in fs::read_dir(root.join("examples"))? {
         let folder = entry?.path();
+        let c = bek_app::build::language(&folder)? == bek_app::build::Language::C;
+        if c && std::env::var_os("WASI_SDK_PATH").is_none() {
+            println!("xtask: {} needs wasi-sdk: WASI_SDK_PATH names none", folder.display());
+            continue;
+        }
         let package = bek_app::build::build(&folder)?.package;
         let name = folder.file_name().and_then(|name| name.to_str()).ok_or("an example's name")?;
         let component = out.join(format!("{name}.component.wasm"));

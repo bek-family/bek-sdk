@@ -97,6 +97,9 @@ dependencies = [
  "getrandom 0.3.4",
  "serde_json",
  "toml",
+ "wit-bindgen-c",
+ "wit-bindgen-core",
+ "wit-parser 0.254.2",
 ]
 
 [[package]]
@@ -3015,6 +3018,21 @@ checksum = "a301904d6657d6364c758d869e5389d05d393b16d5b65db60b4f03cbe71bb80d"
 dependencies = [
  "bitflags",
  "wit-bindgen-rust-macro",
+]
+
+[[package]]
+name = "wit-bindgen-c"
+version = "0.60.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "0bb1b730c85c0431daa330b597be6c0b226c31054ceea6c4fea50531827d2a88"
+dependencies = [
+ "anyhow",
+ "heck",
+ "indexmap",
+ "wasm-encoder 0.254.2",
+ "wasm-metadata",
+ "wit-bindgen-core",
+ "wit-component",
 ]
 
 [[package]]

@@ -14,6 +14,10 @@ preview = { package = "bek-preview", path = "../preview" }
 # A publisher's new key.
 getrandom = "0.3"
 serde_json = "1"
+# A C app's bindings to the phone's world, as wit-bindgen makes them.
+wit-bindgen-c = "0.60"
+wit-bindgen-core = "0.60"
+wit-parser = "0.254"
 toml = { version = "0.9", default-features = false, features = ["parse", "serde", "std"] }
 
 [lints]

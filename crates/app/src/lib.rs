@@ -7,6 +7,7 @@
 //! build (bek-os's xtask) builds its apps with this library too.
 
 pub mod build;
+pub mod c;
 pub mod lint;
 pub mod new;
 pub mod pack;

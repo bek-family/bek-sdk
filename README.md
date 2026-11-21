@@ -6,7 +6,7 @@ The kit for writing apps of [Bek OS](https://github.com/bek-family), a phone sys
 - the crates that run an app and draw its page, which the phone itself uses;
 - **bek-preview**, which runs an app on the computer exactly as the phone does.
 
-**Status:** started (Bek OS's plan, R6). `bek-app` begins an app from a template, builds it, previews it, tests it headless, holds it to the rules and signs it. Rust apps have their bindings and Bek UI's widgets in `bek-sdk`, their words in Fluent translations. bek-preview shows an app live, with its elements, its log and its store; it takes a new build at once, has an API for editors and agents, and writes single screens for tests. [Karvon Studio](https://github.com/karvon-studio/karvon) shows it in its Bek Preview window. It takes a change of the app's `ui/` and translations at once, sizes text as a phone's font size setting does, and stands in for the phone's contacts, calls, messages, place and files. Still to come: a C template.
+**Status:** started (Bek OS's plan, R6). `bek-app` begins an app from a template, builds it, previews it, tests it headless, holds it to the rules and signs it. Rust apps have their bindings and Bek UI's widgets in `bek-sdk`, their words in Fluent translations. bek-preview shows an app live, with its elements, its log and its store; it takes a new build at once, has an API for editors and agents, and writes single screens for tests. [Karvon Studio](https://github.com/karvon-studio/karvon) shows it in its Bek Preview window. It takes a change of the app's `ui/` and translations at once, sizes text as a phone's font size setting does, and stands in for the phone's contacts, calls, messages, place and files. Apps are written in Rust or in C (`bek-app new --lang c`).
 
 ## Layout
 
@@ -21,7 +21,7 @@ The kit for writing apps of [Bek OS](https://github.com/bek-family), a phone sys
 | `crates/page` | `bek-page`: an app's page drawn with `bek-render`. The page is bek-host's element tree (`bek-dom`): its CSS and its layout. Also taps, scrolling and Back |
 | `crates/render` | `bek-render`: drawing. Rounded boxes, borders, soft shadows, gradients, pictures and clips; text in Inter; icons from Material Symbols |
 | `assets/fonts` | Inter and Material Symbols, cut to what the phone uses, with their licenses and the script that makes them |
-| `examples/` | Example apps, built by `cargo xtask examples`: `counter` (the DOM by hand), `gallery` (Bek UI's components in markup), `tasks` (Bek UI's widgets) |
+| `examples/` | Example apps, built by `cargo xtask examples`: `counter` (the DOM by hand), `gallery` (Bek UI's components in markup), `tasks` (Bek UI's widgets), `hello-c` (C, from bek-app's C template) |
 | `xtask/` | The project's tasks (`cargo xtask …`) |
 
 ## Bek UI
@@ -94,6 +94,10 @@ bek_sdk::run!(State);
 ```
 
 An app may write its page in markup instead, from any language, as `examples/counter` does: `bek_sdk::resource("ui/main.html")`, `dom::set_markup`, and `bek_sdk::i18n::translate`.
+
+### In C
+
+`bek-app new <name> --lang c` begins a C app: its page `ui/main.html` in Bek UI's components, its words named by `data-t`, and `src/app.c`, which calls the phone's world as wit-bindgen's C (`phone_app.h`, made at each build into `target/bek/c`): `bek_phone_resources_get` for its own files, `bek_phone_words_word` for its words, `bek_host_dom_*` for its page. It is built by wasi-sdk's clang for `wasm32-wasip2` (wasi-sdk 34 or later, which `WASI_SDK_PATH` names), and is held to `clang-format` (its `.clang-format`). `examples/hello-c` is the template's app.
 
 The repository is private, as all of bek-family's are: cargo fetches it (and bek-host, for `bek-dom`) with git itself (`net.git-fetch-with-cli`), which has the credentials, and `cargo install --git https://github.com/bek-family/bek-sdk bek-preview` needs access to it.
 
