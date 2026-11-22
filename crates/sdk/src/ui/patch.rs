@@ -12,6 +12,7 @@ use super::node::{Handler, Node};
 pub(crate) struct Mounted {
     pub id: Id,
     key: Option<String>,
+    focus: bool,
     tag: &'static str,
     attrs: Vec<(String, String)>,
     text: Option<String>,
@@ -21,6 +22,22 @@ pub(crate) struct Mounted {
 }
 
 impl Mounted {
+    /// The field the keyboard is to be given to: the first one in the first
+    /// element that asks for it (or that element itself).
+    pub(crate) fn wanting_focus(&self) -> Option<Id> {
+        if self.focus {
+            return Some(self.first_field().unwrap_or(self.id));
+        }
+        self.children.iter().find_map(Mounted::wanting_focus)
+    }
+
+    fn first_field(&self) -> Option<Id> {
+        if matches!(self.tag, "input" | "textarea") {
+            return Some(self.id);
+        }
+        self.children.iter().find_map(Mounted::first_field)
+    }
+
     /// The elements from this one down to `target`, both counted; none
     /// when `target` is not under it.
     pub(crate) fn path_to(&self, target: Id) -> Option<Vec<Id>> {
@@ -61,6 +78,7 @@ pub(crate) fn mount<M>(dom: &mut impl Dom, node: Node<M>, handlers: &mut Handler
     Mounted {
         id,
         key: node.key,
+        focus: node.focus,
         tag: node.tag,
         attrs: node.attrs,
         text: node.text,
@@ -93,7 +111,8 @@ pub(crate) fn patch<M>(
     let kinds = listen(dom, id, &new.handlers, &old.kinds);
     keep(handlers, id, new.handlers);
     let children = patch_children(dom, id, old.children, new.children, handlers);
-    Mounted { id, key: new.key, tag: new.tag, attrs: new.attrs, text: new.text, kinds, children }
+    let (key, focus, tag, attrs, text) = (new.key, new.focus, new.tag, new.attrs, new.text);
+    Mounted { id, key, focus, tag, attrs, text, kinds, children }
 }
 
 fn patch_attributes(
@@ -291,6 +310,9 @@ pub(crate) mod tests {
         }
         fn unlisten(&mut self, node: Id, kind: &str) {
             self.calls.push(format!("unlisten #{node} {kind}"));
+        }
+        fn focus(&mut self, node: Id) {
+            self.calls.push(format!("focus #{node}"));
         }
     }
 

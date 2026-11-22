@@ -52,12 +52,14 @@ pub(crate) struct Runtime<A: App> {
     back: bool,
     /// The phone's language the page was made in, made again in another.
     language: String,
+    /// The field the keyboard was last given to, as the view asked.
+    focused: Option<Id>,
 }
 
 impl<A: App> Runtime<A> {
     pub(crate) fn new() -> Self {
         let (page, handlers, language) = (None, Handlers::new(), String::new());
-        Self { app: A::default(), page, handlers, back: false, language }
+        Self { app: A::default(), page, handlers, back: false, language, focused: None }
     }
 
     /// The page made as the app's view says now.
@@ -72,6 +74,13 @@ impl<A: App> Runtime<A> {
             dom.append(root, mounted.id);
             mounted
         };
+        let wanted = page.wanting_focus();
+        if wanted != self.focused {
+            if let Some(field) = wanted {
+                dom.focus(field);
+            }
+            self.focused = wanted;
+        }
         self.page = Some(page);
         self.handlers = handlers;
         let wants_back = self.app.back().is_some();
@@ -243,6 +252,39 @@ mod tests {
         assert!(runtime.app.on && !runtime.app.opened);
         assert!(runtime.answer("click", (3, 2), ""), "a tap on the row's words is the row's");
         assert!(runtime.app.opened);
+    }
+
+    /// A list that opens a field to write in, which asks for the keyboard.
+    #[derive(Default)]
+    struct Writing(bool);
+
+    impl App for Writing {
+        type Msg = ();
+
+        fn view(&self) -> Node<()> {
+            let field = Node::new("x-field").child(Node::new("input")).focus();
+            Node::new("x-page")
+                .child(Node::new("button").on_tap(()))
+                .child_if(self.0.then_some(field))
+        }
+
+        fn update(&mut self, (): ()) {
+            self.0 = true;
+        }
+    }
+
+    #[test]
+    fn a_field_that_asks_is_given_the_keyboard_once_as_it_shows() {
+        let (mut runtime, mut dom) = (Runtime::<Writing>::new(), Recorded::default());
+        runtime.render(&mut dom);
+        assert!(!dom.calls.iter().any(|call| call.starts_with("focus")));
+        runtime.answer("click", (3, 3), "");
+        runtime.render(&mut dom);
+        // #4 the field's box, #5 its input.
+        assert_eq!(dom.calls.iter().filter(|call| *call == "focus #5").count(), 1);
+        dom.calls.clear();
+        runtime.render(&mut dom);
+        assert!(dom.calls.is_empty(), "not again while it stays: {:?}", dom.calls);
     }
 
     #[test]

@@ -19,6 +19,9 @@ pub struct Node<M> {
     /// What tells it from its siblings however they move: a list's item's
     /// own id, so that its element is kept, moved, as items come and go.
     pub(crate) key: Option<String>,
+    /// Whether the keyboard is given to it (to the field in it) when it
+    /// shows.
+    pub(crate) focus: bool,
 }
 
 impl<M> Node<M> {
@@ -26,7 +29,16 @@ impl<M> Node<M> {
     #[must_use]
     pub fn new(tag: &'static str) -> Self {
         let (attrs, children, handlers) = (Vec::new(), Vec::new(), Vec::new());
-        Self { tag, attrs, text: None, children, handlers, key: None }
+        Self { tag, attrs, text: None, children, handlers, key: None, focus: false }
+    }
+
+    /// The keyboard given to it, or to the field in it, when it shows: a
+    /// new note's title, a search as it opens. Given once each time it
+    /// comes, not again while it stays.
+    #[must_use]
+    pub fn focus(mut self) -> Self {
+        self.focus = true;
+        self
     }
 
     /// Its key among its siblings: the page keeps its element, moving it,

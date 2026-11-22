@@ -17,6 +17,8 @@ pub trait Dom {
     fn release(&mut self, node: Id);
     fn listen(&mut self, node: Id, kind: &str);
     fn unlisten(&mut self, node: Id, kind: &str);
+    /// The keyboard given to a field.
+    fn focus(&mut self, node: Id);
 }
 
 /// The host's element tree, through the phone's world.
@@ -61,5 +63,9 @@ impl Dom for HostDom {
 
     fn unlisten(&mut self, node: Id, kind: &str) {
         crate::bek::host::dom::unlisten(node, kind);
+    }
+
+    fn focus(&mut self, node: Id) {
+        crate::bek::host::dom::focus(node);
     }
 }
