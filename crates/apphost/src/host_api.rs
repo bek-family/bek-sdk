@@ -38,6 +38,7 @@ impl Host for AppState {
 
     fn open_app(&mut self, source: String) -> wasmtime::Result<()> {
         self.requests.open = Some(source);
+        self.requests.open_argument = None;
         Ok(())
     }
 

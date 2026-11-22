@@ -394,6 +394,18 @@ interface words {
     word: func(key: string, args: list<tuple<string, arg>>) -> string;
 }
 
+/// Another app opened with something for it, as Android's intents give
+/// one: Contacts opens Messages at a contact's number. Every app may.
+interface launch {
+    /// The app named (its manifest's name: "messages") opened with
+    /// argument, which it reads with argument once it runs; after this
+    /// update, as open-app is.
+    open: func(name: string, argument: string);
+    /// What another app opened this one with, if it did since this was
+    /// last asked: given once.
+    argument: func() -> option<string>;
+}
+
 world phone-app {
     include bek:host/mini-app@1.2.0;
     import notify;
@@ -411,4 +423,5 @@ world phone-app {
     import store;
     import resources;
     import words;
+    import launch;
 }

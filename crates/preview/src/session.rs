@@ -319,7 +319,9 @@ impl Session {
         }
         answer_phone(app, &mut self.origin.phone, &mut self.log);
         if let Some(source) = app.take_open_request() {
-            self.log.push(Source::Preview, format!("the app asked to open {source}"));
+            let with = app.take_open_argument().map(|argument| format!(" with {argument:?}"));
+            let with = with.unwrap_or_default();
+            self.log.push(Source::Preview, format!("the app asked to open {source}{with}"));
         }
         for notice in app.take_notices() {
             self.log.push(Source::App, said(&notice));

@@ -84,8 +84,10 @@ pub struct AlarmState {
 pub struct Requests {
     /// When it wants its next update, with or without events.
     pub frame_at: Option<Instant>,
-    /// Another app it asked to open, by its source.
+    /// Another app it asked to open, by its source (its name), and what
+    /// it asked it opened with (`launch`), if it did.
     pub open: Option<String>,
+    pub open_argument: Option<String>,
     /// What it logged.
     pub logs: Vec<String>,
     /// What it posted and cancelled, in order.
@@ -141,6 +143,8 @@ pub struct AppState {
     pub camera: CameraState,
     pub audio: AudioView,
     pub video: VideoState,
+    /// What another app opened it with, until it reads it.
+    pub argument: Option<String>,
     /// Its own files: markup, style, translations; and its words, read
     /// from those.
     pub own: OwnFiles,
@@ -176,6 +180,7 @@ impl AppState {
             camera: CameraState::default(),
             audio: AudioView::default(),
             video: VideoState::default(),
+            argument: None,
             own: OwnFiles::default(),
             words: Words::default(),
             limits,

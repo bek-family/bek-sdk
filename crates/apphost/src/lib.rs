@@ -8,6 +8,7 @@ mod camera;
 mod dom;
 mod files;
 mod host_api;
+mod launch;
 mod media;
 mod net;
 mod own;
@@ -290,6 +291,18 @@ impl App {
     /// Another app it asked to open, by its source.
     pub fn take_open_request(&mut self) -> Option<String> {
         self.store.data_mut().requests.open.take()
+    }
+
+    /// What it asked the app it opens be opened with (`launch`), if it did.
+    pub fn take_open_argument(&mut self) -> Option<String> {
+        self.store.data_mut().requests.open_argument.take()
+    }
+
+    /// It opened by another app with `argument`, which it reads once; an
+    /// update asked for, for it to.
+    pub fn give_argument(&mut self, argument: String) {
+        self.store.data_mut().argument = Some(argument);
+        self.refresh();
     }
 
     /// Every key it keeps in its store, in order, with its value.
