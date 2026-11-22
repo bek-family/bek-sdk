@@ -7,6 +7,8 @@
 //! about = "A tap on Add one counts it"
 //! locale = "uz-UZ"   # the phone's language (en-US)
 //! dark = true        # the dark theme (light)
+//! files = "tests/files"       # the phone's shared files, copied (none)
+//! phone = "tests/phone.json"  # its contacts, calls and messages (none)
 //!
 //! [[step]]
 //! tap = "Add one"    # what shows these words, or a field with this placeholder
@@ -24,6 +26,9 @@
 //! shot = "counted"   # the screen, as tests/goldens.txt has it
 //! ```
 //!
+//! Each test begins anew: an empty store, and shared files of its own,
+//! `files`' copied in, of the app's folder.
+//!
 //! A shot is held to the hash `tests/goldens.txt` gives its name; with
 //! `bless`, a new or changed one is written there, once a person has
 //! looked at it: each shot is written as a PNG in `target/bek/shots`.
@@ -38,7 +43,7 @@ use crate::inspect::{Node, What};
 use crate::log::Log;
 use crate::options::AppOptions;
 use crate::published;
-use crate::session::{Action, Key, Session};
+use crate::session::{Action, Key, Origin, Session};
 
 /// A test as its file has it.
 #[derive(serde::Deserialize)]
@@ -49,6 +54,8 @@ struct Written {
     locale: Option<String>,
     #[serde(default)]
     dark: bool,
+    files: Option<PathBuf>,
+    phone: Option<PathBuf>,
     step: Vec<BTreeMap<String, toml::Value>>,
 }
 
@@ -106,12 +113,11 @@ fn one(
     let mut settings = app.settings.clone();
     settings.fixed_time = true;
     settings.dark = written.dark;
-    if let Some(locale) = written.locale {
-        settings.locale = locale;
+    if let Some(locale) = &written.locale {
+        settings.locale.clone_from(locale);
     }
-    let mut origin = crate::origin(app)?;
-    origin.data = std::env::temp_dir().join(format!("bek-check-{}", std::process::id()));
-    let _ = fs::remove_dir_all(&origin.data);
+    let folder = file.parent().and_then(Path::parent).unwrap_or(Path::new("."));
+    let origin = fresh_origin(app, folder, &written)?;
     let engine = apphost::engine(None).map_err(|error| error.to_string())?;
     let mut session = Session::new(engine, origin, settings, Log::new(false));
     session.settle();
@@ -123,6 +129,43 @@ fn one(
         }
     }
     let _ = written.about;
+    Ok(())
+}
+
+/// The app's origin for a test that begins anew: an empty store, shared
+/// files of its own (`files`' copied in), and the phone the test names,
+/// all in a new folder of the temporary one.
+fn fresh_origin(app: &AppOptions, folder: &Path, written: &Written) -> Result<Origin, String> {
+    let mut origin = crate::origin(app)?;
+    let run = std::env::temp_dir().join(format!("bek-check-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&run);
+    origin.data = run.join("store");
+    let shared = run.join("shared");
+    for own in apphost::SHARED_FOLDERS {
+        fs::create_dir_all(shared.join(own)).map_err(|error| error.to_string())?;
+    }
+    if let Some(files) = &written.files {
+        copy_into(&folder.join(files), &shared)?;
+    }
+    origin.files = Some(shared);
+    if let Some(phone) = &written.phone {
+        origin.phone = crate::phone::read(Some(&folder.join(phone)), None)?;
+    }
+    Ok(origin)
+}
+
+/// Everything under `from` copied into `into`, folders made as needed.
+fn copy_into(from: &Path, into: &Path) -> Result<(), String> {
+    let entries = fs::read_dir(from).map_err(|error| format!("{}: {error}", from.display()))?;
+    for entry in entries.flatten() {
+        let (path, target) = (entry.path(), into.join(entry.file_name()));
+        if path.is_dir() {
+            fs::create_dir_all(&target).map_err(|error| error.to_string())?;
+            copy_into(&path, &target)?;
+        } else {
+            fs::copy(&path, &target).map_err(|error| format!("{}: {error}", path.display()))?;
+        }
+    }
     Ok(())
 }
 
