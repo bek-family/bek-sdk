@@ -9,6 +9,7 @@
 //! dark = true        # the dark theme (light)
 //! files = "tests/files"       # the phone's shared files, copied (none)
 //! phone = "tests/phone.json"  # its contacts, calls and messages (none)
+//! opened_with = "+998901234567"  # as another app opens it (launch)
 //!
 //! [[step]]
 //! tap = "Add one"    # what shows these words, or a field with this placeholder
@@ -56,6 +57,7 @@ struct Written {
     dark: bool,
     files: Option<PathBuf>,
     phone: Option<PathBuf>,
+    opened_with: Option<String>,
     step: Vec<BTreeMap<String, toml::Value>>,
 }
 
@@ -121,6 +123,10 @@ fn one(
     let engine = apphost::engine(None).map_err(|error| error.to_string())?;
     let mut session = Session::new(engine, origin, settings, Log::new(false));
     session.settle();
+    if let Some(argument) = &written.opened_with {
+        session.act(Action::OpenedWith(argument.clone()));
+        session.settle();
+    }
     for (number, step) in written.step.iter().enumerate() {
         let done = do_step(&mut session, step, (goldens, shots, bless));
         done.map_err(|why| format!("step {}: {why}", number + 1))?;

@@ -46,6 +46,8 @@ pub enum Action {
     Reload,
     /// The app started again with its store emptied.
     Reset,
+    /// The app opened by another with this (`launch`).
+    OpenedWith(String),
     /// The app shown another way.
     Set(Settings),
 }
@@ -150,6 +152,12 @@ impl Session {
                 self.start();
             }
             Action::Reset => self.reset(),
+            Action::OpenedWith(argument) => {
+                self.log.push(Source::Preview, format!("opened with {argument:?}"));
+                if let Some(app) = &mut self.app {
+                    app.give_argument(argument);
+                }
+            }
             Action::Set(settings) => self.set(settings),
         }
     }
