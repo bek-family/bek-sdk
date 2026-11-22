@@ -3,6 +3,7 @@
 
 use tiny_skia::{FillRule, Mask, Paint, Path, PathBuilder, Pixmap, PixmapPaint, Transform};
 
+use crate::shapes::Corners;
 use crate::{Color, Rect};
 
 /// A picture in memory, `width` by `height` pixels.
@@ -130,6 +131,30 @@ impl Canvas {
         self.clips.push(Clip { rect, mask });
     }
 
+    /// Drawing limited to `rect` with its corners rounded, within the clip
+    /// in force, its rounded edge smoothed: a picture in a rounded box.
+    /// Until the matching [`Canvas::pop_clip`].
+    ///
+    /// # Panics
+    ///
+    /// Never: a mask of the canvas's own size can always be made.
+    pub fn push_clip_rounded(&mut self, rect: Rect, corners: impl Into<Corners>) {
+        let bounds = rect.intersection(&self.clip_rect());
+        let mut mask = if let Some(clip) = self.clips.last() {
+            clip.mask.clone()
+        } else {
+            let mut whole = Mask::new(self.width(), self.height()).expect("the canvas's size");
+            whole.data_mut().fill(255);
+            whole
+        };
+        let mut builder = PathBuilder::new();
+        crate::shapes::push_rounded_rect(&mut builder, rect, corners.into());
+        if let Some(path) = builder.finish() {
+            mask.intersect_path(&path, FillRule::Winding, true, Transform::identity());
+        }
+        self.clips.push(Clip { rect: bounds, mask });
+    }
+
     /// Ends the innermost clip.
     pub fn pop_clip(&mut self) {
         self.clips.pop();
@@ -192,6 +217,18 @@ fn rect_path(rect: Rect) -> Option<Path> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_rounded_clip_leaves_its_corners_out() {
+        let mut canvas = Canvas::new(40, 40);
+        canvas.clear(Color::WHITE);
+        canvas.push_clip_rounded(Rect::new(0.0, 0.0, 40.0, 40.0), 12.0);
+        canvas.fill(Rect::new(0.0, 0.0, 40.0, 40.0), 0.0, Color::BLACK);
+        canvas.pop_clip();
+        assert_eq!(canvas.pixel(0, 0), Some(Color::WHITE), "the corner is outside");
+        assert_eq!(canvas.pixel(20, 20), Some(Color::BLACK));
+        assert_eq!(canvas.pixel(0, 20), Some(Color::BLACK), "an edge's middle is inside");
+    }
 
     #[test]
     fn each_pixel_is_shaded_by_its_place() {

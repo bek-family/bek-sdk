@@ -36,7 +36,9 @@ impl Painter<'_> {
                 self.border(self.place(rect), *radius, (*widths, *colors), *style);
             }
             Item::Text { rect, paragraph } => self.text(rect, paragraph),
-            Item::Image { rect, handle, opacity, fit } => self.image(rect, *handle, *opacity, *fit),
+            Item::Image { rect, handle, opacity, fit, radius } => {
+                self.image(rect, *handle, (*opacity, *fit), *radius);
+            }
             control => controls::draw(self, control),
         }
     }
@@ -100,15 +102,25 @@ impl Painter<'_> {
     }
 
     /// A picture in its box, as `object-fit` says: stretched, inside it,
-    /// covering it, or at its own size.
-    fn image(&mut self, rect: &layout::Rect, handle: u32, opacity: f32, fit: ObjectFit) {
+    /// covering it, or at its own size; within its box's rounded corners.
+    fn image(
+        &mut self,
+        rect: &layout::Rect,
+        handle: u32,
+        (opacity, fit): (f32, ObjectFit),
+        radius: [f32; 4],
+    ) {
         let Some(bitmap) = self.images.get(handle) else {
             return;
         };
         let place = self.place(rect);
         let natural = (bitmap.width() as f32, bitmap.height() as f32);
         let target = fitted(place, natural, fit);
-        self.canvas.push_clip(place);
+        if radius.iter().all(|corner| *corner <= 0.0) {
+            self.canvas.push_clip(place);
+        } else {
+            self.canvas.push_clip_rounded(place, Corners(radius));
+        }
         self.canvas.draw_bitmap(bitmap, target, opacity);
         self.canvas.pop_clip();
     }
