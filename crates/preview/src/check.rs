@@ -12,7 +12,8 @@
 //! opened_with = "+998901234567"  # as another app opens it (launch)
 //!
 //! [[step]]
-//! tap = "Add one"    # what shows these words, or a field with this placeholder
+//! tap = "Add one"    # what shows these words, a field with this placeholder, or
+//!                    # what a screen reader names so (aria-label)
 //! [[step]]
 //! swipe_left = "Milk"   # a finger moved from these words half the screen left
 //! [[step]]
@@ -223,14 +224,14 @@ fn do_step(
     Ok(())
 }
 
-/// The middle of what shows `words`, or of a field whose placeholder they
-/// are.
+/// The middle of what shows `words`, of a field whose placeholder they
+/// are, or of what a screen reader names so (a picture, an icon).
 fn place_of(nodes: &[Node], words: &str) -> Result<(f32, f32), String> {
     let shows = |node: &Node| match &node.what {
         What::Text { text } => text.trim() == words,
-        What::Element { attributes, .. } => {
-            attributes.iter().any(|(name, value)| name == "placeholder" && value == words)
-        }
+        What::Element { attributes, .. } => attributes
+            .iter()
+            .any(|(name, value)| (name == "placeholder" || name == "aria-label") && value == words),
     };
     let rect = nodes.iter().filter(|node| shows(node)).find_map(|node| node.rect);
     let [x, y, width, height] = rect.ok_or(format!("nothing on the page says \"{words}\""))?;
