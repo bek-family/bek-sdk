@@ -131,10 +131,23 @@ pub fn scroll_at(
 fn lay_out(document: &mut Document, viewport: Viewport, fonts: &mut Fonts, images: &Images) {
     let measure = Measure::new(fonts);
     document.layout(&viewport.env(), &measure, &|handle| images.size(handle));
+    start_at_ends(document);
+}
+
+/// The scroll containers that begin at their end (`data-scroll="end"`, a
+/// conversation's messages) scrolled there as they first show: past the
+/// end, which drawing holds to the end, so that they stay there as what is
+/// in them grows, until a finger scrolls them.
+fn start_at_ends(document: &mut Document) {
+    for element in document.query_all(dom::ROOT, "[data-scroll=end]") {
+        document.scroll.entry(element).or_insert((0.0, f32::MAX));
+    }
 }
 
 #[cfg(test)]
 mod tests {
+    use std::fmt::Write as _;
+
     use super::*;
     use render::Color;
 
@@ -161,6 +174,27 @@ mod tests {
         draw(&mut document, viewport(), &mut canvas, &mut Fonts::new(), &Images::default());
         assert_eq!(canvas.pixel(50, 70), Some(Color::rgb(0xFF_00_00)));
         assert_eq!(canvas.pixel(5, 70), Some(Color::BLACK));
+    }
+
+    #[test]
+    fn a_list_that_begins_at_its_end_shows_its_last_rows() {
+        let mut document = Document::new();
+        let rows = (0..30).fold(String::new(), |mut rows, row| {
+            let _ = write!(rows, "<p id='r{row}'>{row}</p>");
+            rows
+        });
+        let markup = format!("<div id='list' data-scroll='end'>{rows}</div>");
+        document.set_markup(dom::ROOT, &markup).unwrap().unwrap();
+        let sheet = "body { margin: 0; } #list { height: 100px; overflow-y: auto; } \
+                     p { height: 20px; margin: 0; }";
+        document.add_stylesheet(sheet).unwrap();
+        let mut canvas = Canvas::new(240, 340);
+        draw(&mut document, viewport(), &mut canvas, &mut Fonts::new(), &Images::default());
+        let last = document.element_by_id("r29");
+        let first = document.element_by_id("r0");
+        let mut fonts = Fonts::new();
+        assert_eq!(element_at(&mut document, viewport(), &mut fonts, (50.0, 110.0)), last);
+        assert_ne!(element_at(&mut document, viewport(), &mut fonts, (50.0, 30.0)), first);
     }
 
     #[test]
