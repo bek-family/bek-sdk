@@ -130,9 +130,24 @@ impl<M> Node<M> {
         self.on("click", move |_| message.clone())
     }
 
+    /// A finger moving it sideways moves it along; lifted far enough
+    /// along, it sends what `make` makes of the way it went, and less far,
+    /// it goes back. A row swiped away, a photo swiped to the next one.
+    #[must_use]
+    pub fn on_swipe(self, make: impl Fn(Swipe) -> M + 'static) -> Self {
+        self.on("swipe", move |way| make(if way == "left" { Swipe::Left } else { Swipe::Right }))
+    }
+
     fn get(&self, name: &str) -> Option<&str> {
         self.attrs.iter().find(|(set, _)| set == name).map(|(_, value)| value.as_str())
     }
+}
+
+/// The way a finger swiped something: the way it moved it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Swipe {
+    Left,
+    Right,
 }
 
 #[cfg(test)]
@@ -155,5 +170,13 @@ mod tests {
         let (kind, make) = &node.handlers[0];
         assert_eq!(*kind, "input");
         assert_eq!(make("hi"), "typed hi");
+    }
+
+    #[test]
+    fn a_swipe_says_its_way() {
+        let node: Node<Swipe> = Node::new("x-row").on_swipe(|way| way);
+        let (kind, make) = &node.handlers[0];
+        assert_eq!(*kind, "swipe");
+        assert_eq!((make("left"), make("right")), (Swipe::Left, Swipe::Right));
     }
 }

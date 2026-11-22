@@ -43,6 +43,8 @@ The page uses an API, and so can an editor, a test or an agent. It answers only 
 | `GET /api/store` | The app's store: `[[key, value], …]` |
 | `POST /api/tap?x=&y=` | A tap |
 | `POST /api/scroll?x=&y=&dx=&dy=` | What is under `(x, y)` scrolled; a positive `dy` shows what is further down |
+| `POST /api/drag?x=&y=&dx=&dy=` | A finger, now at `(x, y)`, moved by `(dx, dy)`: its first move decides whether it scrolls what is under it or, sideways, moves an element listening for `swipe` with it |
+| `POST /api/release` | The finger lifted after dragging: an element moved a third of its width or more is swiped (`swipe` with `left` or `right`), else put back |
 | `POST /api/back` | The phone's Back |
 | `POST /api/type` | The body's text typed at the end of the field in focus |
 | `POST /api/key?name=` | `backspace` or `enter` |

@@ -37,6 +37,16 @@ pub enum Action {
         dx: f32,
         dy: f32,
     },
+    /// A finger, now at `(x, y)`, moved by `(dx, dy)` since its last move:
+    /// what is under it scrolled, or what it swipes moved with it.
+    Drag {
+        x: f32,
+        y: f32,
+        dx: f32,
+        dy: f32,
+    },
+    /// The finger lifted after moving: what it swiped far enough swiped.
+    Release,
     /// The phone's Back.
     Back,
     /// Text typed at the end of the field in focus.
@@ -108,6 +118,8 @@ pub struct Session {
     log: Log,
     timing: Timing,
     watch: Watch,
+    /// What the finger moving on the page does.
+    drag: page::Drag,
 }
 
 impl Session {
@@ -133,6 +145,7 @@ impl Session {
             log,
             timing: Timing::default(),
             watch,
+            drag: page::Drag::default(),
         };
         session.start();
         session
@@ -144,6 +157,12 @@ impl Session {
         match action {
             Action::Tap { x, y } => self.on_page(|page| page.tap((x, y))),
             Action::Scroll { x, y, dx, dy } => self.on_page(|page| page.scroll((x, y), (dx, dy))),
+            Action::Drag { x, y, dx, dy } => self.on_page(|page| page.drag((x, y), (dx, dy))),
+            Action::Release => {
+                if let Some(app) = &mut self.app {
+                    self.drag.released(app.page().0);
+                }
+            }
             Action::Back => self.back(),
             Action::Type(text) => self.on_page(|page| page.type_text(&text)),
             Action::Key(key) => self.on_page(|page| page.key(key)),
@@ -310,7 +329,7 @@ impl Session {
     fn on_page(&mut self, act: impl FnOnce(&mut OnPage<'_>)) {
         let viewport = self.settings.viewport();
         if let Some(app) = &mut self.app {
-            act(&mut OnPage { app, fonts: &mut self.fonts, viewport });
+            act(&mut OnPage { app, fonts: &mut self.fonts, viewport, drag: &mut self.drag });
         }
     }
 
@@ -383,6 +402,7 @@ struct OnPage<'a> {
     app: &'a mut App,
     fonts: &'a mut Fonts,
     viewport: page::Viewport,
+    drag: &'a mut page::Drag,
 }
 
 impl OnPage<'_> {
@@ -392,6 +412,10 @@ impl OnPage<'_> {
 
     fn scroll(&mut self, at: (f32, f32), by: (f32, f32)) {
         page::scroll_at(self.app.page().0, self.viewport, at, by);
+    }
+
+    fn drag(&mut self, at: (f32, f32), by: (f32, f32)) {
+        self.drag.moved(self.app.page().0, self.viewport, self.fonts, at, by);
     }
 
     fn type_text(&mut self, text: &str) {

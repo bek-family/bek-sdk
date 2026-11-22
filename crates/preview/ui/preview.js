@@ -142,10 +142,12 @@ function onPage(event) {
   return { x: (event.clientX - box.left) * scale, y: (event.clientY - box.top) * scale };
 }
 
-// Touches: a press that does not move is a tap; one that moves scrolls.
+// Touches: a press that does not move is a tap; one that moves drags,
+// which scrolls what is under it or swipes it sideways, and is lifted.
 
 let press = null;
 const scrolling = { x: 0, y: 0, dx: 0, dy: 0, sending: false };
+const dragging = { x: 0, y: 0, dx: 0, dy: 0, sending: false, lifted: false };
 
 ui.screen.addEventListener('pointerdown', (event) => {
   if (event.button !== 0 || !state) return;
@@ -163,9 +165,11 @@ ui.screen.addEventListener('pointermove', (event) => {
   if (!press) return;
   if (!press.dragging && Math.hypot(at.x - press.start.x, at.y - press.start.y) > SLOP) {
     press.dragging = true;
+    // The first move is from where the finger was put down.
+    press.last = press.start;
   }
   if (press.dragging && !inspecting) {
-    scrollBy(press.start, press.last.x - at.x, press.last.y - at.y);
+    dragBy(at, at.x - press.last.x, at.y - press.last.y);
   }
   press.last = at;
 });
@@ -179,6 +183,9 @@ ui.screen.addEventListener('pointerup', (event) => {
     } else {
       act(`/api/tap?x=${at.x.toFixed(1)}&y=${at.y.toFixed(1)}`);
     }
+  } else if (!inspecting) {
+    dragging.lifted = true;
+    sendDrag();
   }
   press = null;
 });
@@ -199,6 +206,32 @@ function scrollBy(at, dx, dy) {
   scrolling.dx += dx;
   scrolling.dy += dy;
   sendScroll();
+}
+
+/** A finger's moves gathered while the last of them is on its way, then
+ * sent at once; its lifting sent after them. */
+function dragBy(at, dx, dy) {
+  dragging.x = at.x;
+  dragging.y = at.y;
+  dragging.dx += dx;
+  dragging.dy += dy;
+  sendDrag();
+}
+
+async function sendDrag() {
+  if (dragging.sending) return;
+  dragging.sending = true;
+  if (dragging.dx !== 0 || dragging.dy !== 0) {
+    const { x, y, dx, dy } = dragging;
+    dragging.dx = 0;
+    dragging.dy = 0;
+    await act(`/api/drag?x=${x.toFixed(1)}&y=${y.toFixed(1)}&dx=${dx.toFixed(1)}&dy=${dy.toFixed(1)}`);
+  } else if (dragging.lifted) {
+    dragging.lifted = false;
+    await act('/api/release');
+  }
+  dragging.sending = false;
+  if (dragging.dx !== 0 || dragging.dy !== 0 || dragging.lifted) sendDrag();
 }
 
 async function sendScroll() {

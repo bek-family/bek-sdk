@@ -14,6 +14,10 @@
 //! [[step]]
 //! tap = "Add one"    # what shows these words, or a field with this placeholder
 //! [[step]]
+//! swipe_left = "Milk"   # a finger moved from these words half the screen left
+//! [[step]]
+//! swipe_right = "Milk"  # or right, and lifted
+//! [[step]]
 //! see = "1"          # some text, or a field's value, is these words
 //! [[step]]
 //! type = "milk"      # typed into the field in focus
@@ -185,13 +189,20 @@ fn do_step(
 ) -> Result<(), String> {
     let mut entries = step.iter();
     let (Some((what, value)), None) = (entries.next(), entries.next()) else {
-        return Err("a step is one of tap, see, type, key, back, wait, shot".to_owned());
+        return Err("a step is one of tap, swipe_left, swipe_right, see, type, key, back, wait, \
+                    shot"
+            .to_owned());
     };
     let text = || value.as_str().ok_or(format!("{what} is given words"));
     match what.as_str() {
         "tap" => {
             let (x, y) = place_of(&session.nodes(), text()?)?;
             session.act(Action::Tap { x, y });
+        }
+        "swipe_left" | "swipe_right" => {
+            let from = place_of(&session.nodes(), text()?)?;
+            let half = session.settings().width as f32 / 2.0;
+            swipe(session, from, if what == "swipe_left" { -half } else { half });
         }
         "see" => seen(&session.nodes(), text()?)?,
         "type" => session.act(Action::Type(text()?.to_owned())),
@@ -224,6 +235,14 @@ fn place_of(nodes: &[Node], words: &str) -> Result<(f32, f32), String> {
     let rect = nodes.iter().filter(|node| shows(node)).find_map(|node| node.rect);
     let [x, y, width, height] = rect.ok_or(format!("nothing on the page says \"{words}\""))?;
     Ok((x + width / 2.0, y + height / 2.0))
+}
+
+/// A finger put down at `from` and moved `by` sideways, then lifted.
+fn swipe(session: &mut Session, from: (f32, f32), by: f32) {
+    let (x, y) = from;
+    session.act(Action::Drag { x: x + by / 4.0, y, dx: by / 4.0, dy: 0.0 });
+    session.act(Action::Drag { x: x + by, y, dx: by * 3.0 / 4.0, dy: 0.0 });
+    session.act(Action::Release);
 }
 
 /// Whether some text of the page, or a field's value, is `words`.

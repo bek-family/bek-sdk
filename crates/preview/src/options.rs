@@ -26,7 +26,8 @@ options:
   --tree              shot: the page's nodes printed after the steps
 
 steps (shot):
-  tap:X,Y   scroll:X,Y,DX,DY   back   type:TEXT   key:enter|backspace   wait:MS";
+  tap:X,Y   scroll:X,Y,DX,DY   drag:X,Y,DX,DY   release   back   type:TEXT
+  key:enter|backspace   wait:MS";
 
 /// The port the page is on when none is named.
 const DEFAULT_PORT: u16 = 7300;
@@ -158,8 +159,8 @@ fn described(read: &mut Read, option: &str, value: &str) -> Result<(), String> {
     Ok(())
 }
 
-/// A step: `tap:X,Y`, `scroll:X,Y,DX,DY`, `back`, `type:TEXT`, `key:K` or
-/// `wait:MS`.
+/// A step: `tap:X,Y`, `scroll:X,Y,DX,DY`, `drag:X,Y,DX,DY` (a finger
+/// moved), `release` (lifted), `back`, `type:TEXT`, `key:K` or `wait:MS`.
 fn step(text: &str) -> Result<Step, String> {
     let (word, rest) = text.split_once(':').unwrap_or((text, ""));
     let numbers = || -> Result<Vec<f32>, String> {
@@ -171,6 +172,8 @@ fn step(text: &str) -> Result<Step, String> {
     let action = match (word, numbers().as_deref()) {
         ("tap", Ok(&[x, y])) => Action::Tap { x, y },
         ("scroll", Ok(&[x, y, dx, dy])) => Action::Scroll { x, y, dx, dy },
+        ("drag", Ok(&[x, y, dx, dy])) => Action::Drag { x, y, dx, dy },
+        ("release", _) if rest.is_empty() => Action::Release,
         ("back", _) if rest.is_empty() => Action::Back,
         ("type", _) => Action::Type(rest.to_owned()),
         ("key", _) if rest == "enter" => Action::Key(Key::Enter),

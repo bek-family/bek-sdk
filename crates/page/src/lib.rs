@@ -1,15 +1,17 @@
 //! An app's page as the system shows it: its element tree, styled by its
 //! CSS and laid out by bek-host's DOM, drawn with `render`; the element a
-//! tap lands on; and scrolling.
+//! tap lands on; scrolling, and swiping.
 
 mod color;
 mod controls;
+mod drag;
 mod images;
 mod painter;
 mod text;
 
 /// The element tree an app builds and edits through the `dom` interface.
 pub use bek_dom as dom;
+pub use drag::Drag;
 pub use images::Images;
 
 use bek_dom::css::Env;

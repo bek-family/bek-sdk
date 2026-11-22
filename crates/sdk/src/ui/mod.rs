@@ -53,7 +53,7 @@ pub use layout::{
     title,
 };
 pub use list::{ListTile, avatar, badge, empty};
-pub use node::{Handler, Node};
+pub use node::{Handler, Node, Swipe};
 pub use overlays::{app_bar, dialog, fab, nav_bar, nav_item, sheet, snackbar};
 
 /// Exports the app of widgets `$app` (an [`App`]) as the component's

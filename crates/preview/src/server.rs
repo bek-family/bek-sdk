@@ -172,6 +172,10 @@ fn action(request: &Request, current: impl FnOnce() -> Settings) -> Result<Actio
             dx: number("dx")?,
             dy: number("dy")?,
         },
+        "/api/drag" => {
+            Action::Drag { x: number("x")?, y: number("y")?, dx: number("dx")?, dy: number("dy")? }
+        }
+        "/api/release" => Action::Release,
         "/api/back" => Action::Back,
         "/api/type" => Action::Type(String::from_utf8_lossy(&request.body).into_owned()),
         "/api/key" => Action::Key(match request.query("name") {
