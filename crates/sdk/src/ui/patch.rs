@@ -20,6 +20,21 @@ pub(crate) struct Mounted {
     children: Vec<Mounted>,
 }
 
+impl Mounted {
+    /// The elements from this one down to `target`, both counted; none
+    /// when `target` is not under it.
+    pub(crate) fn path_to(&self, target: Id) -> Option<Vec<Id>> {
+        if self.id == target {
+            return Some(vec![self.id]);
+        }
+        self.children.iter().find_map(|child| {
+            let mut path = child.path_to(target)?;
+            path.insert(0, self.id);
+            Some(path)
+        })
+    }
+}
+
 /// What makes each element's messages, by its number.
 pub(crate) type Handlers<M> = HashMap<Id, Vec<(&'static str, Handler<M>)>>;
 

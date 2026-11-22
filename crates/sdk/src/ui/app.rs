@@ -85,9 +85,15 @@ impl<A: App> Runtime<A> {
         }
     }
 
-    /// An event of `kind` delivered to `current` with `value`: the message
-    /// it makes given to the app. Whether it made one.
-    pub(crate) fn answer(&mut self, kind: &str, current: Id, value: &str) -> bool {
+    /// An event of `kind` that happened on `target` and was delivered to
+    /// `current` with `value`: the message it makes given to the app.
+    /// Whether it made one. One that happened on a control of its own
+    /// inside `current` (a switch in a row) is that control's, not
+    /// `current`'s too.
+    pub(crate) fn answer(&mut self, kind: &str, (target, current): (Id, Id), value: &str) -> bool {
+        if target != current && self.inside_another(target, current) {
+            return false;
+        }
         let message = if kind == "back" {
             self.app.back()
         } else {
@@ -97,6 +103,18 @@ impl<A: App> Runtime<A> {
                 .map(|(_, make)| make(value))
         };
         message.map(|message| self.app.update(message)).is_some()
+    }
+
+    /// Whether `target`, under `current`, is in an element between them
+    /// (or is one) that the app listens to itself.
+    fn inside_another(&self, target: Id, current: Id) -> bool {
+        let Some(path) = self.page.as_ref().and_then(|page| page.path_to(target)) else {
+            return false;
+        };
+        let Some(at) = path.iter().position(|id| *id == current) else {
+            return false;
+        };
+        path[at + 1..].iter().any(|id| self.handlers.contains_key(id))
     }
 }
 
@@ -137,7 +155,8 @@ pub fn step<A: App>() {
             changed = true;
         }
         for event in &events {
-            changed |= runtime.answer(&event.kind, event.current, &event.value);
+            let (target, current) = (event.target, event.current);
+            changed |= runtime.answer(&event.kind, (target, current), &event.value);
         }
         if changed {
             runtime.render(&mut HostDom);
@@ -187,21 +206,53 @@ mod tests {
         let (mut runtime, mut dom) = (Runtime::<Count>::new(), Recorded::default());
         runtime.render(&mut dom);
         assert!(dom.calls.contains(&"text #3 \"0\"".to_owned()));
-        assert!(!runtime.answer("click", 3, ""), "the count is not a button");
-        assert!(runtime.answer("click", 4, ""));
+        assert!(!runtime.answer("click", (3, 3), ""), "the count is not a button");
+        assert!(runtime.answer("click", (4, 4), ""));
         dom.calls.clear();
         runtime.render(&mut dom);
         assert_eq!(dom.calls, ["text #3 \"1\"", "listen #1 back"]);
+    }
+
+    /// A row that opens when tapped, with a switch of its own in it.
+    #[derive(Default)]
+    struct Row {
+        opened: bool,
+        on: bool,
+    }
+
+    impl App for Row {
+        type Msg = bool;
+
+        fn view(&self) -> Node<bool> {
+            let switch = Node::new("input").on("change", |value| value == "true");
+            Node::new("x-row").on_tap(false).child(Node::new("b").text("Alarm")).child(switch)
+        }
+
+        fn update(&mut self, message: bool) {
+            if message { self.on = true } else { self.opened = true }
+        }
+    }
+
+    #[test]
+    fn a_tap_on_a_control_in_a_row_is_the_controls_alone() {
+        let (mut runtime, mut dom) = (Runtime::<Row>::new(), Recorded::default());
+        // #2 the row, #3 its words, #4 the switch.
+        runtime.render(&mut dom);
+        assert!(!runtime.answer("click", (4, 2), ""), "the switch's tap is not the row's");
+        assert!(runtime.answer("change", (4, 4), "true"));
+        assert!(runtime.app.on && !runtime.app.opened);
+        assert!(runtime.answer("click", (3, 2), ""), "a tap on the row's words is the row's");
+        assert!(runtime.app.opened);
     }
 
     #[test]
     fn back_is_the_apps_while_it_takes_it() {
         let (mut runtime, mut dom) = (Runtime::<Count>::new(), Recorded::default());
         runtime.render(&mut dom);
-        assert!(!runtime.answer("back", 1, ""));
-        runtime.answer("click", 4, "");
+        assert!(!runtime.answer("back", (1, 1), ""));
+        runtime.answer("click", (4, 4), "");
         runtime.render(&mut dom);
-        assert!(runtime.answer("back", 1, ""));
+        assert!(runtime.answer("back", (1, 1), ""));
         assert_eq!(runtime.app.0, 0);
         dom.calls.clear();
         runtime.render(&mut dom);
