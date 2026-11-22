@@ -138,6 +138,8 @@ fn one(
 fn fresh_origin(app: &AppOptions, folder: &Path, written: &Written) -> Result<Origin, String> {
     let mut origin = crate::origin(app)?;
     let run = std::env::temp_dir().join(format!("bek-check-{}", std::process::id()));
+    // The last test's app's store on the disk before it is emptied.
+    apphost::flush_stores();
     let _ = fs::remove_dir_all(&run);
     origin.data = run.join("store");
     let shared = run.join("shared");

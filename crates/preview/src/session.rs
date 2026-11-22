@@ -267,6 +267,8 @@ impl Session {
     }
 
     fn reset(&mut self) {
+        // What it set is on the disk first, not written after it is emptied.
+        apphost::flush_stores();
         match fs::remove_dir_all(&self.origin.data) {
             Ok(()) => self.log.push(Source::Preview, "its store emptied"),
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}

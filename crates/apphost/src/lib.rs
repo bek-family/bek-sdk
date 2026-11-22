@@ -34,6 +34,7 @@ pub use media::{AudioAsk, AudioView, VideoAsk};
 pub use net::{MAX_BODY, MAX_IN_FLIGHT, Network, origin_of};
 pub use package::Manifest;
 pub use state::{AlarmRequest, AlarmState, CatalogEntry, Context, Notice};
+pub use storage::flush as flush_stores;
 pub use store::{Activity, Listed, StoreAsk, StoreView};
 pub use system::{System, SystemAsk, WifiNetwork};
 pub use wasmtime::Engine;

@@ -2,39 +2,56 @@
 //! An app whose manifest needs `storage` keeps it in its data folder, a
 //! file a key, each written beside itself and made durable before it is
 //! renamed over the old one: a power cut leaves the old value or the new
-//! one, never half of it. Any other app's lasts only while it runs, in
-//! memory. Either holds 1 MiB, keys and values together.
+//! one, never half of it. Its values are read once, as it starts, and held;
+//! what it sets is written by one thread for every app, in the order it
+//! was set, so that an app's update (a note kept as it is typed) does not
+//! wait for the disk; [`flush`] returns once all of it is written, before
+//! the phone sleeps or restarts. Any other app's store lasts only while it
+//! runs, in memory. Either holds 1 MiB, keys and values together.
 
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
 use std::fs::{self, File};
 use std::io::{self, Write as _};
 use std::path::{Path, PathBuf};
+use std::sync::mpsc::{Sender, channel};
+use std::sync::{Mutex, OnceLock, PoisonError};
 
 /// The most a key may be: past it, `storage-set` refuses.
 const MAX_KEY: usize = 128;
 /// The most an app's store holds, its keys and values together: 1 MiB.
 const MAX_STORED: usize = 1 << 20;
 
-/// The store of one app: kept in a folder of its own, or in memory.
+/// The store of one app: kept in a folder of its own, its values held as
+/// they are there; or in memory.
 pub enum Storage {
-    Kept(PathBuf),
+    Kept { folder: PathBuf, values: BTreeMap<String, String> },
     Memory(BTreeMap<String, String>),
 }
 
 impl Storage {
-    /// The store in `folder` when the app needs `storage`, else in memory.
+    /// The store in `folder` when the app needs `storage`, its values read
+    /// from there; else in memory.
     #[must_use]
     pub fn new(folder: PathBuf, kept: bool) -> Self {
-        if kept { Self::Kept(folder) } else { Self::Memory(BTreeMap::new()) }
+        if !kept {
+            return Self::Memory(BTreeMap::new());
+        }
+        // What the app set before, if it ran a moment ago, on the disk first.
+        flush();
+        let values = read_all(&folder);
+        Self::Kept { folder, values }
+    }
+
+    fn values(&self) -> &BTreeMap<String, String> {
+        match self {
+            Self::Kept { values, .. } | Self::Memory(values) => values,
+        }
     }
 
     #[must_use]
     pub fn get(&self, key: &str) -> Option<String> {
-        match self {
-            Self::Kept(folder) => fs::read_to_string(path(folder, key)).ok(),
-            Self::Memory(values) => values.get(key).cloned(),
-        }
+        self.values().get(key).cloned()
     }
 
     /// Keeps `value` under `key`; why not, in words, when it cannot.
@@ -47,19 +64,20 @@ impl Storage {
             return Err(format!("an app stores at most {MAX_STORED} bytes"));
         }
         match self {
-            Self::Kept(folder) => write(folder, key, value).map_err(|error| error.to_string()),
-            Self::Memory(values) => {
+            Self::Kept { folder, values } => {
                 values.insert(key.to_owned(), value.to_owned());
-                Ok(())
+                give(Job::Write(path(folder, key), Some(value.to_owned())));
             }
+            Self::Memory(values) => _ = values.insert(key.to_owned(), value.to_owned()),
         }
+        Ok(())
     }
 
     pub fn remove(&mut self, key: &str) {
         match self {
-            Self::Kept(folder) => {
-                if fs::remove_file(path(folder, key)).is_ok() {
-                    let _ = sync(folder);
+            Self::Kept { folder, values } => {
+                if values.remove(key).is_some() {
+                    give(Job::Write(path(folder, key), None));
                 }
             }
             Self::Memory(values) => _ = values.remove(key),
@@ -69,33 +87,95 @@ impl Storage {
     /// Every key kept, in order.
     #[must_use]
     pub fn keys(&self) -> Vec<String> {
-        match self {
-            Self::Kept(folder) => {
-                let Ok(entries) = fs::read_dir(folder) else {
-                    return Vec::new();
-                };
-                let mut keys: Vec<String> = entries
-                    .filter_map(|entry| decode(&entry.ok()?.file_name().to_string_lossy()))
-                    .collect();
-                keys.sort();
-                keys
-            }
-            Self::Memory(values) => values.keys().cloned().collect(),
-        }
+        self.values().keys().cloned().collect()
     }
 
     /// How much it holds, its keys and values together.
     fn stored(&self) -> usize {
-        let keys = self.keys();
-        keys.iter().map(|key| key.len() + self.get(key).map_or(0, |value| value.len())).sum()
+        self.values().iter().map(|(key, value)| key.len() + value.len()).sum()
     }
 }
 
-/// Written to a file beside it first, synced, then renamed over it, and
-/// the folder synced.
-fn write(folder: &Path, key: &str, value: &str) -> io::Result<()> {
+/// The values kept in `folder`, by their keys.
+fn read_all(folder: &Path) -> BTreeMap<String, String> {
+    let Ok(entries) = fs::read_dir(folder) else {
+        return BTreeMap::new();
+    };
+    entries
+        .filter_map(|entry| {
+            let entry = entry.ok()?;
+            let key = decode(&entry.file_name().to_string_lossy())?;
+            Some((key, fs::read_to_string(entry.path()).ok()?))
+        })
+        .collect()
+}
+
+/// What the writer is given: a value to write to its file, or the file to
+/// remove (none); or to say when all given before it is written.
+enum Job {
+    Write(PathBuf, Option<String>),
+    Flush(Sender<()>),
+}
+
+/// The writer's way in, its thread started the first time; none when it
+/// could not start, every job then done where it is given.
+fn writer() -> Option<&'static Mutex<Sender<Job>>> {
+    static WRITER: OnceLock<Option<Mutex<Sender<Job>>>> = OnceLock::new();
+    WRITER
+        .get_or_init(|| {
+            let (jobs, given) = channel::<Job>();
+            let started = std::thread::Builder::new()
+                .name("app-storage".to_owned())
+                .spawn(move || given.into_iter().for_each(run));
+            started.ok().map(|_| Mutex::new(jobs))
+        })
+        .as_ref()
+}
+
+fn give(job: Job) {
+    let job = match writer() {
+        Some(jobs) => match jobs.lock().unwrap_or_else(PoisonError::into_inner).send(job) {
+            Ok(()) => return,
+            Err(not_sent) => not_sent.0,
+        },
+        None => job,
+    };
+    run(job);
+}
+
+/// `job` done: its file written or removed durably, or a flush answered.
+/// A file that cannot be written is said on the console: the app has its
+/// value until it ends.
+fn run(job: Job) {
+    match job {
+        Job::Write(path, Some(value)) => {
+            if let Err(error) = write(&path, &value) {
+                eprintln!("an app's store: cannot write {}: {error}", path.display());
+            }
+        }
+        Job::Write(path, None) => {
+            if fs::remove_file(&path).is_ok()
+                && let Some(folder) = path.parent()
+            {
+                let _ = sync(folder);
+            }
+        }
+        Job::Flush(done) => _ = done.send(()),
+    }
+}
+
+/// Returns once everything every app set in its store is written.
+pub fn flush() {
+    let (done, wait) = channel();
+    give(Job::Flush(done));
+    let _ = wait.recv();
+}
+
+/// Written to a file beside `path` first, synced, then renamed over it,
+/// and its folder synced.
+fn write(path: &Path, value: &str) -> io::Result<()> {
+    let folder = path.parent().ok_or_else(|| io::Error::other("no folder"))?;
     fs::create_dir_all(folder)?;
-    let path = path(folder, key);
     let fresh = path.with_extension("new");
     let mut file = File::create(&fresh)?;
     file.write_all(value.as_bytes())?;
@@ -148,6 +228,7 @@ mod tests {
     fn a_value_kept_is_read_back_and_removed() {
         for mut storage in [kept("kept"), Storage::new(PathBuf::new(), false)] {
             storage.set("notes/../x", "milk").unwrap();
+            flush();
             assert_eq!(storage.get("notes/../x").as_deref(), Some("milk"));
             assert_eq!(storage.keys(), ["notes/../x"]);
             storage.remove("notes/../x");
@@ -160,8 +241,13 @@ mod tests {
     fn a_kept_store_outlasts_the_app_and_one_in_memory_does_not() {
         let mut storage = kept("outlasts");
         storage.set("count", "3").unwrap();
-        let Storage::Kept(folder) = &storage else { unreachable!() };
-        assert_eq!(Storage::new(folder.clone(), true).get("count").as_deref(), Some("3"));
+        storage.set("gone", "x").unwrap();
+        storage.remove("gone");
+        flush();
+        let Storage::Kept { folder, .. } = &storage else { unreachable!() };
+        let again = Storage::new(folder.clone(), true);
+        assert_eq!(again.get("count").as_deref(), Some("3"));
+        assert_eq!(again.keys(), ["count"]);
         assert!(!folder.join(format!("{}.new", encode("count"))).exists());
         let mut memory = Storage::new(folder.join("memory"), false);
         memory.set("count", "3").unwrap();
