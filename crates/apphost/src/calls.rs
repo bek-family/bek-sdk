@@ -34,6 +34,8 @@ pub struct MessageRecord {
     pub number: String,
     pub text: String,
     pub incoming: bool,
+    /// When it came or went, as now-millis counts; 0 when not known.
+    pub at_millis: i64,
 }
 
 /// A contact: a name for a number.
@@ -116,10 +118,25 @@ impl messaging::Host for AppState {
         }
         let messages = self.phone.messages.iter().cloned();
         Ok(messages
-            .map(|MessageRecord { number, text, incoming }| messaging::Message {
+            .map(|MessageRecord { number, text, incoming, .. }| messaging::Message {
                 number,
                 text,
                 incoming,
+            })
+            .collect())
+    }
+
+    fn dated(&mut self) -> wasmtime::Result<Vec<messaging::DatedMessage>> {
+        if !self.may("messaging") {
+            return Ok(Vec::new());
+        }
+        let messages = self.phone.messages.iter().cloned();
+        Ok(messages
+            .map(|MessageRecord { number, text, incoming, at_millis }| messaging::DatedMessage {
+                number,
+                text,
+                incoming,
+                at_millis,
             })
             .collect())
     }

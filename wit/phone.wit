@@ -61,6 +61,17 @@ interface messaging {
     %list: func() -> list<message>;
     /// text sent to number; it is in list once it has gone.
     send: func(number: string, text: string);
+
+    /// A message, and when it came or went, as now-millis counts: 0 when
+    /// the phone does not know.
+    record dated-message {
+        number: string,
+        text: string,
+        incoming: bool,
+        at-millis: s64,
+    }
+    /// The messages with when each came or went, the oldest first.
+    dated: func() -> list<dated-message>;
 }
 
 /// Where the phone is, when it knows: degrees north and east. Only

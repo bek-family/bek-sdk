@@ -9,7 +9,8 @@
 //!   "contacts": [{ "name": "Aziza", "number": "+998901234567" }],
 //!   "calls": [{ "number": "+998901234567", "incoming": true, "answered": false,
 //!               "at_millis": 1794294000000, "seconds": 0 }],
-//!   "messages": [{ "number": "+998901234567", "text": "Salom", "incoming": true }]
+//!   "messages": [{ "number": "+998901234567", "text": "Salom", "incoming": true,
+//!                  "at_millis": 1794294000000 }]
 //! }
 //! ```
 
@@ -59,6 +60,8 @@ struct Message {
     text: String,
     #[serde(default)]
     incoming: bool,
+    #[serde(default)]
+    at_millis: i64,
 }
 
 /// The phone as the file at `path` has it (none when no file is named),
@@ -90,7 +93,12 @@ pub fn read(path: Option<&Path>, place: Option<(f64, f64)>) -> Result<PhoneView,
             })
             .collect(),
         messages: messages
-            .map(|Message { number, text, incoming }| MessageRecord { number, text, incoming })
+            .map(|Message { number, text, incoming, at_millis }| MessageRecord {
+                number,
+                text,
+                incoming,
+                at_millis,
+            })
             .collect(),
         place,
     })
@@ -105,13 +113,14 @@ pub fn place(text: &str) -> Option<(f64, f64)> {
     Some((north, east))
 }
 
-/// What the app asked done to `phone`; what to log of it.
-pub fn answer(phone: &mut PhoneView, ask: PhoneAsk) -> String {
+/// What the app asked done to `phone`, `now` (as now-millis counts); what
+/// to log of it.
+pub fn answer(phone: &mut PhoneView, ask: PhoneAsk, now: i64) -> String {
     match ask {
         PhoneAsk::Dial(number) => format!("telephony: dial {number} (the preview calls no one)"),
         PhoneAsk::Send { number, text } => {
             let said = format!("messaging: sent {number}: {text}");
-            phone.messages.push(MessageRecord { number, text, incoming: false });
+            phone.messages.push(MessageRecord { number, text, incoming: false, at_millis: now });
             said
         }
         PhoneAsk::SaveContact(contact) => {
@@ -142,9 +151,11 @@ mod tests {
         let mut phone = read(Some(&path), place("41.31, 69.28")).unwrap();
         assert_eq!(phone.contacts.len(), 1);
         assert_eq!(phone.place, Some((41.31, 69.28)));
-        answer(&mut phone, PhoneAsk::Send { number: "+1".to_owned(), text: "Hi".to_owned() });
+        let hi = PhoneAsk::Send { number: "+1".to_owned(), text: "Hi".to_owned() };
+        answer(&mut phone, hi, 5);
+        assert_eq!(phone.messages.last().map(|message| message.at_millis), Some(5));
         assert_eq!(phone.messages.len(), 2);
-        answer(&mut phone, PhoneAsk::RemoveContact("+998901234567".to_owned()));
+        answer(&mut phone, PhoneAsk::RemoveContact("+998901234567".to_owned()), 5);
         assert_eq!(phone.contacts, []);
         assert!(place("91,0").is_none() && place("x").is_none());
         fs::write(&path, r#"{"friends": []}"#).unwrap();

@@ -325,7 +325,8 @@ impl Session {
         for line in app.take_logs() {
             self.log.push(Source::App, line);
         }
-        answer_phone(app, &mut self.origin.phone, &mut self.log);
+        let now = self.settings.context().fixed_millis.unwrap_or_else(now_millis);
+        answer_phone(app, &mut self.origin.phone, (&mut self.log, now));
         if let Some(source) = app.take_open_request() {
             let with = app.take_open_argument().map(|argument| format!(" with {argument:?}"));
             let with = with.unwrap_or_default();
@@ -419,13 +420,13 @@ impl OnPage<'_> {
 
 /// What `app` asked of the phone done in `phone`, and logged; the app then
 /// sees so at its next update, now.
-fn answer_phone(app: &mut App, phone: &mut PhoneView, log: &mut Log) {
+fn answer_phone(app: &mut App, phone: &mut PhoneView, (log, now): (&mut Log, i64)) {
     let asked = app.take_phone_asks();
     if asked.is_empty() {
         return;
     }
     for ask in asked {
-        log.push(Source::App, crate::phone::answer(phone, ask));
+        log.push(Source::App, crate::phone::answer(phone, ask, now));
     }
     app.set_phone(phone.clone());
     app.refresh();
@@ -437,6 +438,12 @@ fn said(notice: &Notice) -> String {
         Notice::Post { id, title, text } => format!("notification {id}: {title}: {text}"),
         Notice::Cancel { id } => format!("notification {id} cancelled"),
     }
+}
+
+/// Now, as now-millis counts: milliseconds since 1970.
+fn now_millis() -> i64 {
+    let since = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH);
+    since.map_or(0, |since| i64::try_from(since.as_millis()).unwrap_or(i64::MAX))
 }
 
 fn millis_since(started: Instant) -> f64 {
