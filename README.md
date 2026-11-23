@@ -6,7 +6,7 @@ The kit for writing apps of [Bek OS](https://github.com/bek-family), a phone sys
 - the crates that run an app and draw its page, which the phone itself uses;
 - **bek-preview**, which runs an app on the computer exactly as the phone does.
 
-**Status:** started (Bek OS's plan, R6). `bek-app` begins an app from a template, builds it, previews it, tests it headless, holds it to the rules and signs it. Rust apps have their bindings and Bek UI's widgets in `bek-sdk`, their words in Fluent translations. bek-preview shows an app live, with its elements, its log and its store; it takes a new build at once, has an API for editors and agents, and writes single screens for tests. [Karvon Studio](https://github.com/karvon-studio/karvon) shows it in its Bek Preview window. It takes a change of the app's `ui/` and translations at once, sizes text as a phone's font size setting does, and stands in for the phone's contacts, calls, messages, place and files. Apps are written in Rust or in C (`bek-app new --lang c`).
+**Status:** started (Bek OS's plan, R6). `bek-app` begins an app from a template, builds it, previews it, tests it headless, holds it to the rules and signs it. Rust apps have their bindings and Bek UI's widgets in `bek-sdk`, their words in Fluent translations. bek-preview shows an app live, with its elements, its log and its store; it takes a new build at once, has an API for editors and agents, and writes single screens for tests. [Karvon Studio](https://github.com/karvon-studio/karvon) shows it in its Bek Preview window. It takes a change of the app's `ui/` and translations at once, sizes text as a phone's font size setting does, and stands in for the phone's contacts, calls, messages, place and files. Apps are written in Rust, in C (`bek-app new --lang c`) or in Python (`src/app.py`, built by componentize-py).
 
 ## Layout
 
@@ -98,6 +98,10 @@ An app may write its page in markup instead, from any language, as `examples/cou
 ### In C
 
 `bek-app new <name> --lang c` begins a C app: its page `ui/main.html` in Bek UI's components, its words named by `data-t`, and `src/app.c`, which calls the phone's world as wit-bindgen's C (`phone_app.h`, made at each build into `target/bek/c`): `bek_phone_resources_get` for its own files, `bek_phone_words_word` for its words, `bek_host_dom_*` for its page. It is built by wasi-sdk's clang for `wasm32-wasip2` (wasi-sdk 34 or later, which `WASI_SDK_PATH` names), and is held to `clang-format` (its `.clang-format`). `examples/hello-c` is the template's app.
+
+### In Python
+
+An app whose `src/app.py` is there is built by [componentize-py](https://github.com/bytecodealliance/componentize-py) (0.25 or later, which `COMPONENTIZE_PY` names, else the one on the path), CPython carried in the component (about 18 MB): `bek-app` writes the phone's world into `target/bek/py/wit` at each build, and componentize-py makes `src/app.py`, and the modules it imports from `src/`, a component of it. The app's class is `WitWorld` (`init`, `update`), and it calls the world's interfaces from `wit_world.imports`: `resources.get` for its own files, `words.word` for its words, `dom` for its page, `host_api.storage_*` for its storage. `bek-app lint` reads its strings as Python writes them. [bek-family/todo](https://github.com/bek-family/todo), the phone's Todo, is written so; there is no template for it yet.
 
 The repository is private, as all of bek-family's are: cargo fetches it (and bek-host, for `bek-dom`) with git itself (`net.git-fetch-with-cli`), which has the credentials, and `cargo install --git https://github.com/bek-family/bek-sdk bek-preview` needs access to it.
 

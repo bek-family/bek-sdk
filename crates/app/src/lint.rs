@@ -11,7 +11,9 @@
 //! - it has a headless test (`tests/*.toml`);
 //! - Rust's code is as rustfmt has it, and clippy (pedantic, functions of
 //!   at most 40 lines, as its template says) finds nothing; C's is as
-//!   clang-format has it (its `.clang-format`), when there is clang-format.
+//!   clang-format has it (its `.clang-format`), when there is clang-format;
+//!   Python's strings are read as Python writes them (`#` comments, its
+//!   quotes, docstrings passed over).
 
 use std::collections::BTreeSet;
 use std::fs;
@@ -54,7 +56,7 @@ pub fn lint(folder: &Path) -> Result<Vec<String>, String> {
     if let Err(error) = build::manifest(folder) {
         found.push(error);
     }
-    let code = files(folder, "src", &["rs", "c", "h"]);
+    let code = files(folder, "src", &["rs", "c", "h", "py"]);
     let looks = files(folder, "ui", &["css"]);
     let markup = files(folder, "ui", &["html"]);
     let words = files(folder, "i18n", &["ftl"]);
@@ -74,7 +76,7 @@ pub fn lint(folder: &Path) -> Result<Vec<String>, String> {
     match build::language(folder) {
         Ok(Language::Rust) => rust_tools(folder, &mut found),
         Ok(Language::C) => clang_format(folder, &code, &mut found),
-        Err(_) => {}
+        Ok(Language::Python) | Err(_) => {}
     }
     Ok(found)
 }
@@ -120,7 +122,9 @@ fn long_lines(folder: &Path, file: &Path, found: &mut Vec<String>) {
 /// Each string of `file`'s code that holds markup or style.
 fn markup_in_code(folder: &Path, file: &Path, found: &mut Vec<String>) {
     let text = fs::read_to_string(file).unwrap_or_default();
-    for (line, literal) in literals(&text) {
+    let python = file.extension().is_some_and(|extension| extension == "py");
+    let strings = if python { python_literals(&text) } else { literals(&text) };
+    for (line, literal) in strings {
         let markup = has_tag(&literal);
         // A rule's braces, a declaration's colon and its semicolon: a
         // format string's `{h:02}` has no semicolon.
@@ -165,6 +169,27 @@ fn literals(code: &str) -> Vec<(usize, String)> {
     found
 }
 
+/// The string literals of Python code, each with the line it begins on;
+/// comments and docstrings (triple-quoted) passed over.
+fn python_literals(code: &str) -> Vec<(usize, String)> {
+    let mut scan = Scan { chars: code.chars().peekable(), line: 1 };
+    let mut found = Vec::new();
+    while let Some(character) = scan.chars.next() {
+        match character {
+            '\n' => scan.line += 1,
+            '#' => scan.past("\n"),
+            '"' | '\'' => {
+                let begun = scan.line;
+                if let Some(literal) = scan.python_string(character) {
+                    found.push((begun, literal));
+                }
+            }
+            _ => {}
+        }
+    }
+    found
+}
+
 /// Code read a character at a time, and the line it is at.
 struct Scan<'a> {
     chars: std::iter::Peekable<std::str::Chars<'a>>,
@@ -176,6 +201,40 @@ impl Scan<'_> {
         let next = self.chars.next();
         self.line += usize::from(next == Some('\n'));
         next
+    }
+
+    /// The rest of a Python string begun by `quote`: its text, or `None`
+    /// for a triple-quoted one (a docstring), passed over.
+    fn python_string(&mut self, quote: char) -> Option<String> {
+        if self.chars.peek() == Some(&quote) {
+            self.chars.next();
+            if self.chars.peek() != Some(&quote) {
+                return Some(String::new());
+            }
+            self.chars.next();
+            let mut run = 0;
+            while let Some(next) = self.next() {
+                run = if next == quote { run + 1 } else { 0 };
+                if run == 3 {
+                    break;
+                }
+            }
+            return None;
+        }
+        let mut text = String::new();
+        while let Some(next) = self.next() {
+            match next {
+                '\\' => {
+                    if let Some(escaped) = self.next() {
+                        text.push(escaped);
+                    }
+                }
+                '\n' => break,
+                _ if next == quote => break,
+                _ => text.push(next),
+            }
+        }
+        Some(text)
     }
 
     /// Past the next `end`: a comment's.
@@ -384,6 +443,14 @@ mod tests {
         let found = literals(code);
         assert_eq!(found, [(2, "<x-row>".to_owned())]);
         assert!(has_tag("<x-row>") && has_tag("</p>") && !has_tag("a < b") && !has_tag("1<2"));
+    }
+
+    #[test]
+    fn pythons_strings_are_found_but_not_in_comments_or_docstrings() {
+        let code = "\"\"\"A <b>doc</b>, \"quoted\".\"\"\"\n# '<p>no</p>'\na = '<x-row>'\nb = \"it's\"\nc = ''\n";
+        let found = python_literals(code);
+        let expected = [(3, "<x-row>".to_owned()), (4, "it's".to_owned()), (5, String::new())];
+        assert_eq!(found, expected);
     }
 
     #[test]
