@@ -11,7 +11,7 @@ publish.workspace = true
 [dependencies]
 # An app's manifest and its publisher's signature, as its package carries
 # them: bek-host's ADR-1.
-bek-manifest = { git = "https://github.com/bek-family/bek-host", rev = "f38929809c64f99a312fde0d295be800e8aa4c3d" }
+bek-manifest = { git = "https://github.com/bek-family/bek-host", rev = "6ff930254a0ff2a99c1f6b281ae857c117b8f920" }
 ed25519-dalek = "2"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"

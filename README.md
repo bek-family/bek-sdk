@@ -109,6 +109,10 @@ Needs Rust (the toolchain in `rust-toolchain.toml` installs itself, with the `wa
 cargo xtask check       # formatting, lints and unit tests: every change passes them
 cargo xtask examples    # the example apps, built as bek-app builds them, in target/examples
 cargo run -p bek-preview -- target/examples/counter.component.wasm
+cargo deny check        # dependencies: no vulnerability, permissive licenses, known sources (deny.toml)
+cargo audit             # the RustSec advisories against Cargo.lock
 ```
+
+`cargo deny` and `cargo audit` come from `cargo install --locked cargo-deny cargo-audit`.
 
 The code follows [docs/code-style.md](docs/code-style.md). The fonts are under their own licenses (`assets/fonts/LICENSE-*`); the rest is MIT.

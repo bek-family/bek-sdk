@@ -1,0 +1,47 @@
+# `cargo deny check`: what the SDK may depend on. Every dependency is held
+# to a known vulnerability (none allowed), a license that lets the SDK and
+# the apps built with it be shared, and where it comes from.
+
+[graph]
+all-features = true
+
+[advisories]
+# Vulnerabilities always fail. An unmaintained or unsound crate fails when
+# the SDK uses it itself; one deeper down (ttf-parser, under cosmic-text's
+# fontdb, has no maintained release to move to) is for its users to move
+# from, and cargo audit names it.
+unmaintained = "workspace"
+unsound = "workspace"
+yanked = "deny"
+
+[licenses]
+# Permissive licenses only. A crate offered under several takes one of these
+# (r-efi's LGPL and self_cell's GPL are alternatives to MIT and Apache-2.0).
+allow = [
+    "0BSD",
+    "Apache-2.0",
+    "Apache-2.0 WITH LLVM-exception",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "CDLA-Permissive-2.0",
+    "ISC",
+    "MIT",
+    "Unicode-3.0",
+    "Unlicense",
+    "Zlib",
+]
+confidence-threshold = 0.9
+
+[bans]
+# Two versions of a crate (windows-sys, wit-bindgen) come from upstream; a
+# warning names them.
+multiple-versions = "warn"
+wildcards = "deny"
+allow-wildcard-paths = true
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]
+# bek-host's element tree (bek-dom) and manifest (bek-manifest).
+allow-git = ["https://github.com/bek-family/bek-host"]
