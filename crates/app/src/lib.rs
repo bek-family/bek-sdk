@@ -8,6 +8,7 @@
 
 pub mod build;
 pub mod c;
+pub mod csharp;
 pub mod lint;
 pub mod new;
 pub mod pack;

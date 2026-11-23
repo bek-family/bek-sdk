@@ -3,7 +3,7 @@
 //! `target/bek/<name>.wasm` of its folder, unsigned: what the preview
 //! shows, and what `pack` signs. Rust is built by cargo for
 //! `wasm32-wasip2`; C by wasi-sdk's clang (`c`); Python by componentize-py
-//! (`python`).
+//! (`python`); C# by the .NET SDK, componentize-dotnet's (`csharp`).
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -12,21 +12,24 @@ use std::process::{Command, Stdio};
 use package::{Manifest, resources};
 
 /// The tools a build needs more than cargo: wasi-sdk's folder, for C;
-/// componentize-py, for Python.
+/// componentize-py, for Python; the .NET SDK's `dotnet`, for C#.
 #[derive(Clone, Debug, Default)]
 pub struct Tools {
     pub wasi_sdk: Option<PathBuf>,
     pub componentize_py: Option<PathBuf>,
+    pub dotnet: Option<PathBuf>,
 }
 
 impl Tools {
     /// The tools as this computer's environment names them:
-    /// `WASI_SDK_PATH`; `COMPONENTIZE_PY`, else the one on the path.
+    /// `WASI_SDK_PATH`; `COMPONENTIZE_PY` and `DOTNET`, else the ones on the
+    /// path.
     #[must_use]
     pub fn from_env() -> Self {
         Self {
             wasi_sdk: std::env::var_os("WASI_SDK_PATH").map(PathBuf::from),
             componentize_py: crate::python::from_env(),
+            dotnet: crate::csharp::from_env(),
         }
     }
 }
@@ -46,6 +49,8 @@ pub enum Language {
     C,
     /// Its `src/` has `app.py`.
     Python,
+    /// It has a `.csproj`.
+    CSharp,
 }
 
 /// The app's `manifest.toml`, read.
@@ -71,11 +76,14 @@ pub fn language(folder: &Path) -> Result<Language, String> {
     if folder.join("src").join(format!("{}.py", crate::python::MODULE)).exists() {
         return Ok(Language::Python);
     }
+    if crate::csharp::project(folder).is_some() {
+        return Ok(Language::CSharp);
+    }
     let sources = fs::read_dir(folder.join("src")).into_iter().flatten().flatten();
     if sources.into_iter().any(|entry| entry.path().extension().is_some_and(|ext| ext == "c")) {
         return Ok(Language::C);
     }
-    Err(format!("{}: no Cargo.toml, no .c in src/ and no src/app.py", folder.display()))
+    Err(format!("{}: no Cargo.toml, no .c in src/, no src/app.py and no .csproj", folder.display()))
 }
 
 /// The app in `folder` built and packed, with the tools the environment
@@ -102,6 +110,7 @@ pub fn build_with(folder: &Path, tools: &Tools) -> Result<Built, String> {
         Language::Python => {
             crate::python::build(folder, &manifest.name, tools.componentize_py.as_deref())?
         }
+        Language::CSharp => crate::csharp::build(folder, tools.dotnet.as_deref())?,
     };
     let code = fs::read(&component).map_err(|error| format!("{}: {error}", component.display()))?;
     let files = resources::in_folder(folder)?;

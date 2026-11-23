@@ -62,6 +62,7 @@ pub fn new(parent: &Path, new: &New<'_>) -> Result<PathBuf, String> {
         Language::Rust => RUST,
         Language::C => crate::c::TEMPLATE,
         Language::Python => return Err("no template for Python yet: write src/app.py".to_owned()),
+        Language::CSharp => return Err("no template for C# yet: write a .csproj".to_owned()),
     };
     for (path, text) in template {
         let text = text.replace("{{name}}", new.name).replace("{{title}}", new.title);

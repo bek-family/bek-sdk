@@ -13,7 +13,8 @@
 //!   at most 40 lines, as its template says) finds nothing; C's is as
 //!   clang-format has it (its `.clang-format`), when there is clang-format;
 //!   Python's strings are read as Python writes them (`#` comments, its
-//!   quotes, docstrings passed over).
+//!   quotes, docstrings passed over); C#'s as C's are, its words named by
+//!   `T("key")` as well as `t("key")`.
 
 use std::collections::BTreeSet;
 use std::fs;
@@ -56,7 +57,7 @@ pub fn lint(folder: &Path) -> Result<Vec<String>, String> {
     if let Err(error) = build::manifest(folder) {
         found.push(error);
     }
-    let code = files(folder, "src", &["rs", "c", "h", "py"]);
+    let code = files(folder, "src", &["rs", "c", "h", "py", "cs"]);
     let looks = files(folder, "ui", &["css"]);
     let markup = files(folder, "ui", &["html"]);
     let words = files(folder, "i18n", &["ftl"]);
@@ -76,7 +77,7 @@ pub fn lint(folder: &Path) -> Result<Vec<String>, String> {
     match build::language(folder) {
         Ok(Language::Rust) => rust_tools(folder, &mut found),
         Ok(Language::C) => clang_format(folder, &code, &mut found),
-        Ok(Language::Python) | Err(_) => {}
+        Ok(Language::Python | Language::CSharp) | Err(_) => {}
     }
     Ok(found)
 }
@@ -387,7 +388,7 @@ fn named_keys(code: &[PathBuf], markup: &[PathBuf]) -> Vec<(PathBuf, String)> {
         }
     };
     for file in code {
-        after(file, &["t(\"", "t_with(\""], '"');
+        after(file, &["t(\"", "t_with(\"", "T(\""], '"');
     }
     for file in markup {
         after(file, &["data-t=\"", "data-t-placeholder=\""], '"');

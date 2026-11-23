@@ -22,7 +22,8 @@ The folder is the app's, where its manifest.toml is (the current one).
 --sdk takes bek-sdk from a folder of this computer rather than its repository
 (Rust). A C app is built with wasi-sdk, which WASI_SDK_PATH names; a Python
 app (src/app.py) with componentize-py, which COMPONENTIZE_PY names (else the
-one on the path).";
+one on the path); a C# app (a .csproj) with the .NET SDK, which DOTNET names
+(else the one on the path).";
 
 fn main() -> ExitCode {
     let arguments: Vec<String> = std::env::args().skip(1).collect();
