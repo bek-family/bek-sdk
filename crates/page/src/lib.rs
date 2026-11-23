@@ -1,18 +1,20 @@
 //! An app's page as the system shows it: its element tree, styled by its
 //! CSS and laid out by bek-host's DOM, drawn with `render`; the element a
-//! tap lands on; scrolling, and swiping.
+//! tap lands on, and its ripple; scrolling, and swiping.
 
 mod color;
 mod controls;
 mod drag;
 mod images;
 mod painter;
+mod ripple;
 mod text;
 
 /// The element tree an app builds and edits through the `dom` interface.
 pub use bek_dom as dom;
 pub use drag::Drag;
 pub use images::Images;
+pub use ripple::Ripple;
 
 use bek_dom::css::Env;
 use bek_dom::{Document, NodeId};
@@ -117,6 +119,26 @@ pub fn buttons(document: &Document, viewport: Viewport) -> Vec<(String, (f32, f3
             Some((document.text_content(button).trim().to_owned(), middle))
         })
         .collect()
+}
+
+/// An element's box where it is shown on the screen, by the last layout:
+/// moved by every container around it that is scrolled, as far as that
+/// one can scroll.
+#[must_use]
+pub fn on_screen(document: &Document, id: NodeId, viewport: Viewport) -> Option<Rect> {
+    let layout = document.last_layout()?;
+    let box_ = layout.rect_of(id)?;
+    let (mut left, mut top) = (viewport.rect.x + box_.x, viewport.rect.y + box_.y);
+    let mut around = document.parent(id);
+    while let Some(container) = around {
+        if let Some(&(sx, sy)) = document.scroll.get(&container) {
+            let (most_x, most_y) = bek_dom::paint::max_scroll(layout, container);
+            left -= sx.clamp(0.0, most_x);
+            top -= sy.clamp(0.0, most_y);
+        }
+        around = document.parent(container);
+    }
+    Some(Rect::new(left, top, box_.w, box_.h))
 }
 
 /// Scrolls what is under a place on the screen; whether anything moved.

@@ -3,9 +3,8 @@
 //! computed style.
 
 use page::Viewport;
-use page::dom::layout::{Layout, Rect};
 use page::dom::style::{self, Style};
-use page::dom::{Document, Element, Kind, NodeId, paint};
+use page::dom::{Document, Element, Kind, NodeId};
 use serde::Serialize;
 
 /// The most of a text node the inspector shows.
@@ -50,14 +49,14 @@ pub enum What {
 pub fn nodes(document: &mut Document, viewport: Viewport) -> Vec<Node> {
     document.styles(&viewport.env());
     let document = &*document;
-    let layout = document.last_layout();
     let initial = Style::initial();
     document
         .walk()
         .into_iter()
         .filter_map(|(id, depth)| {
             let node = document.node(id)?;
-            let rect = layout.and_then(|layout| on_screen(document, layout, id, viewport));
+            let rect = page::on_screen(document, id, viewport)
+                .map(|rect| [rect.x, rect.y, rect.width, rect.height]);
             let style = match node.element() {
                 Some(element) => described(document, id, element, &initial),
                 None => String::new(),
@@ -102,28 +101,6 @@ fn described(document: &Document, id: NodeId, element: &Element, initial: &Style
     };
     let parent = document.parent(id).and_then(|parent| document.computed(parent));
     style::describe(computed, parent.unwrap_or(initial), &element.tag)
-}
-
-/// A node's box where it is shown: moved by every container around it
-/// that is scrolled, as far as that one can scroll.
-fn on_screen(
-    document: &Document,
-    layout: &Layout,
-    id: NodeId,
-    viewport: Viewport,
-) -> Option<[f32; 4]> {
-    let Rect { x, y, w, h } = layout.rect_of(id)?;
-    let (mut left, mut top) = (viewport.rect.x + x, viewport.rect.y + y);
-    let mut around = document.parent(id);
-    while let Some(container) = around {
-        if let Some(&(sx, sy)) = document.scroll.get(&container) {
-            let (most_x, most_y) = paint::max_scroll(layout, container);
-            left -= sx.clamp(0.0, most_x);
-            top -= sy.clamp(0.0, most_y);
-        }
-        around = document.parent(container);
-    }
-    Some([left, top, w, h])
 }
 
 #[cfg(test)]

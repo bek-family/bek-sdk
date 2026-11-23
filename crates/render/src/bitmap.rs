@@ -64,7 +64,19 @@ impl Canvas {
     /// Another canvas stretched over `rect`, its corners rounded, within
     /// the clip: an app's last screen as a card.
     pub fn draw_canvas(&mut self, source: &Canvas, rect: Rect, corners: impl Into<Corners>) {
-        if rect.is_empty() {
+        self.draw_canvas_faded(source, rect, corners, 1.0);
+    }
+
+    /// The same, `opacity` of it (0 to 1) over what is under it: a card
+    /// that comes out of, or goes into, what is behind it.
+    pub fn draw_canvas_faded(
+        &mut self,
+        source: &Canvas,
+        rect: Rect,
+        corners: impl Into<Corners>,
+        opacity: f32,
+    ) {
+        if rect.is_empty() || opacity <= 0.0 {
             return;
         }
         let scale_x = rect.width / source.width() as f32;
@@ -74,7 +86,7 @@ impl Canvas {
             source.pixmap().as_ref(),
             SpreadMode::Pad,
             FilterQuality::Bilinear,
-            1.0,
+            opacity.min(1.0),
             transform,
         );
         let paint = Paint { shader, anti_alias: true, ..Paint::default() };
@@ -90,6 +102,19 @@ impl Canvas {
 mod tests {
     use super::*;
     use crate::Color;
+
+    #[test]
+    fn a_canvas_drawn_half_faded_is_half_over_what_is_under() {
+        let mut white = Canvas::new(4, 4);
+        white.clear(Color::WHITE);
+        let mut canvas = Canvas::new(4, 4);
+        canvas.clear(Color::BLACK);
+        canvas.draw_canvas_faded(&white, canvas.bounds(), 0.0, 0.5);
+        let pixel = canvas.pixel(2, 2).unwrap();
+        assert!((126..=129).contains(&pixel.red), "{pixel:?}");
+        canvas.draw_canvas_faded(&white, canvas.bounds(), 0.0, 0.0);
+        assert_eq!(canvas.pixel(2, 2), Some(pixel), "nothing of it at 0");
+    }
 
     #[test]
     fn a_picture_is_premultiplied_and_must_fit_its_size() {

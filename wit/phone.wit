@@ -288,6 +288,19 @@ interface system {
     /// its screen.
     about: func() -> list<tuple<string, string>>;
 
+    /// How fast the phone's animations run, as Settings' Animation speed
+    /// sets it: fast takes half as long as normal, slow half again as long.
+    enum animation-speed {
+        fast,
+        normal,
+        slow,
+    }
+
+    /// The animations' speed as it is now.
+    get-animation-speed: func() -> animation-speed;
+    /// The animations' speed changed.
+    set-animation-speed: func(speed: animation-speed);
+
     /// A Wi-Fi network the phone's radio hears.
     record wifi-network {
         name: string,

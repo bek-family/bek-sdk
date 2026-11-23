@@ -3,6 +3,9 @@
 //! app sets one, for the phone to take after the app's update.
 
 use crate::bindings::bek::phone::system::{self, Host, Setting};
+
+/// How fast the phone's animations run (Settings, Animation speed).
+pub use crate::bindings::bek::phone::system::AnimationSpeed;
 use crate::state::AppState;
 
 /// The languages the phone speaks.
@@ -19,6 +22,7 @@ pub struct System {
     pub brightness: u8,
     /// In percent, 0 to 100.
     pub volume: u8,
+    pub animation_speed: AnimationSpeed,
     /// Do Not Disturb.
     pub quiet: bool,
     /// `en`, `uz` or `ru`.
@@ -77,6 +81,7 @@ impl Default for System {
             dark: false,
             brightness: 100,
             volume: 60,
+            animation_speed: AnimationSpeed::Normal,
             quiet: false,
             language: "en".to_owned(),
             time_zone: "Asia/Tashkent".to_owned(),
@@ -164,6 +169,18 @@ impl Host for AppState {
         let set = self.context.system.set(which, &value);
         self.requests.system_changed |= set.is_ok();
         Ok(set)
+    }
+
+    fn get_animation_speed(&mut self) -> wasmtime::Result<AnimationSpeed> {
+        Ok(self.context.system.animation_speed)
+    }
+
+    fn set_animation_speed(&mut self, speed: AnimationSpeed) -> wasmtime::Result<()> {
+        if self.may("system") {
+            self.context.system.animation_speed = speed;
+            self.requests.system_changed = true;
+        }
+        Ok(())
     }
 
     fn has_pin(&mut self) -> wasmtime::Result<bool> {
