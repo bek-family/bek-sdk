@@ -206,7 +206,10 @@ mod tests {
     #[test]
     fn a_page_taller_than_its_viewport_scrolls_and_what_is_fixed_stays() {
         let mut document = Document::new();
-        document.set_markup(dom::ROOT, "<div id='tall'></div><div id='pin'></div>").unwrap().unwrap();
+        document
+            .set_markup(dom::ROOT, "<div id='tall'></div><div id='pin'></div>")
+            .unwrap()
+            .unwrap();
         let sheet = "body { margin: 0; } #tall { height: 1000px; background: #ff0000; } \
                      #pin { position: fixed; left: 0; bottom: 0; width: 50px; height: 20px; \
                      background: #0000ff; }";
