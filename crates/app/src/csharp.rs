@@ -12,8 +12,8 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 /// The phone's world, as `bek-app` was built with it.
-const PHONE_WIT: &str = include_str!("../../../wit/phone.wit");
-const HOST_WIT: &str = include_str!("../../../wit/deps/bek-host/world.wit");
+const PHONE_WIT: &str = include_str!("../../apphost/wit/phone.wit");
+const HOST_WIT: &str = include_str!("../../apphost/wit/deps/bek-host/world.wit");
 
 /// Where a C# app's project finds the world.
 pub const WIT: &str = "target/bek/cs/wit";

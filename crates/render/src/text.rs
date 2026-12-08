@@ -12,9 +12,9 @@ use cosmic_text::{
 use crate::blend::{Mask, blend_mask};
 use crate::{Canvas, Color, icons};
 
-const INTER_REGULAR: &[u8] = include_bytes!("../../../assets/fonts/Inter-Regular.ttf");
-const INTER_MEDIUM: &[u8] = include_bytes!("../../../assets/fonts/Inter-Medium.ttf");
-const INTER_SEMIBOLD: &[u8] = include_bytes!("../../../assets/fonts/Inter-SemiBold.ttf");
+const INTER_REGULAR: &[u8] = include_bytes!("../fonts/Inter-Regular.ttf");
+const INTER_MEDIUM: &[u8] = include_bytes!("../fonts/Inter-Medium.ttf");
+const INTER_SEMIBOLD: &[u8] = include_bytes!("../fonts/Inter-SemiBold.ttf");
 
 /// The icon fonts' family names, as the system knows them.
 pub(crate) const ICONS: &str = "Bek Icons";

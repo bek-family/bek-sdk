@@ -2,7 +2,7 @@
 
 The kit for writing apps of [Bek OS](https://github.com/bek-family), a phone system without Google or Android. An app is a WebAssembly component of the phone's world, written in any language. This repository holds:
 
-- the phone's world (`wit/`), which every app is built against;
+- the phone's world (`crates/apphost/wit`), which every app is built against;
 - the crates that run an app and draw its page, which the phone itself uses;
 - **bek-preview**, which runs an app on the computer exactly as the phone does.
 
@@ -12,7 +12,7 @@ The kit for writing apps of [Bek OS](https://github.com/bek-family), a phone sys
 
 | Path | What |
 | --- | --- |
-| `wit/` | The phone's world, `bek:phone`, over bek-host's `bek:host` (`wit/deps/bek-host`) |
+| `crates/apphost/wit` | The phone's world, `bek:phone`, over bek-host's `bek:host` (`wit/deps/bek-host`); in the host's crate, so that it is whole without the repository |
 | `crates/app` | `bek-app`: an app begun from a template (`templates/`), built, previewed, tested, linted and signed |
 | `crates/sdk` | `bek-sdk`: the world as Rust, for an app to call the system through and to export itself with `bek_sdk::export!`; and Bek UI's widgets (`bek_sdk::ui`, `bek_sdk::run!`) |
 | `crates/preview` | `bek-preview`: an app run and drawn as on the phone, live in a browser or as one screen ([docs/preview.md](docs/preview.md)); a library too, with the headless tests' runner |
@@ -20,7 +20,7 @@ The kit for writing apps of [Bek OS](https://github.com/bek-family), a phone sys
 | `crates/apphost` | `bek-apphost`: the apps' host. It runs the phone's world in wasmtime, bounded in time and memory, and keeps manifests and each app's store |
 | `crates/page` | `bek-page`: an app's page drawn with `bek-render`. The page is bek-host's element tree (`bek-dom`): its CSS and its layout. Also taps and their ripples, scrolling, swipes and Back |
 | `crates/render` | `bek-render`: drawing. Rounded boxes, borders, soft shadows, gradients, pictures and clips; text in Inter; icons from Material Symbols |
-| `assets/fonts` | Inter and Material Symbols, cut to what the phone uses, with their licenses and the script that makes them |
+| `crates/render/fonts` | Inter and Material Symbols, cut to what the phone uses, with their licenses and the script that makes them; in the renderer's crate, so that it is whole without the repository |
 | `examples/` | Example apps, built by `cargo xtask examples`: `counter` (the DOM by hand), `gallery` (Bek UI's components in markup), `tasks` (Bek UI's widgets), `hello-c` (C, from bek-app's C template) |
 | `xtask/` | The project's tasks (`cargo xtask …`) |
 
@@ -123,4 +123,4 @@ cargo audit             # the RustSec advisories against Cargo.lock
 
 `cargo deny` and `cargo audit` come from `cargo install --locked cargo-deny cargo-audit`.
 
-The code follows [docs/code-style.md](docs/code-style.md). The fonts are under their own licenses (`assets/fonts/LICENSE-*`); the rest is MIT.
+The code follows [docs/code-style.md](docs/code-style.md). The fonts are under their own licenses (`crates/render/fonts/LICENSE-*`); the rest is MIT.

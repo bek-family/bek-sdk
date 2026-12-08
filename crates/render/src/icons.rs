@@ -13,9 +13,9 @@ use crate::blend::{Mask, blend_mask};
 use crate::{Canvas, Color};
 
 /// Each icon's name and code point, a line each: `wifi e63e`.
-const NAMES: &str = include_str!("../../../assets/fonts/icons.names");
-pub(crate) const OUTLINED: &[u8] = include_bytes!("../../../assets/fonts/icons.ttf");
-pub(crate) const FILLED: &[u8] = include_bytes!("../../../assets/fonts/icons-fill.ttf");
+const NAMES: &str = include_str!("../fonts/icons.names");
+pub(crate) const OUTLINED: &[u8] = include_bytes!("../fonts/icons.ttf");
+pub(crate) const FILLED: &[u8] = include_bytes!("../fonts/icons-fill.ttf");
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum IconStyle {

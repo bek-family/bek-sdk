@@ -2,7 +2,7 @@
 # The phone's fonts made again (make.py), in a virtual environment with
 # fontTools of its own, made for the run and removed after it. FROM names
 # a directory with the releases already fetched.
-# Usage: assets/fonts/make.sh
+# Usage: crates/render/fonts/make.sh
 set -eu
 here=$(cd "$(dirname "$0")" && pwd)
 venv=$(mktemp -d)

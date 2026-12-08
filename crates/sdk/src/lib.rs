@@ -1,4 +1,4 @@
-//! Bek OS apps in Rust: the phone's world (`wit/`) as Rust, and Bek UI's
+//! Bek OS apps in Rust: the phone's world (apphost's `wit/`) as Rust, and Bek UI's
 //! widgets ([`ui`]) for an app written as Flutter's are. An app calls
 //! the system through its interfaces (`bek::host::dom`, `bek::phone::notify`,
 //! …) and exports its `init` and `update` with [`export!`]:
@@ -26,7 +26,7 @@
 mod world {
     wit_bindgen::generate!({
         world: "phone-app",
-        path: "../../wit",
+        path: "../apphost/wit",
         // The world includes bek-host's, from wit/deps.
         generate_all,
         // `export!` is the apps' to call, from their own crates.
