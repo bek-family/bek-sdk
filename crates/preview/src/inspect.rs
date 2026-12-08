@@ -113,7 +113,7 @@ mod tests {
         let mut document = Document::new();
         document.set_markup(page::dom::ROOT, markup).unwrap().unwrap();
         document.add_stylesheet(sheet).unwrap();
-        let viewport = Viewport { rect: render::Rect::new(0.0, 0.0, 200.0, 300.0), dark: false };
+        let viewport = Viewport::new(render::Rect::new(0.0, 0.0, 200.0, 300.0), false);
         let mut canvas = Canvas::new(200, 300);
         page::draw(&mut document, viewport, &mut canvas, &mut Fonts::new(), &Images::default());
         (document, viewport)

@@ -125,7 +125,7 @@ mod tests {
     }
 
     fn viewport() -> Viewport {
-        Viewport { rect: Rect::new(0.0, 0.0, 200.0, 100.0), dark: false }
+        Viewport::new(Rect::new(0.0, 0.0, 200.0, 100.0), false)
     }
 
     fn drawn(document: &mut Document) -> Canvas {

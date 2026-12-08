@@ -28,18 +28,37 @@ use crate::text::Measure;
 pub struct Viewport {
     pub rect: Rect,
     pub dark: bool,
+    /// How many of the screen's pixels a pixel of the page's CSS is: 1 on
+    /// the phone, 2 on a desktop's high-density screen, more as a page is zoomed
+    /// in. The page is laid out in its own pixels and drawn in the screen's.
+    pub scale: f32,
 }
 
 impl Viewport {
+    /// A page shown at `rect` on the screen, a CSS pixel a pixel of it.
+    #[must_use]
+    pub fn new(rect: Rect, dark: bool) -> Self {
+        Self { rect, dark, scale: 1.0 }
+    }
+
     /// What the page's CSS sees: its size and theme, on a touch screen.
     #[must_use]
     pub fn env(self) -> Env {
-        Env { width: self.rect.width, height: self.rect.height, dark: self.dark, hover: false }
+        let scale = self.factor();
+        let (width, height) = (self.rect.width / scale, self.rect.height / scale);
+        Env { width, height, dark: self.dark, hover: false }
+    }
+
+    /// The scale, never 0 or less: a page cannot be drawn smaller than
+    /// nothing.
+    fn factor(self) -> f32 {
+        if self.scale > 0.0 { self.scale } else { 1.0 }
     }
 
     /// A place on the screen as a place on the page.
     fn to_page(self, x: f32, y: f32) -> (f32, f32) {
-        (x - self.rect.x, y - self.rect.y)
+        let scale = self.factor();
+        ((x - self.rect.x) / scale, (y - self.rect.y) / scale)
     }
 }
 
@@ -55,7 +74,7 @@ pub fn draw(
     let items = document.display_list();
     canvas.push_clip(viewport.rect);
     let origin = (viewport.rect.x, viewport.rect.y);
-    let mut painter = Painter { canvas, fonts, images, origin };
+    let mut painter = Painter { canvas, fonts, images, origin, scale: viewport.factor() };
     for item in &items {
         painter.item(item);
     }
@@ -114,8 +133,11 @@ pub fn buttons(document: &Document, viewport: Viewport) -> Vec<(String, (f32, f3
         .into_iter()
         .filter_map(|button| {
             let rect = layout.rect_of(button)?;
-            let middle =
-                (viewport.rect.x + rect.x + rect.w / 2.0, viewport.rect.y + rect.y + rect.h / 2.0);
+            let scale = viewport.factor();
+            let middle = (
+                viewport.rect.x + (rect.x + rect.w / 2.0) * scale,
+                viewport.rect.y + (rect.y + rect.h / 2.0) * scale,
+            );
             Some((document.text_content(button).trim().to_owned(), middle))
         })
         .collect()
@@ -128,7 +150,7 @@ pub fn buttons(document: &Document, viewport: Viewport) -> Vec<(String, (f32, f3
 pub fn on_screen(document: &Document, id: NodeId, viewport: Viewport) -> Option<Rect> {
     let layout = document.last_layout()?;
     let box_ = layout.rect_of(id)?;
-    let (mut left, mut top) = (viewport.rect.x + box_.x, viewport.rect.y + box_.y);
+    let (mut left, mut top) = (box_.x, box_.y);
     let mut around = document.parent(id);
     while let Some(container) = around {
         if let Some(&(sx, sy)) = document.scroll.get(&container) {
@@ -138,10 +160,13 @@ pub fn on_screen(document: &Document, id: NodeId, viewport: Viewport) -> Option<
         }
         around = document.parent(container);
     }
-    Some(Rect::new(left, top, box_.w, box_.h))
+    let scale = viewport.factor();
+    let (x, y) = (viewport.rect.x + left * scale, viewport.rect.y + top * scale);
+    Some(Rect::new(x, y, box_.w * scale, box_.h * scale))
 }
 
-/// Scrolls what is under a place on the screen; whether anything moved.
+/// Scrolls what is under a place on the screen by `(dx, dy)` of the
+/// screen's pixels; whether anything moved.
 pub fn scroll_at(
     document: &mut Document,
     viewport: Viewport,
@@ -149,7 +174,8 @@ pub fn scroll_at(
     (dx, dy): (f32, f32),
 ) -> bool {
     let (x, y) = viewport.to_page(x, y);
-    document.scroll_at(x, y, dx, dy)
+    let scale = viewport.factor();
+    document.scroll_at(x, y, dx / scale, dy / scale)
 }
 
 fn lay_out(document: &mut Document, viewport: Viewport, fonts: &mut Fonts, images: &Images) {
@@ -190,7 +216,7 @@ mod tests {
     }
 
     fn viewport() -> Viewport {
-        Viewport { rect: Rect::new(10.0, 20.0, 200.0, 300.0), dark: false }
+        Viewport::new(Rect::new(10.0, 20.0, 200.0, 300.0), false)
     }
 
     #[test]
@@ -204,6 +230,25 @@ mod tests {
     }
 
     #[test]
+    fn a_page_drawn_at_twice_its_scale_is_twice_as_large_and_found_where_drawn() {
+        let mut document = document();
+        let viewport =
+            Viewport { scale: 2.0, ..Viewport::new(Rect::new(0.0, 0.0, 400.0, 600.0), false) };
+        assert_eq!((viewport.env().width, viewport.env().height), (200.0, 300.0));
+        let mut canvas = Canvas::new(400, 600);
+        canvas.clear(Color::BLACK);
+        draw(&mut document, viewport, &mut canvas, &mut Fonts::new(), &Images::default());
+        assert_eq!(canvas.pixel(300, 190), Some(Color::rgb(0xFF_00_00)), "100 pixels drawn 200");
+        assert_ne!(canvas.pixel(300, 210), Some(Color::rgb(0xFF_00_00)));
+        let go = document.element_by_id("go").unwrap();
+        let laid = document.last_layout().and_then(|layout| layout.rect_of(go)).unwrap();
+        let expected = Rect::new(0.0, 200.0, 400.0, laid.h * 2.0);
+        assert_eq!(on_screen(&document, go, viewport), Some(expected), "twice its box");
+        let fonts = &mut Fonts::new();
+        assert_eq!(element_at(&mut document, viewport, fonts, (300.0, 240.0)), Some(go));
+    }
+
+    #[test]
     fn a_page_taller_than_its_viewport_scrolls_and_what_is_fixed_stays() {
         let mut document = Document::new();
         document
@@ -214,7 +259,7 @@ mod tests {
                      #pin { position: fixed; left: 0; bottom: 0; width: 50px; height: 20px; \
                      background: #0000ff; }";
         document.add_stylesheet(sheet).unwrap();
-        let viewport = Viewport { rect: Rect::new(0.0, 0.0, 200.0, 300.0), dark: false };
+        let viewport = Viewport::new(Rect::new(0.0, 0.0, 200.0, 300.0), false);
         let (mut canvas, mut fonts) = (Canvas::new(200, 300), Fonts::new());
         draw(&mut document, viewport, &mut canvas, &mut fonts, &Images::default());
         assert_eq!(canvas.pixel(10, 290), Some(Color::rgb(0x00_00_FF)), "at the screen's foot");

@@ -71,10 +71,7 @@ impl Settings {
     /// Where the page is drawn: the whole picture the preview shows.
     #[must_use]
     pub fn viewport(&self) -> Viewport {
-        Viewport {
-            rect: Rect::new(0.0, 0.0, self.width as f32, self.height as f32),
-            dark: self.dark,
-        }
+        Viewport::new(Rect::new(0.0, 0.0, self.width as f32, self.height as f32), self.dark)
     }
 
     /// How much larger the page's text is drawn than its CSS says.

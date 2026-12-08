@@ -10,12 +10,14 @@ use render::{Canvas, Color, Corners, Fonts, Gradient, Rect, Shadow};
 use crate::images::Images;
 use crate::{color, controls, text};
 
-/// What a page is drawn with, and where on the canvas its top-left is.
+/// What a page is drawn with, where on the canvas its top-left is, and how
+/// many of the canvas's pixels a pixel of the page's is.
 pub struct Painter<'a> {
     pub canvas: &'a mut Canvas,
     pub fonts: &'a mut Fonts,
     pub images: &'a Images,
     pub origin: (f32, f32),
+    pub scale: f32,
 }
 
 impl Painter<'_> {
@@ -26,14 +28,15 @@ impl Painter<'_> {
             Item::Unclip => self.canvas.pop_clip(),
             Item::Shadow { rect, radius, shadow } => self.shadow(rect, *radius, shadow),
             Item::Fill { rect, radius, color } => {
-                self.canvas.fill(self.place(rect), Corners(*radius), color::of(*color));
+                self.canvas.fill(self.place(rect), self.corners(*radius), color::of(*color));
             }
             Item::Gradient { rect, radius, gradient } => {
                 let gradient = gradient_of(gradient);
-                self.canvas.fill_gradient(self.place(rect), Corners(*radius), &gradient);
+                self.canvas.fill_gradient(self.place(rect), self.corners(*radius), &gradient);
             }
             Item::Border { rect, radius, widths, colors, style } => {
-                self.border(self.place(rect), *radius, (*widths, *colors), *style);
+                let widths = widths.map(|width| self.px(width));
+                self.border(self.place(rect), *radius, (widths, *colors), *style);
             }
             Item::Text { rect, paragraph } => self.text(rect, paragraph),
             Item::Image { rect, handle, opacity, fit, radius } => {
@@ -43,9 +46,26 @@ impl Painter<'_> {
         }
     }
 
-    /// A page box at its place on the canvas.
+    /// A page box at its place on the canvas, as large as the canvas
+    /// draws it.
     pub fn place(&self, rect: &layout::Rect) -> Rect {
-        Rect::new(rect.x + self.origin.0, rect.y + self.origin.1, rect.w, rect.h)
+        let (x, y) = (self.origin.0 + rect.x * self.scale, self.origin.1 + rect.y * self.scale);
+        Rect::new(x, y, rect.w * self.scale, rect.h * self.scale)
+    }
+
+    /// A length of the page's, in the canvas's pixels.
+    pub fn px(&self, length: f32) -> f32 {
+        length * self.scale
+    }
+
+    /// A box's corners' radii, in the canvas's pixels.
+    fn corners(&self, radius: [f32; 4]) -> Corners {
+        Corners(radius.map(|corner| self.px(corner)))
+    }
+
+    /// A run's look, as large as the canvas draws it.
+    pub fn style(&self, font: &layout::Font) -> render::SpanStyle {
+        text::at_scale(text::style_of(font), self.scale)
     }
 
     fn shadow(&mut self, rect: &layout::Rect, radius: [f32; 4], shadow: &css::Shadow) {
@@ -54,12 +74,12 @@ impl Painter<'_> {
             return;
         }
         let shadow = Shadow {
-            offset: (shadow.x, shadow.y),
-            blur: shadow.blur,
-            spread: shadow.spread,
+            offset: (self.px(shadow.x), self.px(shadow.y)),
+            blur: self.px(shadow.blur),
+            spread: self.px(shadow.spread),
             color: shadow.color.map_or(Color::BLACK, color::of),
         };
-        self.canvas.shadow(self.place(rect), Corners(radius), shadow);
+        self.canvas.shadow(self.place(rect), self.corners(radius), shadow);
     }
 
     /// A border: one ring when its sides are alike, else each side a bar.
@@ -77,7 +97,7 @@ impl Painter<'_> {
         if widths.iter().all(|&width| (width - top).abs() < f32::EPSILON)
             && colors.iter().all(|c| *c == colors[0])
         {
-            self.canvas.stroke_inside(rect, Corners(radius), top, color::of(colors[0]));
+            self.canvas.stroke_inside(rect, self.corners(radius), top, color::of(colors[0]));
             return;
         }
         let sides = [
@@ -95,8 +115,9 @@ impl Painter<'_> {
         let rich = text::Rich::of(paragraph);
         // Layout gave the box the width the text measured; a pixel more keeps
         // rounding from wrapping its last word.
-        let width = Some(rect.w + 1.0);
-        let laid_out = self.fonts.paragraph(&rich.spans(), text::flow_of(paragraph), width);
+        let width = Some(self.px(rect.w + 1.0));
+        let spans = rich.spans_at(self.scale);
+        let laid_out = self.fonts.paragraph(&spans, text::flow_of(paragraph), width);
         let place = self.place(rect);
         self.canvas.paragraph(self.fonts, &laid_out, (place.x, place.y));
     }
@@ -119,7 +140,7 @@ impl Painter<'_> {
         if radius.iter().all(|corner| *corner <= 0.0) {
             self.canvas.push_clip(place);
         } else {
-            self.canvas.push_clip_rounded(place, Corners(radius));
+            self.canvas.push_clip_rounded(place, self.corners(radius));
         }
         self.canvas.draw_bitmap(bitmap, target, opacity);
         self.canvas.pop_clip();

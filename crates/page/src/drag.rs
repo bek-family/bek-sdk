@@ -47,7 +47,8 @@ impl Drag {
                 crate::scroll_at(document, viewport, at, (-by.0, -by.1))
             }
             Drag::Swiping { element, moved } => {
-                *moved += by.0;
+                // In the page's pixels, as the element's width is.
+                *moved += by.0 / viewport.factor();
                 document.shift = Some((*element, *moved));
                 true
             }
@@ -128,7 +129,7 @@ mod tests {
     }
 
     fn viewport() -> Viewport {
-        Viewport { rect: Rect::new(0.0, 0.0, 200.0, 100.0), dark: false }
+        Viewport::new(Rect::new(0.0, 0.0, 200.0, 100.0), false)
     }
 
     fn images() -> crate::Images {

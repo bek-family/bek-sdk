@@ -81,6 +81,13 @@ impl<'a> Rich<'a> {
     pub fn spans(&self) -> Vec<Span<'_>> {
         self.texts.iter().zip(&self.styles).map(|(text, &style)| Span { text, style }).collect()
     }
+
+    /// The spans as large as the screen draws them, `scale` of its pixels
+    /// a pixel of the page's.
+    pub fn spans_at(&self, scale: f32) -> Vec<Span<'_>> {
+        let spans = self.texts.iter().zip(&self.styles);
+        spans.map(|(text, &style)| Span { text, style: at_scale(style, scale) }).collect()
+    }
 }
 
 /// A run's text as it is drawn: in the icon font, each word an icon's
@@ -110,6 +117,21 @@ pub fn style_of(font: &layout::Font) -> SpanStyle {
             IconFont::Outlined => Face::Icons,
             IconFont::Filled => Face::FilledIcons,
         },
+    }
+}
+
+/// A run's look as large as the screen draws it: its text and its icons,
+/// both, `scale` times.
+#[must_use]
+pub fn at_scale(style: SpanStyle, scale: f32) -> SpanStyle {
+    if (scale - 1.0).abs() < f32::EPSILON {
+        return style;
+    }
+    SpanStyle {
+        size: style.size * scale,
+        line_height: style.line_height * scale,
+        letter_spacing: style.letter_spacing * scale,
+        ..style
     }
 }
 

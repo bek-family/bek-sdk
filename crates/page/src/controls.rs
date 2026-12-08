@@ -14,6 +14,8 @@ use crate::{color, text};
 const HIDDEN: char = '•';
 /// A slider's track, as thick as Material's.
 const TRACK: f32 = 4.0;
+/// A slider's handle at its largest: its radius.
+const HANDLE: f32 = 10.0;
 
 /// The controls of the display list; other items are not drawn here.
 pub fn draw(painter: &mut Painter<'_>, item: &Item) {
@@ -46,10 +48,12 @@ pub fn draw(painter: &mut Painter<'_>, item: &Item) {
         Item::Progress { rect, radius, fraction, color: bar } => {
             let place = painter.place(rect);
             let done = Rect { width: place.width * fraction.clamp(0.0, 1.0), ..place };
-            painter.canvas.fill(done, render::Corners(*radius), color::of(*bar));
+            let radius = radius.map(|corner| painter.px(corner));
+            painter.canvas.fill(done, render::Corners(radius), color::of(*bar));
         }
         Item::Marker { rect, kind, ordinal, font, line } => {
-            marker(painter, painter.place(rect), (*kind, *ordinal), font, *line);
+            let line = painter.px(*line);
+            marker(painter, painter.place(rect), (*kind, *ordinal), font, line);
         }
         _ => {}
     }
@@ -64,7 +68,7 @@ fn field(
     font: &layout::Font,
     (multiline, password): (bool, bool),
 ) {
-    let mut style = text::style_of(font);
+    let mut style = painter.style(font);
     let shown: String = if value.is_empty() {
         style = text::faded(style);
         placeholder.to_owned()
@@ -85,7 +89,7 @@ fn field(
 /// The chosen option, and an arrow at the right that says there are
 /// others.
 fn select(painter: &mut Painter<'_>, rect: Rect, choice: &str, font: &layout::Font) {
-    let style = text::style_of(font);
+    let style = painter.style(font);
     let arrow = style.size * 0.35;
     let flow = Flow { align: Align::Left, wrap: false, ellipsis: true };
     let width = (rect.width - arrow * 3.0).max(0.0);
@@ -140,11 +144,12 @@ fn check(painter: &mut Painter<'_>, rect: Rect, radio: bool, mark: Color) {
 /// handle there.
 fn range(painter: &mut Painter<'_>, rect: Rect, fraction: f32, (accent, track): (Color, Color)) {
     let middle = rect.center_y();
-    let handle = (rect.height / 2.0).clamp(TRACK, 10.0);
-    let bar = Rect::new(rect.x, middle - TRACK / 2.0, rect.width, TRACK);
-    painter.canvas.fill(bar, TRACK / 2.0, track);
+    let thick = painter.px(TRACK);
+    let handle = (rect.height / 2.0).clamp(thick, painter.px(HANDLE));
+    let bar = Rect::new(rect.x, middle - thick / 2.0, rect.width, thick);
+    painter.canvas.fill(bar, thick / 2.0, track);
     let x = rect.x + rect.width * fraction.clamp(0.0, 1.0);
-    painter.canvas.fill(Rect { width: x - rect.x, ..bar }, TRACK / 2.0, accent);
+    painter.canvas.fill(Rect { width: x - rect.x, ..bar }, thick / 2.0, accent);
     painter.canvas.fill_circle((x, middle), handle, accent);
 }
 
@@ -156,7 +161,7 @@ fn marker(
     font: &layout::Font,
     line: f32,
 ) {
-    let style = text::style_of(font);
+    let style = painter.style(font);
     let middle = rect.y + line / 2.0;
     let size = style.size * 0.3;
     let x = rect.x - style.size * 0.8;
@@ -165,7 +170,7 @@ fn marker(
         ListStyle::Disc => painter.canvas.fill_circle((x, middle), size / 2.0, style.color),
         ListStyle::Circle => {
             let ring = Rect::centered(x, middle, size);
-            painter.canvas.stroke_inside(ring, size / 2.0, 1.0, style.color);
+            painter.canvas.stroke_inside(ring, size / 2.0, painter.px(1.0), style.color);
         }
         ListStyle::Square => painter.canvas.fill(Rect::centered(x, middle, size), 0.0, style.color),
         ListStyle::Decimal => {
