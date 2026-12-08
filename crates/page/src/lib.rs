@@ -153,6 +153,9 @@ pub fn scroll_at(
 }
 
 fn lay_out(document: &mut Document, viewport: Viewport, fonts: &mut Fonts, images: &Images) {
+    // The page scrolls within its viewport, as a browser's does: what it
+    // holds past the screen's foot is scrolled to, and what is fixed stays.
+    document.set_scroll_root(true);
     let measure = Measure::new(fonts);
     document.layout(&viewport.env(), &measure, &|handle| images.size(handle));
     start_at_ends(document);
@@ -198,6 +201,26 @@ mod tests {
         draw(&mut document, viewport(), &mut canvas, &mut Fonts::new(), &Images::default());
         assert_eq!(canvas.pixel(50, 70), Some(Color::rgb(0xFF_00_00)));
         assert_eq!(canvas.pixel(5, 70), Some(Color::BLACK));
+    }
+
+    #[test]
+    fn a_page_taller_than_its_viewport_scrolls_and_what_is_fixed_stays() {
+        let mut document = Document::new();
+        document.set_markup(dom::ROOT, "<div id='tall'></div><div id='pin'></div>").unwrap().unwrap();
+        let sheet = "body { margin: 0; } #tall { height: 1000px; background: #ff0000; } \
+                     #pin { position: fixed; left: 0; bottom: 0; width: 50px; height: 20px; \
+                     background: #0000ff; }";
+        document.add_stylesheet(sheet).unwrap();
+        let viewport = Viewport { rect: Rect::new(0.0, 0.0, 200.0, 300.0), dark: false };
+        let (mut canvas, mut fonts) = (Canvas::new(200, 300), Fonts::new());
+        draw(&mut document, viewport, &mut canvas, &mut fonts, &Images::default());
+        assert_eq!(canvas.pixel(10, 290), Some(Color::rgb(0x00_00_FF)), "at the screen's foot");
+        assert!(scroll_at(&mut document, viewport, (100.0, 100.0), (0.0, 500.0)));
+        assert!(scroll_at(&mut document, viewport, (100.0, 100.0), (0.0, 5000.0)), "to the end");
+        draw(&mut document, viewport, &mut canvas, &mut fonts, &Images::default());
+        assert_eq!(document.scroll.get(&dom::ROOT), Some(&(0.0, 700.0)), "no further than its end");
+        assert_eq!(canvas.pixel(10, 290), Some(Color::rgb(0x00_00_FF)), "the fixed box stays");
+        assert_eq!(canvas.pixel(100, 100), Some(Color::rgb(0xFF_00_00)));
     }
 
     #[test]
