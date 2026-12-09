@@ -489,6 +489,17 @@ interface pick {
     copied: func(id: u32) -> option<result<list<string>, string>>;
 }
 
+/// The device's clipboard, written and never read: an app learns nothing
+/// of what was copied elsewhere. A copy is taken only while the app
+/// answers what the person did on its page (a tap, a key), never from
+/// behind. Text copied as secret (a password) is taken off the clipboard
+/// again after half a minute, unless something else was copied since.
+interface clipboard {
+    /// text put on the clipboard; whether it was (not from behind, and at
+    /// most 64 KiB).
+    copy: func(text: string, secret: bool) -> bool;
+}
+
 world phone-app {
     include bek:host/mini-app@1.2.0;
     import notify;
@@ -508,4 +519,5 @@ world phone-app {
     import words;
     import launch;
     import pick;
+    import clipboard;
 }

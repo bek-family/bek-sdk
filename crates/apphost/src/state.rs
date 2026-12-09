@@ -12,6 +12,7 @@ use wasmtime_wasi::{WasiCtx, WasiCtxView, WasiView};
 
 use crate::calls::{PhoneAsk, PhoneView};
 use crate::camera::{CameraAsk, CameraState};
+use crate::clipboard::Copied;
 use crate::files::Shared;
 use crate::media::{AudioAsk, AudioView, VideoAsk, VideoState};
 use crate::net::Fetches;
@@ -115,6 +116,8 @@ pub struct Requests {
     pub video: Vec<VideoAsk>,
     /// The picker it asked for (`pick`), if it did.
     pub pick: Vec<PickAsk>,
+    /// What it copied last (`clipboard`), if it did.
+    pub copied: Option<Copied>,
 }
 
 /// The soonest an app's `request-frame` is honoured: one frame at 60 Hz.
@@ -134,6 +137,9 @@ pub struct AppState {
     pub posted: u32,
     /// Whether this update is a wake the app asked for (`background`).
     pub woken: bool,
+    /// Whether this update answers what the person did on its page: only
+    /// then does it copy (`clipboard`).
+    pub answering: bool,
     /// Its alarm, as the phone keeps it.
     pub alarm: AlarmState,
     /// The phone's store, for its Store app (`store`).
@@ -179,6 +185,7 @@ impl AppState {
             needs,
             posted: 0,
             woken: false,
+            answering: false,
             alarm: AlarmState::default(),
             store: StoreView::default(),
             phone: PhoneView::default(),

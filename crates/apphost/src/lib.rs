@@ -5,6 +5,7 @@
 mod bindings;
 mod calls;
 mod camera;
+mod clipboard;
 mod dom;
 mod files;
 mod host_api;
@@ -31,6 +32,7 @@ use wasmtime::{Cache, CacheConfig, Config, Store, StoreLimitsBuilder};
 
 pub use calls::{CallRecord, ContactRecord, MessageRecord, PhoneAsk, PhoneView};
 pub use camera::{CameraAsk, Cameras};
+pub use clipboard::{Copied, MAX_COPIED};
 pub use files::FOLDERS as SHARED_FOLDERS;
 pub use media::{AudioAsk, AudioView, VideoAsk};
 pub use net::{MAX_BODY, MAX_IN_FLIGHT, Network, origin_of};
@@ -198,6 +200,8 @@ impl App {
     pub fn update(&mut self) -> Result<(), AppError> {
         self.store.data_mut().requests.frame_at = None;
         self.store.data().fetches.take_arrived();
+        let answering = self.store.data().document.has_events();
+        self.store.data_mut().answering = answering;
         self.store.set_epoch_deadline(UPDATE_TICKS);
         self.world
             .call_update(&mut self.store)
@@ -292,6 +296,12 @@ impl App {
     /// Its video ended, or could not play: its last frame stays.
     pub fn video_ended(&mut self) {
         self.store.data_mut().video.playing = false;
+    }
+
+    /// What it copied since it was last asked (`clipboard`), for the
+    /// embedder to put on its device's clipboard.
+    pub fn take_copied(&mut self) -> Option<Copied> {
+        self.store.data_mut().requests.copied.take()
     }
 
     /// The picker it asked for since it was last asked (`pick`): the
