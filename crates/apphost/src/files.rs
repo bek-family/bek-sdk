@@ -48,7 +48,7 @@ impl Shared {
 
     /// Where `path` is on the phone: `None` when there is no shared folder,
     /// or the path is not made of names alone.
-    fn at(&self, path: &str) -> Option<PathBuf> {
+    pub(crate) fn at(&self, path: &str) -> Option<PathBuf> {
         let root = self.root.as_ref()?;
         let relative = Path::new(path);
         let names = relative.components().all(|part| match part {

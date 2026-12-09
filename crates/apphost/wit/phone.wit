@@ -469,6 +469,24 @@ interface pick {
     /// still picking, or for a number that is no picker's. Said once. The
     /// app is updated when it comes.
     answer: func(id: u32) -> option<picked>;
+
+    /// Whether the device has a picker: an app shows what opens one only
+    /// then.
+    offered: func() -> bool;
+    /// The picker opened for the person to pick files, as many as they
+    /// like, of the types named, each copied by the device into the phone's
+    /// shared files, into the folder at path (as files names it: "Music";
+    /// not the top), under its own name, or a new one ("song (2).mp3")
+    /// when that is taken; however large they are, they do not pass
+    /// through the app. Only for an app whose manifest needs files. Its
+    /// number, which copied is asked by; 0 when no picker opened.
+    copy-in: func(types: list<string>, path: string) -> u32;
+    /// What became of the copying of that number: none while the person is
+    /// still picking or the files are being copied, or for a number that is
+    /// no copying's; then the names the copies were given, in the order
+    /// picked (none when the person picked none), or why they could not
+    /// all be copied. Said once. The app is updated when it comes.
+    copied: func(id: u32) -> option<result<list<string>, string>>;
 }
 
 world phone-app {
