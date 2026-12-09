@@ -17,6 +17,7 @@ usage:
   bek-app lint [<folder>]                   the rules every Bek OS app keeps
   bek-app pack [<folder>] --key <file>      built and signed: target/bek/<name>-<version>.wasm
   bek-app key <file>                        a new publisher's key, its publisher's id said
+  bek-app index <folder> --key <file>       a store's repository: its packages listed and signed
 
 The folder is the app's, where its manifest.toml is (the current one).
 --sdk takes bek-sdk from a folder of this computer rather than its repository
@@ -51,6 +52,14 @@ fn run(arguments: &[String]) -> Result<(), String> {
         "test" => test(rest),
         "lint" => lint_app(rest),
         "pack" => pack_app(rest),
+        "index" => {
+            let key = option(rest, "--key").ok_or("whose key signs it? --key <file>")?;
+            let folder = rest.first().filter(|word| !word.starts_with("--")).ok_or(USAGE)?;
+            let folder = Path::new(folder);
+            let key = pack::index(folder, Path::new(key))?;
+            println!("bek-app: {} indexed; the repository's key is {key}", folder.display());
+            Ok(())
+        }
         "key" => {
             let [file] = rest else { return Err(USAGE.to_owned()) };
             let id = pack::new_key(Path::new(file))?;

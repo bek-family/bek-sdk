@@ -42,6 +42,7 @@ bek-app test                  # its tests/*.toml, headless; --bless takes new sh
 bek-app lint                  # the rules every app keeps
 bek-app key ../my.key         # a publisher's key, once
 bek-app pack --key ../my.key  # target/bek/notes-0.1.0.wasm, signed, for a repository
+bek-app index ../store --key ../store.key   # a repository: its packages listed, index.json signed
 ```
 
 An app's folder:
