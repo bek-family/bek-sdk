@@ -1,0 +1,13 @@
+name = "notepad"
+version = "1"
+publisher = "bek"
+
+[title]
+en = "Notepad"
+uz = "Bloknot"
+ru = "Блокнот"
+
+[about]
+en = "A text file opened and saved where you pick: an example of the SDK"
+uz = "Siz tanlagan joydan ochiladigan va saqlanadigan matn fayli: SDK namunasi"
+ru = "Текстовый файл, открытый и сохранённый там, где вы выберете: пример SDK"

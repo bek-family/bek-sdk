@@ -13,6 +13,7 @@ mod media;
 mod net;
 mod own;
 mod phone;
+mod pick;
 mod state;
 mod storage;
 mod store;
@@ -34,6 +35,7 @@ pub use files::FOLDERS as SHARED_FOLDERS;
 pub use media::{AudioAsk, AudioView, VideoAsk};
 pub use net::{MAX_BODY, MAX_IN_FLIGHT, Network, origin_of};
 pub use package::Manifest;
+pub use pick::{MAX_PICKED, PickAsk, Picked};
 pub use state::{AlarmRequest, AlarmState, CatalogEntry, Context, Notice};
 pub use storage::flush as flush_stores;
 pub use store::{Activity, Listed, StoreAsk, StoreView};
@@ -139,6 +141,9 @@ pub struct Setup {
     /// The folder its own files (`ui/`, `i18n/`) are read from, as they
     /// are now: the preview's; else they are its package's.
     pub own_files: Option<PathBuf>,
+    /// Whether the device shows a picker of files for its `pick`
+    /// ([`App::take_pick_asks`]); without one, its pickers do not open.
+    pub picker: bool,
 }
 
 /// An app, running.
@@ -172,6 +177,7 @@ impl App {
         state.shared = files::Shared::new(setup.shared);
         state.camera.cameras = setup.cameras;
         state.own = own;
+        state.picks.offered = setup.picker;
         let mut store = Store::new(engine, state);
         store.limiter(|state| &mut state.limits);
         // Before instantiation too: a component may run code while it is
@@ -286,6 +292,23 @@ impl App {
     /// Its video ended, or could not play: its last frame stays.
     pub fn video_ended(&mut self) {
         self.store.data_mut().video.playing = false;
+    }
+
+    /// The picker it asked for since it was last asked (`pick`): the
+    /// embedder shows its device's, and says what became of it with
+    /// [`App::answer_pick`].
+    pub fn take_pick_asks(&mut self) -> Vec<PickAsk> {
+        std::mem::take(&mut self.store.data_mut().requests.pick)
+    }
+
+    /// What became of the picker `id`, kept for the app to read; an update
+    /// asked for, for it to. Whether it was the app's picker open.
+    pub fn answer_pick(&mut self, id: u32, picked: Picked) -> bool {
+        let answered = self.store.data_mut().picks.answer(id, picked);
+        if answered {
+            self.refresh();
+        }
+        answered
     }
 
     /// Another app it asked to open, by its source.

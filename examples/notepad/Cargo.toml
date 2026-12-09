@@ -1,0 +1,18 @@
+[package]
+name = "notepad"
+version = "0.1.0"
+edition = "2024"
+publish = false
+description = "An example app: a note opened from a file the person picks, and saved where they pick"
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+bek-sdk = { path = "../../crates/sdk" }
+
+[profile.release]
+opt-level = "s"
+panic = "abort"
+lto = true
+strip = true

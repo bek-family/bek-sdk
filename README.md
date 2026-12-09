@@ -96,6 +96,8 @@ bek_sdk::run!(State);
 
 An app may write its page in markup instead, from any language, as `examples/counter` does: `bek_sdk::resource("ui/main.html")`, `dom::set_markup`, and `bek_sdk::i18n::translate`.
 
+What an app reaches beyond its page is the phone's world, `crates/apphost/wit/phone.wit`: its store, notifications, the phone's shared files, its camera and the rest, each as its manifest's `needs` let it. A file anywhere else on the device reaches it through `pick`, as the person picks it in the device's own picker — a file to open, read whole, or a place to save what the app hands — which asks the manifest for nothing; `examples/notepad` opens and saves a text so (`pick::open`, `pick::save`, then `pick::answer` at its updates). bek-browser shows the computer's file dialog; the phone and bek-preview have no picker yet, and there a picker opens none (`0`).
+
 ### In C
 
 `bek-app new <name> --lang c` begins a C app: its page `ui/main.html` in Bek UI's components, its words named by `data-t`, and `src/app.c`, which calls the phone's world as wit-bindgen's C (`phone_app.h`, made at each build into `target/bek/c`): `bek_phone_resources_get` for its own files, `bek_phone_words_word` for its words, `bek_host_dom_*` for its page. It is built by wasi-sdk's clang for `wasm32-wasip2` (wasi-sdk 34 or later, which `WASI_SDK_PATH` names), and is held to `clang-format` (its `.clang-format`). `examples/hello-c` is the template's app.

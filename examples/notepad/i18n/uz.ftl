@@ -1,0 +1,10 @@
+notepad-title = Bloknot
+notepad-open = Ochish…
+notepad-save = Saqlash…
+notepad-none = Hech qaysi fayl ochilmagan
+notepad-opened = { $name }
+notepad-saved = { $name } sifatida saqlandi
+notepad-cancelled = Hech narsa tanlanmadi
+notepad-failed = Boʻlmadi: { $why }
+notepad-no-picker = Bu qurilmada fayl tanlash oynasi yoʻq
+notepad-placeholder = Shu yerga yozing

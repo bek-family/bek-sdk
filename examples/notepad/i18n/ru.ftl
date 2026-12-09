@@ -1,0 +1,10 @@
+notepad-title = Блокнот
+notepad-open = Открыть…
+notepad-save = Сохранить как…
+notepad-none = Файл не открыт
+notepad-opened = { $name }
+notepad-saved = Сохранено как { $name }
+notepad-cancelled = Ничего не выбрано
+notepad-failed = Не удалось: { $why }
+notepad-no-picker = На этом устройстве нет выбора файлов
+notepad-placeholder = Пишите здесь

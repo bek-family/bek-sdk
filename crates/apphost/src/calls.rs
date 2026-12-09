@@ -203,11 +203,11 @@ impl location::Host for AppState {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
 
     /// An app's state, which may do what `needs` say.
-    fn state(needs: &[&str]) -> AppState {
+    pub(crate) fn state(needs: &[&str]) -> AppState {
         let storage = crate::storage::Storage::new(std::env::temp_dir(), false);
         let network = crate::net::Network::new(&[], false, std::sync::Arc::new(|| {}));
         let fetches = crate::net::Fetches::new(network, &[]);

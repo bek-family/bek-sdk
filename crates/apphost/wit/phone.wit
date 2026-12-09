@@ -430,6 +430,47 @@ interface launch {
     argument: func() -> option<string>;
 }
 
+/// Files the person picks themselves, wherever the device keeps them, in
+/// the device's own picker (a computer's file dialog): a file to open, read
+/// whole, or a place to save what the app hands. A file reaches the app only
+/// as the person picks it, so its manifest needs nothing for this. One
+/// picker at a time; a device that has none, or one already open, opens
+/// none and says 0.
+interface pick {
+    /// A file the person picked to open: its name (no folder), and what it
+    /// holds, 64 MiB at most.
+    record picked-file {
+        name: string,
+        data: list<u8>,
+    }
+
+    /// What became of a picker.
+    variant picked {
+        /// The file the person picked to open.
+        opened(picked-file),
+        /// The name the app's data was saved under (no folder).
+        saved(string),
+        /// The person closed the picker without picking.
+        cancelled,
+        /// The file could not be read or written: why.
+        failed(string),
+    }
+
+    /// The picker opened for the person to pick a file to open, of the
+    /// types named (`text/plain`, `image/*`, or an ending: `.txt`); of any
+    /// type for none. Its number, which answer is asked by; 0 when no
+    /// picker opened.
+    open: func(types: list<string>) -> u32;
+    /// The picker opened for the person to pick where data (64 MiB at most)
+    /// is saved, name the name it suggests: its number; 0 when no picker
+    /// opened.
+    save: func(name: string, data: list<u8>) -> u32;
+    /// What became of the picker of that number: none while the person is
+    /// still picking, or for a number that is no picker's. Said once. The
+    /// app is updated when it comes.
+    answer: func(id: u32) -> option<picked>;
+}
+
 world phone-app {
     include bek:host/mini-app@1.2.0;
     import notify;
@@ -448,4 +489,5 @@ world phone-app {
     import resources;
     import words;
     import launch;
+    import pick;
 }

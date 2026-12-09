@@ -16,6 +16,7 @@ use crate::files::Shared;
 use crate::media::{AudioAsk, AudioView, VideoAsk, VideoState};
 use crate::net::Fetches;
 use crate::own::OwnFiles;
+use crate::pick::{PickAsk, Picks};
 use crate::storage::Storage;
 use crate::store::{StoreAsk, StoreView};
 use crate::system::{System, SystemAsk};
@@ -112,6 +113,8 @@ pub struct Requests {
     pub camera: Vec<CameraAsk>,
     pub audio: Vec<AudioAsk>,
     pub video: Vec<VideoAsk>,
+    /// The picker it asked for (`pick`), if it did.
+    pub pick: Vec<PickAsk>,
 }
 
 /// The soonest an app's `request-frame` is honoured: one frame at 60 Hz.
@@ -145,6 +148,9 @@ pub struct AppState {
     pub video: VideoState,
     /// What another app opened it with, until it reads it.
     pub argument: Option<String>,
+    /// Its pickers (`pick`): whether the device has one, and what came of
+    /// them.
+    pub picks: Picks,
     /// Its own files: markup, style, translations; and its words, read
     /// from those.
     pub own: OwnFiles,
@@ -181,6 +187,7 @@ impl AppState {
             audio: AudioView::default(),
             video: VideoState::default(),
             argument: None,
+            picks: Picks::default(),
             own: OwnFiles::default(),
             words: Words::default(),
             limits,

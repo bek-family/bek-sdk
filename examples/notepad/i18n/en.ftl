@@ -1,0 +1,10 @@
+notepad-title = Notepad
+notepad-open = Open…
+notepad-save = Save as…
+notepad-none = No file open
+notepad-opened = { $name }
+notepad-saved = Saved as { $name }
+notepad-cancelled = Nothing was picked
+notepad-failed = It could not be done: { $why }
+notepad-no-picker = This device has no file picker
+notepad-placeholder = Write here

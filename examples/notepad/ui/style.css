@@ -1,0 +1,11 @@
+/* The app's own look, besides Bek UI's, in the system's tokens only. */
+.actions {
+    display: flex;
+    flex-direction: row;
+    gap: 12px;
+    margin-bottom: 12px;
+}
+
+.text {
+    min-height: 320px;
+}

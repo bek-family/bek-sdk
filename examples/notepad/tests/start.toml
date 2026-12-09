@@ -1,0 +1,19 @@
+about = "The app opens with no file, and says so where the device has no picker"
+
+[[step]]
+see = "No file open"
+
+[[step]]
+tap = "Write here"
+
+[[step]]
+type = "milk"
+
+[[step]]
+see = "milk"
+
+[[step]]
+tap = "Open…"
+
+[[step]]
+see = "This device has no file picker"
