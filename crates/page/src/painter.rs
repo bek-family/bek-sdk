@@ -1,12 +1,15 @@
 //! A page's display list drawn on the canvas: bek-host decides what to draw
 //! where; this turns each item into `render`'s shapes, text and pictures.
 
+use std::time::Instant;
+
 use bek_dom::layout;
 use bek_dom::paint::Item;
 use bek_dom::style::{self as css, BorderStyle, ObjectFit};
 use bek_dom::values as css_color;
 use render::{Canvas, Color, Corners, Fonts, Gradient, Rect, Shadow};
 
+use crate::edit::Editor;
 use crate::images::Images;
 use crate::{color, controls, text};
 
@@ -18,6 +21,9 @@ pub struct Painter<'a> {
     pub images: &'a Images,
     pub origin: (f32, f32),
     pub scale: f32,
+    /// The field in focus's caret and selection, and the time they are
+    /// drawn at: none, and fields show their text only.
+    pub editor: Option<(&'a mut Editor, Instant)>,
 }
 
 impl Painter<'_> {

@@ -82,7 +82,7 @@ pub struct Flow {
 
 /// Text laid out, ready to measure and draw.
 pub struct Paragraph {
-    buffer: Buffer,
+    pub(crate) buffer: Buffer,
     styles: Vec<SpanStyle>,
 }
 

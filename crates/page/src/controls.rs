@@ -7,11 +7,12 @@ use bek_dom::paint::Item;
 use bek_dom::style::ListStyle;
 use render::{Align, Color, Flow, Rect, Span, SpanStyle};
 
+use crate::edit::HIDDEN;
 use crate::painter::Painter;
 use crate::{color, text};
 
-/// A password's characters as a field shows them.
-const HIDDEN: char = '•';
+mod edited;
+
 /// A slider's track, as thick as Material's.
 const TRACK: f32 = 4.0;
 /// A slider's handle at its largest: its radius.
@@ -20,15 +21,7 @@ const HANDLE: f32 = 10.0;
 /// The controls of the display list; other items are not drawn here.
 pub fn draw(painter: &mut Painter<'_>, item: &Item) {
     match item {
-        Item::Field { rect, value, placeholder, font, multiline, password, .. } => {
-            field(
-                painter,
-                painter.place(rect),
-                (value, placeholder),
-                font,
-                (*multiline, *password),
-            );
-        }
+        Item::Field { .. } => text_field(painter, item),
         Item::Select { rect, options, selected, font, .. } => {
             let choice = options.get(*selected).map_or("", String::as_str);
             select(painter, painter.place(rect), choice, font);
@@ -56,6 +49,20 @@ pub fn draw(painter: &mut Painter<'_>, item: &Item) {
             marker(painter, painter.place(rect), (*kind, *ordinal), font, line);
         }
         _ => {}
+    }
+}
+
+/// A text field: the one being edited with its caret, another as it is.
+fn text_field(painter: &mut Painter<'_>, item: &Item) {
+    let Item::Field { rect, node, value, placeholder, font, multiline, password, .. } = item else {
+        return;
+    };
+    let editing = painter.editor.as_ref().is_some_and(|(editor, _)| editor.field() == Some(*node));
+    if editing {
+        edited::field(painter, item);
+    } else {
+        let place = painter.place(rect);
+        field(painter, place, (value, placeholder), font, (*multiline, *password));
     }
 }
 

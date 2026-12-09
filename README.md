@@ -18,7 +18,7 @@ The kit for writing apps of [Bek OS](https://github.com/bek-family), a phone sys
 | `crates/preview` | `bek-preview`: an app run and drawn as on the phone, live in a browser or as one screen ([docs/preview.md](docs/preview.md)); a library too, with the headless tests' runner |
 | `crates/package` | `bek-package`: an app's package (one component carrying its manifest and its publisher's signature, bek-host's ADR-1), a repository's signed index, and the checks a phone makes before it installs a package |
 | `crates/apphost` | `bek-apphost`: the apps' host. It runs the phone's world in wasmtime, bounded in time and memory, and keeps manifests and each app's store |
-| `crates/page` | `bek-page`: an app's page drawn with `bek-render`. The page is bek-host's element tree (`bek-dom`): its CSS and its layout. Also taps and their ripples, scrolling, swipes and Back |
+| `crates/page` | `bek-page`: an app's page drawn with `bek-render`. The page is bek-host's element tree (`bek-dom`): its CSS and its layout. Also taps and their ripples, scrolling, swipes and Back, and the text field in focus edited as a desktop's is (`Editor`): a blinking caret, a selection, the keys, the clipboard's text |
 | `crates/render` | `bek-render`: drawing. Rounded boxes, borders, soft shadows, gradients, pictures and clips; text in Inter; icons from Material Symbols |
 | `crates/render/fonts` | Inter and Material Symbols, cut to what the phone uses, with their licenses and the script that makes them; in the renderer's crate, so that it is whole without the repository |
 | `examples/` | Example apps, built by `cargo xtask examples`: `counter` (the DOM by hand), `gallery` (Bek UI's components in markup), `tasks` (Bek UI's widgets), `hello-c` (C, from bek-app's C template) |

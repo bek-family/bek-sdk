@@ -6,6 +6,7 @@
 mod bitmap;
 mod blend;
 mod canvas;
+mod caret;
 mod color;
 mod geometry;
 mod icons;
@@ -16,6 +17,7 @@ mod text;
 
 pub use bitmap::Bitmap;
 pub use canvas::Canvas;
+pub use caret::CaretPlace;
 pub use color::Color;
 pub use geometry::Rect;
 pub use icons::{Icon, IconStyle, Icons, icon_char};

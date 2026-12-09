@@ -5,6 +5,7 @@
 mod color;
 mod controls;
 mod drag;
+mod edit;
 mod images;
 mod painter;
 mod ripple;
@@ -14,6 +15,7 @@ mod text;
 /// The element tree an app builds and edits through the `dom` interface.
 pub use bek_dom as dom;
 pub use drag::Drag;
+pub use edit::{Ability, Action, BLINK, Editor, Erase, Motion};
 pub use images::Images;
 pub use ripple::Ripple;
 
@@ -71,11 +73,34 @@ pub fn draw(
     fonts: &mut Fonts,
     images: &Images,
 ) {
+    paint(document, viewport, (canvas, fonts, images), None);
+}
+
+/// The page drawn as [`draw`] draws it, the field in focus with the
+/// caret and the selection of `editor` as they are at `now`.
+pub fn draw_editing(
+    document: &mut Document,
+    viewport: Viewport,
+    (canvas, fonts, images): (&mut Canvas, &mut Fonts, &Images),
+    editor: &mut Editor,
+    now: std::time::Instant,
+) {
+    editor.follow(document, now);
+    paint(document, viewport, (canvas, fonts, images), Some((editor, now)));
+}
+
+fn paint(
+    document: &mut Document,
+    viewport: Viewport,
+    (canvas, fonts, images): (&mut Canvas, &mut Fonts, &Images),
+    editor: Option<(&mut Editor, std::time::Instant)>,
+) {
     lay_out(document, viewport, fonts, images);
     let items = document.display_list();
     canvas.push_clip(viewport.rect);
     let origin = (viewport.rect.x, viewport.rect.y);
-    let mut painter = Painter { canvas, fonts, images, origin, scale: viewport.factor() };
+    let scale = viewport.factor();
+    let mut painter = Painter { canvas, fonts, images, origin, scale, editor };
     for item in &items {
         painter.item(item);
     }
