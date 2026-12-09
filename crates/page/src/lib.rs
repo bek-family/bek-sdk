@@ -8,6 +8,7 @@ mod drag;
 mod images;
 mod painter;
 mod ripple;
+mod slide;
 mod text;
 
 /// The element tree an app builds and edits through the `dom` interface.
@@ -93,7 +94,8 @@ pub fn element_at(
 }
 
 /// A tap at a place on the screen: the element under it clicked, as a
-/// browser clicks it. Whether there was one.
+/// browser clicks it; a slider set to where it was tapped. Whether there
+/// was one.
 pub fn tap(
     document: &mut Document,
     viewport: Viewport,
@@ -104,7 +106,9 @@ pub fn tap(
     let Some(element) = document.hit(&Measure::new(fonts), x, y) else {
         return false;
     };
-    document.click(element, x, y);
+    if !slide::slide(document, element, x, true) {
+        document.click(element, x, y);
+    }
     true
 }
 

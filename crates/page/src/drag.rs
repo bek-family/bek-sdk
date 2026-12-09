@@ -1,7 +1,8 @@
-//! A finger moving on a page. Its first move decides what it does: up or
-//! down, it scrolls what is under it; sideways over an element that listens
-//! for swipes (a row to swipe away, a photo to swipe to the next one), it
-//! moves that element with it, and swipes it when lifted far enough along.
+//! A finger moving on a page. Its first move decides what it does: put
+//! down on a slider, it slides it; up or down, it scrolls what is under it;
+//! sideways over an element that listens for swipes (a row to swipe away,
+//! a photo to swipe to the next one), it moves that element with it, and
+//! swipes it when lifted far enough along.
 
 use bek_dom::{Document, NodeId};
 use render::Fonts;
@@ -23,6 +24,11 @@ pub enum Drag {
     Swiping {
         element: NodeId,
         moved: f32,
+    },
+    /// Sliding the slider `element`, last to `x` in the page's pixels.
+    Sliding {
+        element: NodeId,
+        x: f32,
     },
 }
 
@@ -46,6 +52,10 @@ impl Drag {
             Drag::Begun | Drag::Scrolling => {
                 crate::scroll_at(document, viewport, at, (-by.0, -by.1))
             }
+            Drag::Sliding { element, x } => {
+                *x = viewport.to_page(at.0, at.1).0;
+                crate::slide::slide(document, *element, *x, false)
+            }
             Drag::Swiping { element, moved } => {
                 // In the page's pixels, as the element's width is.
                 *moved += by.0 / viewport.factor();
@@ -59,8 +69,10 @@ impl Drag {
     /// it went far enough; put back where it was either way. Whether the
     /// page changed.
     pub fn released(&mut self, document: &mut Document) -> bool {
-        let Drag::Swiping { element, moved } = std::mem::take(self) else {
-            return false;
+        let (element, moved) = match std::mem::take(self) {
+            Drag::Swiping { element, moved } => (element, moved),
+            Drag::Sliding { element, x } => return crate::slide::slide(document, element, x, true),
+            Drag::Begun | Drag::Scrolling => return false,
         };
         document.shift = None;
         let width = document.last_layout().and_then(|layout| layout.rect_of(element));
@@ -83,11 +95,18 @@ fn begun(
     at: (f32, f32),
     by: (f32, f32),
 ) -> Drag {
+    let from = (at.0 - by.0, at.1 - by.1);
+    let under = crate::element_at(document, viewport, fonts, from);
+    let page_x = viewport.to_page(from.0, from.1).0;
+    if let Some(element) =
+        under.filter(|&id| crate::slide::value_at(document, id, page_x).is_some())
+    {
+        return Drag::Sliding { element, x: page_x };
+    }
     if by.0.abs() <= by.1.abs() {
         return Drag::Scrolling;
     }
-    let from = (at.0 - by.0, at.1 - by.1);
-    crate::element_at(document, viewport, fonts, from)
+    under
         .and_then(|under| listening(document, under, "swipe"))
         .map_or(Drag::Scrolling, |element| Drag::Swiping { element, moved: 0.0 })
 }
@@ -159,6 +178,35 @@ mod tests {
         assert!(drag.released(&mut document));
         assert_eq!(document.shift, None);
         assert_eq!(document.take_events().len(), 0, "no swipe");
+    }
+
+    /// A slider from 8 to 64, 200 pixels wide, at 20; and its id.
+    fn slider() -> (Document, NodeId) {
+        let mut document = Document::new();
+        let markup = "<input id='s' type='range' min='8' max='64' value='20'>";
+        document.set_markup(dom::ROOT, markup).unwrap().unwrap();
+        let sheet = "body { margin: 0; } input { display: block; width: 200px; height: 20px; }";
+        document.add_stylesheet(sheet).unwrap();
+        let slider = document.element_by_id("s").unwrap();
+        document.listen(slider, "change").unwrap();
+        draw(&mut document, viewport(), &mut Canvas::new(200, 100), &mut Fonts::new(), &images());
+        (document, slider)
+    }
+
+    #[test]
+    fn a_slider_follows_the_finger_and_says_so_when_let_go() {
+        let (mut document, slider) = slider();
+        let (mut drag, fonts) = (Drag::default(), &mut Fonts::new());
+        assert!(drag.moved(&mut document, viewport(), fonts, (60.0, 12.0), (5.0, 3.0)));
+        assert!(matches!(drag, Drag::Sliding { .. }), "even moving more up than sideways");
+        drag.moved(&mut document, viewport(), fonts, (150.0, 10.0), (90.0, -2.0));
+        assert_eq!(document.value(slider), "50", "three quarters of 8 to 64");
+        assert_eq!(document.take_events().len(), 0, "only change is listened to, once let go");
+        assert!(drag.released(&mut document));
+        let events = document.take_events();
+        assert_eq!((events[0].kind.as_str(), events[0].value.as_str()), ("change", "50"));
+        assert!(crate::tap(&mut document, viewport(), fonts, (0.0, 10.0)));
+        assert_eq!(document.value(slider), "8", "a tap sets it too");
     }
 
     #[test]
