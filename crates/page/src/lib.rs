@@ -6,6 +6,7 @@ mod color;
 mod controls;
 mod drag;
 mod edit;
+mod flick;
 mod images;
 mod painter;
 mod ripple;
@@ -15,6 +16,7 @@ mod text;
 /// The element tree an app builds and edits through the `dom` interface.
 pub use bek_dom as dom;
 pub use drag::Drag;
+pub use flick::Flick;
 pub use edit::{Ability, Action, BLINK, Editor, Erase, Motion};
 pub use images::Images;
 pub use ripple::Ripple;
