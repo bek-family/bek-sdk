@@ -11,6 +11,10 @@
 //! phone = "tests/phone.json"  # its contacts, calls and messages (none)
 //! opened_with = "+998901234567"  # as another app opens it (launch)
 //!
+//! [network]          # what the network answers, the real one never reached:
+//!                    # how an address begins, and the file it is given
+//! "https://api.example.com/v1/forecast?" = "tests/net/forecast.json"
+//!
 //! [[step]]
 //! tap = "Add one"    # what shows these words, a field with this placeholder, or
 //!                    # what a screen reader names so (aria-label)
@@ -63,6 +67,7 @@ struct Written {
     files: Option<PathBuf>,
     phone: Option<PathBuf>,
     opened_with: Option<String>,
+    network: Option<BTreeMap<String, PathBuf>>,
     step: Vec<BTreeMap<String, toml::Value>>,
 }
 
@@ -164,7 +169,19 @@ fn fresh_origin(app: &AppOptions, folder: &Path, written: &Written) -> Result<Or
     if let Some(phone) = &written.phone {
         origin.phone = crate::phone::read(Some(&folder.join(phone)), None)?;
     }
+    if let Some(network) = &written.network {
+        let answers = network.iter().map(|(begins, file)| answer_in(folder, begins, file));
+        origin.canned = Some(answers.collect::<Result<_, _>>()?);
+    }
     Ok(origin)
+}
+
+/// What the network answers for an address that begins with `begins`: the
+/// file `file` of the app's folder.
+fn answer_in(folder: &Path, begins: &str, file: &Path) -> Result<(String, Vec<u8>), String> {
+    let path = folder.join(file);
+    let body = fs::read(&path).map_err(|error| format!("{}: {error}", path.display()))?;
+    Ok((begins.to_owned(), body))
 }
 
 /// Everything under `from` copied into `into`, folders made as needed.

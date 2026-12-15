@@ -114,7 +114,7 @@ pub fn origin(app: &AppOptions) -> Result<Origin, String> {
     let folder = written.and_then(|path| path.parent().map(Path::to_owned));
     let phone = phone::read(app.phone.as_deref(), app.place)?;
     let files = app.files.clone();
-    Ok(Origin { identity, data, needs, origins, folder, phone, files })
+    Ok(Origin { identity, data, needs, origins, canned: None, folder, phone, files })
 }
 
 /// Everything an app may need (the phone's world's interfaces say which),

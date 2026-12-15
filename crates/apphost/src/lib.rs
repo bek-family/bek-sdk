@@ -35,7 +35,7 @@ pub use camera::{CameraAsk, Cameras};
 pub use clipboard::{Copied, MAX_COPIED};
 pub use files::FOLDERS as SHARED_FOLDERS;
 pub use media::{AudioAsk, AudioView, VideoAsk};
-pub use net::{MAX_BODY, MAX_IN_FLIGHT, Network, origin_of};
+pub use net::{Canned, MAX_BODY, MAX_IN_FLIGHT, Network, origin_of};
 pub use package::Manifest;
 pub use pick::{MAX_PICKED, PickAsk, Picked, copy_into};
 pub use state::{AlarmRequest, AlarmState, CatalogEntry, Context, Notice};

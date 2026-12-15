@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use apphost::{AlarmState, App, Cameras, Engine, Network, Notice, PhoneView, Setup};
+use apphost::{AlarmState, App, Cameras, Canned, Engine, Network, Notice, PhoneView, Setup};
 use render::{Canvas, Color, Fonts};
 use serde::Serialize;
 
@@ -97,6 +97,8 @@ pub struct Origin {
     pub needs: Vec<String>,
     /// The origins it may reach: its manifest's `network`.
     pub origins: Vec<String>,
+    /// A test's answers in the network's place; none for the network itself.
+    pub canned: Option<Canned>,
     /// The folder it is written in, whose own files (`ui/`, `i18n/`) it is
     /// given as they are now; else its package's.
     pub folder: Option<PathBuf>,
@@ -269,7 +271,10 @@ impl Session {
             woken: false,
             // A developer's app may reach their own machine; an answer
             // comes at the next look for a build.
-            network: Network::new(&[], true, Arc::new(|| {})),
+            network: match &self.origin.canned {
+                Some(canned) => Network::canned(canned.clone()),
+                None => Network::new(&[], true, Arc::new(|| {})),
+            },
             origins: self.origin.origins.clone(),
             shared: self.origin.files.clone().or_else(|| shared_beside(&self.origin.data)),
             // A computer has no phone's camera.

@@ -41,11 +41,17 @@ pub struct Response {
 /// none.
 pub type Answer = Result<Response, String>;
 
+/// What a test's network answers: each the beginning of the addresses it
+/// is for, and the body given for them.
+pub type Canned = Vec<(String, Vec<u8>)>;
+
 /// What a phone reaches the network with: the roots its TLS trusts, whether
 /// apps may reach its local network, and what to call when an answer comes.
 #[derive(Clone)]
 pub struct Network {
     agent: Option<Agent>,
+    /// A test's answers, given in the network's place.
+    canned: Option<Arc<Canned>>,
     allow_local: bool,
     answered: Arc<dyn Fn() + Send + Sync>,
 }
@@ -54,7 +60,15 @@ impl Network {
     /// No network: every request is refused.
     #[must_use]
     pub fn none() -> Self {
-        Self { agent: None, allow_local: false, answered: Arc::new(|| {}) }
+        Self { agent: None, canned: None, allow_local: false, answered: Arc::new(|| {}) }
+    }
+
+    /// A test's network: a request whose address begins as one of `answers`
+    /// says is given its body at once, with status 200, the first that does;
+    /// any other finds no server. Nothing leaves this machine.
+    #[must_use]
+    pub fn canned(answers: Canned) -> Self {
+        Self { canned: Some(Arc::new(answers)), ..Self::none() }
     }
 
     /// The network, its TLS trusting Mozilla's roots and `trusted` (DER
@@ -79,7 +93,7 @@ impl Network {
             .max_redirects(0)
             .http_status_as_error(false)
             .build();
-        Self { agent: Some(config.into()), allow_local, answered }
+        Self { agent: Some(config.into()), canned: None, allow_local, answered }
     }
 }
 
@@ -139,10 +153,13 @@ impl Fetches {
     ///
     /// When it may not go, saying why.
     pub fn fetch(&mut self, request: Request) -> Result<u32, String> {
+        if let Some(canned) = self.network.canned.clone() {
+            self.check(&request)?;
+            return Ok(self.answer_canned(&canned, &request.url));
+        }
         let agent = self.network.agent.clone().ok_or("this phone has no network")?;
         self.check(&request)?;
-        let id = self.next;
-        self.next = self.next.wrapping_add(1);
+        let id = self.number();
         let (answers, arrived) = (Arc::clone(&self.answers), Arc::clone(&self.arrived));
         let answered = Arc::clone(&self.network.answered);
         std::thread::Builder::new()
@@ -156,6 +173,27 @@ impl Fetches {
             .map_err(|error| format!("the request cannot start: {error}"))?;
         self.flying.insert(id);
         Ok(id)
+    }
+
+    /// The next request's number.
+    fn number(&mut self) -> u32 {
+        let id = self.next;
+        self.next = self.next.wrapping_add(1);
+        id
+    }
+
+    /// A request for `url` answered from a test's answers, at once; its
+    /// number.
+    fn answer_canned(&mut self, canned: &Canned, url: &str) -> u32 {
+        let id = self.number();
+        let found = canned.iter().find(|(begins, _)| url.starts_with(begins.as_str()));
+        let answer = found
+            .map(|(_, body)| Response { status: 200, headers: Vec::new(), body: body.clone() })
+            .ok_or_else(|| format!("the test has no answer for {url}"));
+        self.answers.lock().unwrap_or_else(PoisonError::into_inner).insert(id, answer);
+        self.flying.insert(id);
+        self.arrived.store(true, Ordering::Release);
+        id
     }
 
     /// `None` while request `id` is under way; its answer once, after
@@ -327,5 +365,18 @@ mod tests {
         assert!(fetches.fetch(get("https://example.com/")).is_err());
         assert!(matches!(fetches.poll(7), Some(Err(_))));
         assert!(!fetches.arrived());
+    }
+
+    #[test]
+    fn a_tests_network_answers_by_how_an_address_begins() {
+        let canned = vec![("https://example.com/a?".to_owned(), b"one".to_vec())];
+        let mut fetches =
+            Fetches::new(Network::canned(canned), &["https://example.com".to_owned()]);
+        let known = fetches.fetch(get("https://example.com/a?x=1")).unwrap();
+        assert!(fetches.take_arrived());
+        assert_eq!(fetches.poll(known).unwrap().unwrap().body, b"one");
+        let unknown = fetches.fetch(get("https://example.com/b")).unwrap();
+        assert!(fetches.poll(unknown).unwrap().is_err());
+        assert!(fetches.fetch(get("https://other.example.com/a?")).is_err());
     }
 }
