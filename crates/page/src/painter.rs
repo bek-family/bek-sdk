@@ -9,6 +9,8 @@ use bek_dom::style::{self as css, BorderStyle, ObjectFit};
 use bek_dom::values as css_color;
 use render::{Canvas, Color, Corners, Fonts, Gradient, Rect, Shadow};
 
+use crate::Viewport;
+use crate::bounds::bounds;
 use crate::edit::Editor;
 use crate::images::Images;
 use crate::{color, controls, text};
@@ -27,8 +29,24 @@ pub struct Painter<'a> {
 }
 
 impl Painter<'_> {
+    /// `items` of the page shown at `viewport`, but those out of the clip
+    /// in force, which would draw nothing.
+    pub fn items(&mut self, items: &[Item], viewport: Viewport) {
+        let mut hidden = 0;
+        for item in items {
+            let seen = !bounds(item, viewport).intersection(&self.canvas.clip_rect()).is_empty();
+            match item {
+                Item::Clip(_) if hidden > 0 || !seen => hidden += 1,
+                Item::Unclip if hidden > 0 => hidden -= 1,
+                Item::Unclip => self.item(item),
+                _ if hidden > 0 || !seen => {}
+                _ => self.item(item),
+            }
+        }
+    }
+
     /// One item of the display list.
-    pub fn item(&mut self, item: &Item) {
+    fn item(&mut self, item: &Item) {
         match item {
             Item::Clip(rect) => self.canvas.push_clip(self.place(rect)),
             Item::Unclip => self.canvas.pop_clip(),
@@ -56,7 +74,7 @@ impl Painter<'_> {
     /// draws it.
     pub fn place(&self, rect: &layout::Rect) -> Rect {
         let (x, y) = (self.origin.0 + rect.x * self.scale, self.origin.1 + rect.y * self.scale);
-        Rect::new(x, y, rect.w * self.scale, rect.h * self.scale)
+        Rect::new(settled(x), settled(y), rect.w * self.scale, rect.h * self.scale)
     }
 
     /// A length of the page's, in the canvas's pixels.
@@ -123,7 +141,7 @@ impl Painter<'_> {
         // rounding from wrapping its last word.
         let width = Some(self.px(rect.w + 1.0));
         let spans = rich.spans_at(self.scale);
-        let laid_out = self.fonts.paragraph(&spans, text::flow_of(paragraph), width);
+        let laid_out = self.fonts.kept_paragraph(&spans, text::flow_of(paragraph), width);
         let place = self.place(rect);
         self.canvas.paragraph(self.fonts, &laid_out, (place.x, place.y));
     }
@@ -151,6 +169,14 @@ impl Painter<'_> {
         self.canvas.draw_bitmap(bitmap, target, opacity);
         self.canvas.pop_clip();
     }
+}
+
+/// A place on the canvas to the 64th of a pixel: its numbers are rounded
+/// otherwise as the page scrolls, and what is half a pixel down would be
+/// drawn now on one row and now on the next.
+fn settled(at: f32) -> f32 {
+    const PARTS: f32 = 64.0;
+    (at * PARTS).round() / PARTS
 }
 
 /// Where a picture of `natural` size goes in `rect`, as `fit` says.

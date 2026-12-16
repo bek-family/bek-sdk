@@ -1,6 +1,7 @@
 //! Text in the system's typeface, Inter, shaped (kerning, ligatures) and
 //! drawn on a canvas.
 
+use std::collections::HashMap;
 use std::sync::Arc;
 
 use cosmic_text::fontdb::{Database, Language, Source};
@@ -59,6 +60,8 @@ pub struct Fonts {
     /// How much larger a page's text is drawn than its CSS says, as a
     /// phone's font size setting makes it: 1 for as it says. Icons stay.
     pub(crate) text_scale: f32,
+    /// The paragraphs laid out lately, by what they are of.
+    pub(crate) kept: HashMap<crate::paragraph::Key, Arc<crate::Paragraph>>,
 }
 
 impl Default for Fonts {
@@ -90,13 +93,19 @@ impl Fonts {
             }
         }
         let system = FontSystem::new_with_locale_and_db("en-US".to_owned(), database);
-        Self { system, glyphs: SwashCache::new(), text_scale: 1.0 }
+        Self { system, glyphs: SwashCache::new(), text_scale: 1.0, kept: HashMap::new() }
     }
 
     /// A page's text drawn `scale` times as large as its CSS says (its
     /// lines' height and its letters' spacing too); its icons as they are.
     pub fn set_text_scale(&mut self, scale: f32) {
         self.text_scale = if scale.is_finite() { scale.clamp(0.5, 3.0) } else { 1.0 };
+    }
+
+    /// How much larger a page's text is drawn than its CSS says.
+    #[must_use]
+    pub fn text_scale(&self) -> f32 {
+        self.text_scale
     }
 
     /// How wide `text` is in `style`, in pixels.

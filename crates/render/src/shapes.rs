@@ -59,10 +59,27 @@ impl Gradient {
 }
 
 impl Canvas {
-    /// A box filled with a color, its corners rounded.
+    /// A box filled with a color, its corners rounded: the rows between its
+    /// corners as they are, the rest smoothed.
     pub fn fill(&mut self, rect: Rect, corners: impl Into<Corners>, color: Color) {
+        let corners = corners.into();
+        let plain = color.alpha == 255 && !self.clip_is_rounded();
+        let Some(middle) = middle(rect, corners).filter(|_| plain) else {
+            return self.fill_smoothed(rect, corners, color);
+        };
+        for (top, bottom) in [(rect.y.floor(), middle.y), (middle.bottom(), rect.bottom().ceil())] {
+            if top < bottom {
+                self.push_clip(Rect::new(rect.x - 1.0, top, rect.width + 2.0, bottom - top));
+                self.fill_smoothed(rect, corners, color);
+                self.pop_clip();
+            }
+        }
+        self.fill_rows(middle, color);
+    }
+
+    fn fill_smoothed(&mut self, rect: Rect, corners: Corners, color: Color) {
         let mut builder = PathBuilder::new();
-        push_rounded_rect(&mut builder, rect, corners.into());
+        push_rounded_rect(&mut builder, rect, corners);
         if let Some(path) = builder.finish() {
             self.fill_path(&path, &solid(color), FillRule::Winding);
         }
@@ -112,6 +129,17 @@ impl Canvas {
             self.fill_path(&path, &solid(color), FillRule::Winding);
         }
     }
+}
+
+/// The whole rows of `rect` between its rounded corners, when there are
+/// enough for filling them apart to be worth it.
+fn middle(rect: Rect, corners: Corners) -> Option<Rect> {
+    const WORTH: f32 = 4.0;
+    let [top_left, top_right, bottom_right, bottom_left] = corners.fitted(rect).0;
+    let top = (rect.y + top_left.max(top_right)).ceil();
+    let bottom = (rect.bottom() - bottom_left.max(bottom_right)).floor();
+    let wide = rect.width >= WORTH && bottom - top >= WORTH;
+    wide.then(|| Rect::new(rect.x, top, rect.width, bottom - top))
 }
 
 fn solid(color: Color) -> Paint<'static> {

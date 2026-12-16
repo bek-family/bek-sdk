@@ -125,6 +125,8 @@ pub struct Session {
     watch: Watch,
     /// What the finger moving on the page does.
     drag: page::Drag,
+    /// What was drawn last, to draw only what changed.
+    drawn: page::Drawn,
 }
 
 impl Session {
@@ -136,7 +138,8 @@ impl Session {
             .iter()
             .flat_map(|folder| package::resources::FOLDERS.map(|own| folder.join(own)));
         let watch = Watch::new(origin.identity.component.clone(), folders.collect());
-        let canvas = Canvas::new(settings.width, settings.height);
+        let (width, height) = settings.screen();
+        let canvas = Canvas::new(width, height);
         let mut fonts = Fonts::new();
         fonts.set_text_scale(settings.text_scale());
         let mut session = Self {
@@ -151,6 +154,7 @@ impl Session {
             timing: Timing::default(),
             watch,
             drag: page::Drag::default(),
+            drawn: page::Drawn::default(),
         };
         session.start();
         session
@@ -322,8 +326,9 @@ impl Session {
 
     fn set(&mut self, settings: Settings) {
         let restart = self.settings.restarts_for(&settings);
-        if (settings.width, settings.height) != (self.settings.width, self.settings.height) {
-            self.canvas = Canvas::new(settings.width, settings.height);
+        if settings.screen() != self.settings.screen() {
+            let (width, height) = settings.screen();
+            self.canvas = Canvas::new(width, height);
         }
         self.fonts.set_text_scale(settings.text_scale());
         self.settings = settings;
@@ -399,16 +404,13 @@ impl Session {
 
     fn draw(&mut self) {
         let started = Instant::now();
-        self.canvas.clear(if self.settings.dark { DARK_BASE } else { LIGHT_BASE });
+        let ground = if self.settings.dark { DARK_BASE } else { LIGHT_BASE };
         if let Some(app) = &mut self.app {
             let (document, images) = app.page();
-            page::draw(
-                document,
-                self.settings.viewport(),
-                &mut self.canvas,
-                &mut self.fonts,
-                images,
-            );
+            let parts = (&mut self.canvas, &mut self.fonts, images);
+            self.drawn.draw(document, self.settings.viewport(), parts, None, ground);
+        } else {
+            self.canvas.clear(ground);
         }
         self.timing.draw = millis_since(started);
     }

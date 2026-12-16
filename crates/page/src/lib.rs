@@ -2,6 +2,8 @@
 //! CSS and laid out by bek-host's DOM, drawn with `render`; the element a
 //! tap lands on, and its ripple; scrolling, and swiping.
 
+mod again;
+mod bounds;
 mod color;
 mod controls;
 mod drag;
@@ -13,6 +15,7 @@ mod ripple;
 mod slide;
 mod text;
 
+pub use again::Drawn;
 /// The element tree an app builds and edits through the `dom` interface.
 pub use bek_dom as dom;
 pub use drag::Drag;
@@ -60,6 +63,14 @@ impl Viewport {
         if self.scale > 0.0 { self.scale } else { 1.0 }
     }
 
+    /// A box of the page's at its place on the screen, as large as it is
+    /// there.
+    fn place(self, rect: &bek_dom::layout::Rect) -> Rect {
+        let scale = self.factor();
+        let (x, y) = (self.rect.x + rect.x * scale, self.rect.y + rect.y * scale);
+        Rect::new(x, y, rect.w * scale, rect.h * scale)
+    }
+
     /// A place on the screen as a place on the page.
     fn to_page(self, x: f32, y: f32) -> (f32, f32) {
         let scale = self.factor();
@@ -98,14 +109,12 @@ fn paint(
     editor: Option<(&mut Editor, std::time::Instant)>,
 ) {
     lay_out(document, viewport, fonts, images);
-    let items = document.display_list();
+    let items = again::listed(document, viewport.factor());
     canvas.push_clip(viewport.rect);
     let origin = (viewport.rect.x, viewport.rect.y);
     let scale = viewport.factor();
     let mut painter = Painter { canvas, fonts, images, origin, scale, editor };
-    for item in &items {
-        painter.item(item);
-    }
+    painter.items(&items, viewport);
     painter.canvas.pop_clip();
 }
 

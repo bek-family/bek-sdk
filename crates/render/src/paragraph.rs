@@ -2,6 +2,8 @@
 //! one block, wrapped at a width or cut with an ellipsis, aligned left,
 //! centered or right. What an app's page writes.
 
+use std::sync::Arc;
+
 use cosmic_text::{
     Align as CosmicAlign, Attrs, Buffer, Ellipsize, EllipsizeHeightLimit, Family, LayoutRun,
     Metrics, Shaping, Wrap,
@@ -86,7 +88,55 @@ pub struct Paragraph {
     styles: Vec<SpanStyle>,
 }
 
+/// What a paragraph kept is of: its text, and all that says how it is laid
+/// out, as bits.
+pub(crate) type Key = (String, Vec<u32>);
+
+/// The most paragraphs kept: several pages' texts.
+const KEPT: usize = 1024;
+
+fn key(spans: &[Span<'_>], flow: Flow, width: Option<f32>, scale: f32) -> Key {
+    let text = spans.iter().map(|span| span.text).collect();
+    let ways = u32::from(flow.wrap) | u32::from(flow.ellipsis) << 1 | (flow.align as u32) << 2;
+    let mut bits = vec![ways, width.map_or(u32::MAX, f32::to_bits), scale.to_bits()];
+    for Span { text, style } in spans {
+        let [red, green, blue, alpha] =
+            [style.color.red, style.color.green, style.color.blue, style.color.alpha];
+        let lines = u32::from(style.underline) | u32::from(style.line_through) << 1;
+        bits.extend([
+            text.len() as u32,
+            style.size.to_bits(),
+            style.line_height.to_bits(),
+            style.letter_spacing.to_bits(),
+            u32::from_be_bytes([red, green, blue, alpha]),
+            lines | (style.weight as u32) << 2 | (style.face as u32) << 8,
+        ]);
+    }
+    (text, bits)
+}
+
 impl Fonts {
+    /// `spans` as [`Fonts::paragraph`] lays them out, the one laid out
+    /// before when they are the same: shaping text is most of the work of
+    /// drawing it, and a page draws the same text frame after frame.
+    pub fn kept_paragraph(
+        &mut self,
+        spans: &[Span<'_>],
+        flow: Flow,
+        width: Option<f32>,
+    ) -> Arc<Paragraph> {
+        let key = key(spans, flow, width, self.text_scale);
+        if let Some(kept) = self.kept.get(&key) {
+            return Arc::clone(kept);
+        }
+        let laid_out = Arc::new(self.paragraph(spans, flow, width));
+        if self.kept.len() >= KEPT {
+            self.kept.clear();
+        }
+        self.kept.insert(key, Arc::clone(&laid_out));
+        laid_out
+    }
+
     /// `spans` laid out as one paragraph, at most `width` wide, or as wide
     /// as they like.
     pub fn paragraph(&mut self, spans: &[Span<'_>], flow: Flow, width: Option<f32>) -> Paragraph {
@@ -220,6 +270,19 @@ mod tests {
         let (narrow, lines) = fonts.paragraph(&text, flow(true), Some(80.0)).size();
         assert!(narrow <= 80.0 && narrow < wide);
         assert!(lines > one_line * 2.0);
+    }
+
+    #[test]
+    fn the_same_text_is_laid_out_once_and_other_text_or_looks_again() {
+        let mut fonts = Fonts::new();
+        let first = fonts.kept_paragraph(&[span("one", 16.0)], flow(true), Some(80.0));
+        let again = fonts.kept_paragraph(&[span("one", 16.0)], flow(true), Some(80.0));
+        assert!(Arc::ptr_eq(&first, &again));
+        let larger = fonts.kept_paragraph(&[span("one", 18.0)], flow(true), Some(80.0));
+        assert!(larger.size().0 > first.size().0);
+        fonts.set_text_scale(2.0);
+        let scaled = fonts.kept_paragraph(&[span("one", 16.0)], flow(true), Some(80.0));
+        assert!(scaled.size().0 > first.size().0);
     }
 
     #[test]

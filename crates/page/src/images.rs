@@ -9,6 +9,9 @@ use render::Bitmap;
 pub struct Images {
     bitmaps: HashMap<u32, Bitmap>,
     next: u32,
+    /// How many times a picture was put in the place of another: a camera's
+    /// view is another picture of the same number.
+    replaced: u64,
 }
 
 impl Images {
@@ -25,10 +28,17 @@ impl Images {
         match self.bitmaps.get_mut(&handle) {
             Some(kept) => {
                 *kept = bitmap;
+                self.replaced += 1;
                 true
             }
             None => false,
         }
+    }
+
+    /// What changes whenever a number shows another picture.
+    #[must_use]
+    pub fn replaced(&self) -> u64 {
+        self.replaced
     }
 
     /// How many pixels the pictures kept hold, all told.

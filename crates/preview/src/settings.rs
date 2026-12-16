@@ -35,13 +35,16 @@ pub struct Settings {
     /// The text's size, in percent of what the page's CSS says, as a
     /// phone's font size setting makes it: 100.
     pub text_size: u16,
+    /// How many of the screen's pixels a pixel of the page is, in percent:
+    /// 100, as on the phone; 325 on one of many dots an inch.
+    pub density: u16,
 }
 
 impl Default for Settings {
     fn default() -> Self {
         let (width, height) = PHONE_PAGE;
         let locale = "en-US".to_owned();
-        Self { width, height, dark: false, locale, fixed_time: false, text_size: 100 }
+        Self { width, height, dark: false, locale, fixed_time: false, text_size: 100, density: 100 }
     }
 }
 
@@ -68,10 +71,19 @@ impl Settings {
         System { dark: self.dark, language, about, ..System::default() }
     }
 
+    /// The picture's size: the page's, in the screen's pixels.
+    #[must_use]
+    pub fn screen(&self) -> (u32, u32) {
+        let dense = |side: u32| (side * u32::from(self.density) / 100).max(1);
+        (dense(self.width), dense(self.height))
+    }
+
     /// Where the page is drawn: the whole picture the preview shows.
     #[must_use]
     pub fn viewport(&self) -> Viewport {
-        Viewport::new(Rect::new(0.0, 0.0, self.width as f32, self.height as f32), self.dark)
+        let (width, height) = self.screen();
+        let rect = Rect::new(0.0, 0.0, width as f32, height as f32);
+        Viewport { scale: f32::from(self.density) / 100.0, ..Viewport::new(rect, self.dark) }
     }
 
     /// How much larger the page's text is drawn than its CSS says.

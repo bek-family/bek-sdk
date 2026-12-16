@@ -6,6 +6,7 @@
 use std::borrow::Cow;
 use std::cell::RefCell;
 use std::collections::HashMap;
+use std::sync::Arc;
 
 use bek_dom::layout::{self, Paragraph};
 use bek_dom::style::IconFont;
@@ -26,9 +27,14 @@ impl<'a> Measure<'a> {
         Self { fonts: RefCell::new(fonts), sizes: RefCell::new(HashMap::new()) }
     }
 
-    fn laid_out(&self, paragraph: &Paragraph, flow: Flow, width: Option<f32>) -> render::Paragraph {
+    fn laid_out(
+        &self,
+        paragraph: &Paragraph,
+        flow: Flow,
+        width: Option<f32>,
+    ) -> Arc<render::Paragraph> {
         let rich = Rich::of(paragraph);
-        self.fonts.borrow_mut().paragraph(&rich.spans(), flow, width)
+        self.fonts.borrow_mut().kept_paragraph(&rich.spans(), flow, width)
     }
 }
 

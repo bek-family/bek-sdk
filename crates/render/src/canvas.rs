@@ -1,7 +1,12 @@
 //! What a frame is drawn on: the screen's pixels in memory, RGBA with alpha
 //! premultiplied, and the clip that limits what is drawn on them.
 
-use tiny_skia::{FillRule, Mask, Paint, Path, PathBuilder, Pixmap, PixmapPaint, Transform};
+use std::ops::Range;
+use std::sync::atomic::{AtomicU64, Ordering};
+
+use tiny_skia::{
+    FillRule, Mask, Paint, Path, PathBuilder, Pixmap, PixmapMut, PixmapPaint, Transform,
+};
 
 use crate::shapes::Corners;
 use crate::{Color, Rect};
@@ -14,13 +19,17 @@ pub struct Canvas {
     clips: Vec<Clip>,
     /// The shadows drawn last, blurred.
     pub(crate) shadows: Vec<crate::shadow::Blurred>,
+    /// What its pixels are known by ([`Canvas::stamp`]); 0 once anything
+    /// is drawn.
+    stamp: u64,
 }
 
-/// What may be drawn on: a box, and the same box as a mask for the shapes
-/// tiny-skia fills.
+/// What may be drawn on: a box, and the rounded box it is the bounds of,
+/// when its corners are rounded.
+#[derive(Clone, Copy)]
 struct Clip {
     rect: Rect,
-    mask: Mask,
+    rounded: Option<(Rect, Corners)>,
 }
 
 impl Canvas {
@@ -32,7 +41,7 @@ impl Canvas {
     #[must_use]
     pub fn new(width: u32, height: u32) -> Self {
         let pixmap = Pixmap::new(width, height).expect("a canvas is at least a pixel");
-        Self { pixmap, clips: Vec::new(), shadows: Vec::new() }
+        Self { pixmap, clips: Vec::new(), shadows: Vec::new(), stamp: 0 }
     }
 
     #[must_use]
@@ -58,11 +67,54 @@ impl Canvas {
     }
 
     pub(crate) fn rgba_mut(&mut self) -> &mut [u8] {
+        self.stamp = 0;
         self.pixmap.data_mut()
+    }
+
+    /// What the pixels are known by, when they were named and nothing was
+    /// drawn since: two canvases' of one stamp, or one canvas's at two
+    /// times, are the same. `None` for pixels nobody named.
+    #[must_use]
+    pub fn stamp(&self) -> Option<u64> {
+        (self.stamp != 0).then_some(self.stamp)
+    }
+
+    /// The pixels named as they are now, as no others are: their stamp.
+    pub fn name(&mut self) -> u64 {
+        static NAMED: AtomicU64 = AtomicU64::new(0);
+        self.stamp = NAMED.fetch_add(1, Ordering::Relaxed) + 1;
+        self.stamp
+    }
+
+    /// What is in `area` moved by whole pixels, (`dx`, `dy`), what leaves
+    /// it lost: a page scrolled. What it leaves bare is as it was, to be
+    /// drawn.
+    pub fn shift(&mut self, area: Rect, (dx, dy): (i32, i32)) {
+        let (columns, rows) = self.pixels_in(area);
+        let width = self.width() as usize * 4;
+        let (wide, high) = (columns.len() as i32, rows.len() as i32);
+        if dx.abs() >= wide || dy.abs() >= high {
+            return;
+        }
+        let first = columns.start + dx.min(0).unsigned_abs() as usize;
+        let taken = first * 4..(first + (wide - dx.abs()) as usize) * 4;
+        let put = (first as i32 + dx) as usize * 4;
+        let stride = width;
+        let data = self.rgba_mut();
+        let mut row = |from: usize| {
+            let to = (from as i32 + dy) as usize * stride + put;
+            data.copy_within(from * stride + taken.start..from * stride + taken.end, to);
+        };
+        let (top, bottom) = (rows.start as i32, rows.end as i32);
+        let from = (top - dy.min(0)) as usize..(bottom - dy.max(0)) as usize;
+        // From the end it moves to, so that none is written over before it
+        // is read.
+        if dy > 0 { from.rev().for_each(&mut row) } else { from.for_each(&mut row) }
     }
 
     /// Every pixel the color, whatever the clip.
     pub fn clear(&mut self, color: Color) {
+        self.stamp = 0;
         self.pixmap.fill(color.to_skia());
     }
 
@@ -78,14 +130,15 @@ impl Canvas {
             (other.width(), other.height()),
             "a canvas is copied from one of its size",
         );
-        self.pixmap.data_mut().copy_from_slice(other.pixmap.data());
+        self.rgba_mut().copy_from_slice(other.pixmap.data());
+        self.stamp = other.stamp;
     }
 
     /// Every pixel set to the color `shade` gives for its place, for a
     /// picture worked out pixel by pixel, as the wallpaper is.
     pub fn shade_each(&mut self, shade: impl Fn(u32, u32) -> Color) {
         let width = self.width();
-        let pixels = self.pixmap.data_mut().as_chunks_mut::<4>().0;
+        let pixels = self.rgba_mut().as_chunks_mut::<4>().0;
         for (index, pixel) in pixels.iter_mut().enumerate() {
             let index = index as u32;
             let color = shade(index % width, index / width);
@@ -118,41 +171,16 @@ impl Canvas {
 
     /// Limits what is drawn next to `rect`, within the clip already in
     /// force, until the matching [`Canvas::pop_clip`].
-    ///
-    /// # Panics
-    ///
-    /// Never: a mask of the canvas's own size can always be made.
     pub fn push_clip(&mut self, rect: Rect) {
-        let rect = rect.intersection(&self.clip_rect());
-        let mut mask = Mask::new(self.width(), self.height()).expect("the canvas's size");
-        if let Some(path) = rect_path(rect) {
-            mask.fill_path(&path, FillRule::Winding, false, Transform::identity());
-        }
-        self.clips.push(Clip { rect, mask });
+        self.clips.push(Clip { rect: rect.intersection(&self.clip_rect()), rounded: None });
     }
 
     /// Drawing limited to `rect` with its corners rounded, within the clip
     /// in force, its rounded edge smoothed: a picture in a rounded box.
     /// Until the matching [`Canvas::pop_clip`].
-    ///
-    /// # Panics
-    ///
-    /// Never: a mask of the canvas's own size can always be made.
     pub fn push_clip_rounded(&mut self, rect: Rect, corners: impl Into<Corners>) {
-        let bounds = rect.intersection(&self.clip_rect());
-        let mut mask = if let Some(clip) = self.clips.last() {
-            clip.mask.clone()
-        } else {
-            let mut whole = Mask::new(self.width(), self.height()).expect("the canvas's size");
-            whole.data_mut().fill(255);
-            whole
-        };
-        let mut builder = PathBuilder::new();
-        crate::shapes::push_rounded_rect(&mut builder, rect, corners.into());
-        if let Some(path) = builder.finish() {
-            mask.intersect_path(&path, FillRule::Winding, true, Transform::identity());
-        }
-        self.clips.push(Clip { rect: bounds, mask });
+        let rounded = Some((rect, corners.into()));
+        self.clips.push(Clip { rect: rect.intersection(&self.clip_rect()), rounded });
     }
 
     /// Ends the innermost clip.
@@ -183,6 +211,7 @@ impl Canvas {
             pixmap,
             clips: Vec::new(),
             shadows: Vec::new(),
+            stamp: 0,
         })
     }
 
@@ -191,10 +220,46 @@ impl Canvas {
         &self.pixmap
     }
 
+    /// Whether the clip leaves out more than a box's outside.
+    pub(crate) fn clip_is_rounded(&self) -> bool {
+        self.clips.iter().any(|clip| clip.rounded.is_some())
+    }
+
+    /// The whole rows of `rect` filled with an opaque color, within a clip
+    /// that is a box: each pixel between its sides set, the ones its sides
+    /// cross as much as they are covered, in quarters, as tiny-skia
+    /// smooths them.
+    pub(crate) fn fill_rows(&mut self, rect: Rect, color: Color) {
+        let (columns, rows) = self.pixels_in(self.clip_rect());
+        let rows = rows.start.max(rect.y as usize)..rows.end.min(rect.bottom().max(0.0) as usize);
+        let most = self.width() as f32 * 4.0;
+        let quarters = |edge: f32| (edge * 4.0).round().clamp(0.0, most) as usize;
+        let (left, right) = (quarters(rect.x), quarters(rect.right()));
+        let whole = left.div_ceil(4).max(columns.start)..(right / 4).min(columns.end);
+        // The pixels its sides cross, and the quarters of each it covers.
+        let sides = [(left / 4, (4 - left % 4) % 4), (right / 4, right % 4)];
+        let pixel = [color.red, color.green, color.blue, 255];
+        let stride = self.width() as usize * 4;
+        for row in self.rgba_mut().chunks_exact_mut(stride).take(rows.end).skip(rows.start) {
+            let row = row.as_chunks_mut::<4>().0;
+            if !whole.is_empty() {
+                row[whole.clone()].fill(pixel);
+            }
+            for (at, covered) in sides {
+                if covered > 0 && columns.contains(&at) {
+                    over_quarters(&mut row[at], pixel, covered);
+                }
+            }
+        }
+    }
+
     /// A path filled with a paint, within the clip.
     pub(crate) fn fill_path(&mut self, path: &Path, paint: &Paint<'_>, rule: FillRule) {
-        let mask = self.clips.last().map(|clip| &clip.mask);
-        self.pixmap.fill_path(path, paint, rule, Transform::identity(), mask);
+        let bounds = path.bounds();
+        let bounds = Rect::new(bounds.x(), bounds.y(), bounds.width(), bounds.height());
+        self.within_clip(bounds, |pixels, moved, mask| {
+            pixels.fill_path(path, paint, rule, moved, mask);
+        });
     }
 
     /// A picture drawn through `transform`, within the clip.
@@ -204,14 +269,83 @@ impl Canvas {
         paint: PixmapPaint,
         transform: Transform,
     ) {
-        let mask = self.clips.last().map(|clip| &clip.mask);
-        self.pixmap.draw_pixmap(0, 0, pixmap.as_ref(), &paint, transform, mask);
+        let size = (pixmap.width() as f32, pixmap.height() as f32);
+        let Some(bounds) = tiny_skia::Rect::from_xywh(0.0, 0.0, size.0, size.1)
+            .and_then(|whole| whole.transform(transform))
+        else {
+            return;
+        };
+        let bounds = Rect::new(bounds.x(), bounds.y(), bounds.width(), bounds.height());
+        self.within_clip(bounds, |pixels, moved, mask| {
+            pixels.draw_pixmap(0, 0, pixmap.as_ref(), &paint, transform.post_concat(moved), mask);
+        });
+    }
+
+    /// `draw` given the rows that what is within `bounds` may change, how
+    /// far up the canvas they are, and the clip as a mask of them, when
+    /// `bounds` reach past its sides or its corners are rounded. Nothing
+    /// is drawn when the clip leaves nothing of `bounds`.
+    fn within_clip(
+        &mut self,
+        bounds: Rect,
+        draw: impl FnOnce(&mut PixmapMut<'_>, Transform, Option<&Mask>),
+    ) {
+        let (columns, rows) = self.pixels_in(self.clip_rect());
+        // A pixel more, for what is smoothed at the edges.
+        let top = rows.start.max((bounds.y.floor() - 1.0).max(0.0) as usize);
+        let bottom = rows.end.min((bounds.bottom().ceil() + 1.0).max(0.0) as usize);
+        let beside = bounds.x >= columns.end as f32 || bounds.right() <= columns.start as f32;
+        if top >= bottom || columns.is_empty() || beside {
+            return;
+        }
+        let moved = Transform::from_translate(0.0, -(top as f32));
+        let inside = bounds.x >= columns.start as f32 && bounds.right() <= columns.end as f32;
+        let mask = (!inside || self.clip_is_rounded())
+            .then(|| self.mask(columns, bottom - top, moved))
+            .flatten();
+        let width = self.width();
+        let stride = width as usize * 4;
+        let data = &mut self.rgba_mut()[top * stride..bottom * stride];
+        if let Some(mut pixels) = PixmapMut::from_bytes(data, width, (bottom - top) as u32) {
+            draw(&mut pixels, moved, mask.as_ref());
+        }
+    }
+
+    /// The clips in force as a mask `height` rows high, the canvas `moved`
+    /// up to them: `columns` of them, less what rounded corners leave out.
+    fn mask(&self, columns: Range<usize>, height: usize, moved: Transform) -> Option<Mask> {
+        let mut mask = Mask::new(self.width(), height as u32)?;
+        for row in mask.data_mut().chunks_exact_mut(self.width() as usize) {
+            row[columns.clone()].fill(255);
+        }
+        for (rect, corners) in self.clips.iter().filter_map(|clip| clip.rounded) {
+            let mut builder = PathBuilder::new();
+            crate::shapes::push_rounded_rect(&mut builder, rect, corners);
+            if let Some(path) = builder.finish() {
+                mask.intersect_path(&path, FillRule::Winding, true, moved);
+            }
+        }
+        Some(mask)
+    }
+
+    /// The columns and the rows of the pixels whose middles are in `rect`.
+    pub(crate) fn pixels_in(&self, rect: Rect) -> (Range<usize>, Range<usize>) {
+        let span = |from: f32, to: f32, most: u32| {
+            let at = |edge: f32| (edge - 0.5).ceil().clamp(0.0, most as f32) as usize;
+            at(from)..at(to).max(at(from))
+        };
+        let rows = span(rect.y, rect.bottom(), self.height());
+        (span(rect.x, rect.right(), self.width()), rows)
     }
 }
 
-fn rect_path(rect: Rect) -> Option<Path> {
-    let rect = tiny_skia::Rect::from_xywh(rect.x, rect.y, rect.width, rect.height)?;
-    Some(PathBuilder::from_rect(rect))
+/// An opaque color over a pixel it covers `quarters` quarters of.
+fn over_quarters(under: &mut [u8; 4], color: [u8; 4], quarters: usize) {
+    let covered = quarters as u32 * 64;
+    for (under, over) in under.iter_mut().zip(color) {
+        let mixed = u32::from(over) * covered + u32::from(*under) * (256 - covered);
+        *under = ((mixed + 128) >> 8) as u8;
+    }
 }
 
 #[cfg(test)]
@@ -228,6 +362,56 @@ mod tests {
         assert_eq!(canvas.pixel(0, 0), Some(Color::WHITE), "the corner is outside");
         assert_eq!(canvas.pixel(20, 20), Some(Color::BLACK));
         assert_eq!(canvas.pixel(0, 20), Some(Color::BLACK), "an edge's middle is inside");
+    }
+
+    #[test]
+    fn pixels_move_within_their_area_and_no_others() {
+        let mut canvas = Canvas::new(4, 4);
+        canvas.shade_each(|x, y| Color::rgb(x * 16 + y));
+        let area = Rect::new(1.0, 1.0, 3.0, 3.0);
+        canvas.shift(area, (0, -1));
+        assert_eq!(canvas.pixel(2, 1), Some(Color::rgb(2 * 16 + 2)), "from the row under it");
+        assert_eq!(canvas.pixel(2, 0), Some(Color::rgb(2 * 16)), "outside, as it was");
+        assert_eq!(canvas.pixel(0, 1), Some(Color::rgb(1)), "outside, as it was");
+        canvas.shift(area, (0, 1));
+        assert_eq!(canvas.pixel(2, 2), Some(Color::rgb(2 * 16 + 2)), "back again");
+        canvas.shift(area, (1, 0));
+        assert_eq!(canvas.pixel(3, 2), Some(Color::rgb(2 * 16 + 2)));
+        assert_eq!(canvas.pixel(0, 2), Some(Color::rgb(2)), "outside, as it was");
+    }
+
+    #[test]
+    fn a_box_filled_by_rows_is_as_one_smoothed_whole() {
+        for rect in [
+            Rect::new(3.0, 2.0, 30.0, 34.0),
+            Rect::new(3.25, 2.5, 30.5, 33.75),
+            Rect::new(-4.0, -3.5, 60.0, 60.0),
+        ] {
+            let (mut by_rows, mut smoothed) = (Canvas::new(40, 40), Canvas::new(40, 40));
+            for canvas in [&mut by_rows, &mut smoothed] {
+                canvas.clear(Color::WHITE);
+                canvas.push_clip(Rect::new(1.0, 1.0, 37.0, 37.0));
+            }
+            by_rows.fill(rect, 6.0, Color::rgb(0x20_40_80));
+            let mut builder = PathBuilder::new();
+            crate::shapes::push_rounded_rect(&mut builder, rect, Corners::all(6.0));
+            let mut paint = Paint { anti_alias: true, ..Paint::default() };
+            paint.set_color(Color::rgb(0x20_40_80).to_skia());
+            smoothed.fill_path(&builder.finish().unwrap(), &paint, FillRule::Winding);
+            let off = by_rows.rgba().iter().zip(smoothed.rgba()).map(|(a, b)| a.abs_diff(*b)).max();
+            assert!(off <= Some(2), "{rect:?}: {off:?}");
+        }
+    }
+
+    #[test]
+    fn a_stamp_is_of_the_pixels_until_anything_is_drawn() {
+        let mut canvas = Canvas::new(2, 2);
+        assert_eq!(canvas.stamp(), None);
+        let named = canvas.name();
+        assert_eq!(canvas.stamp(), Some(named));
+        canvas.fill(canvas.bounds(), 0.0, Color::WHITE);
+        assert_eq!(canvas.stamp(), None);
+        assert_ne!(canvas.name(), named);
     }
 
     #[test]

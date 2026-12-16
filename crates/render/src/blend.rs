@@ -14,11 +14,9 @@ pub(crate) struct Mask<'a> {
 /// canvas's clip is left out.
 pub(crate) fn blend_mask(canvas: &mut Canvas, mask: &Mask<'_>, left: i32, top: i32, color: Color) {
     let width = canvas.width() as i32;
-    let clip = canvas.clip_rect();
-    let clip_x = (clip.x.ceil() as i32)..(clip.right().floor() as i32);
-    let clip_y = (clip.y.ceil() as i32)..(clip.bottom().floor() as i32);
-    let columns = left.max(clip_x.start)..(left + mask.width as i32).min(clip_x.end);
-    let rows = top.max(clip_y.start)..(top + mask.height as i32).min(clip_y.end);
+    let (clip_x, clip_y) = canvas.pixels_in(canvas.clip_rect());
+    let columns = left.max(clip_x.start as i32)..(left + mask.width as i32).min(clip_x.end as i32);
+    let rows = top.max(clip_y.start as i32)..(top + mask.height as i32).min(clip_y.end as i32);
     if columns.is_empty() || rows.is_empty() {
         return;
     }

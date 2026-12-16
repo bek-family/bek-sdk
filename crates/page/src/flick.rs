@@ -17,8 +17,11 @@ const SLOWING: Duration = Duration::from_millis(325);
 /// pixels a second.
 const SLOWEST: f32 = 30.0;
 const FASTEST: f32 = 8000.0;
-/// How often it moves: a frame of a 60 Hz screen.
-const FRAME: Duration = Duration::from_millis(16);
+/// How often it moves: a frame of a 120 Hz screen.
+const FRAME: Duration = Duration::from_millis(8);
+/// How long before a move told the finger began it: as often as a screen
+/// tells of a finger.
+const TOLD: Duration = Duration::from_millis(8);
 /// The most moves kept.
 const KEPT: usize = 16;
 
@@ -61,8 +64,8 @@ impl Flick {
             ((x + by.0, y + by.1), first.min(*when))
         });
         self.moves.clear();
-        // The time the moves took: from the first's start, a frame before it.
-        let took = (now.duration_since(first) + FRAME).as_secs_f32();
+        // The time the moves took: from the first's start, before it was told.
+        let took = (now.duration_since(first) + TOLD).as_secs_f32();
         let pace = (moved.0 / took, moved.1 / took);
         let speed = pace.0.hypot(pace.1) / scale.max(f32::EPSILON);
         self.moving = (speed >= SLOWEST * 4.0).then(|| {
@@ -127,8 +130,8 @@ mod tests {
             (gone, last_step) = (gone + by, by);
             assert!(flick.next_frame().is_none_or(|next| next == now + FRAME));
         }
-        // About its pace (20 a frame, 1250 a second) times its slowing.
-        assert!((250.0..450.0).contains(&gone), "{gone}");
+        // About its pace (20 a frame, 2500 a second) times its slowing.
+        assert!((500.0..900.0).contains(&gone), "{gone}");
         assert!(!flick.is_moving());
     }
 
