@@ -32,6 +32,8 @@ mod world {
         // `export!` is the apps' to call, from their own crates.
         pub_export_macro: true,
         default_bindings_module: "bek_sdk",
+        // For an app to see whether what it was told has changed.
+        additional_derives: [PartialEq],
     });
 }
 
