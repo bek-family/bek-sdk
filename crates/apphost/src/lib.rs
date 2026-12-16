@@ -43,7 +43,7 @@ pub use state::{AlarmRequest, AlarmState, CatalogEntry, Context, Notice};
 pub use storage::flush as flush_stores;
 pub use store::{
     Activity, Banner, DeviceKind, Listed, Shelf, Stage, StoreAsk, StoreJob, StorePage,
-    StorePicture, StoreView,
+    StorePicture, StoreShown, StoreView,
 };
 pub use system::{AnimationSpeed, System, SystemAsk, WifiNetwork};
 pub use wasmtime::Engine;
@@ -387,11 +387,22 @@ impl App {
         self.store.data_mut().store = store;
     }
 
-    /// The repository's picture of `file`, which its Store app asked for
-    /// ([`StoreAsk::Picture`]), PNG or JPEG; an update asked for, for it to
-    /// be shown.
-    pub fn give_store_picture(&mut self, file: &str, bytes: &[u8]) {
-        self.store.data_mut().store_pictures.came(file, bytes);
+    /// A picture its Store app asked for ([`StoreAsk::Picture`]), as
+    /// [`StoreShown::read`] read it, or none when it did not come; an
+    /// update asked for, for it to be shown.
+    pub fn give_store_picture(&mut self, asked: &StoreShown, picture: Option<Bitmap>) {
+        let state = self.store.data_mut();
+        let handle = picture.map(|picture| state.images.insert(picture));
+        state.store_pictures.came(asked, handle);
+        if handle.is_some() {
+            self.refresh();
+        }
+    }
+
+    /// The repository reached again: its pictures that did not come asked
+    /// for again as they are shown.
+    pub fn retry_store_pictures(&mut self) {
+        self.store.data_mut().store_pictures.forget_missing();
         self.refresh();
     }
 

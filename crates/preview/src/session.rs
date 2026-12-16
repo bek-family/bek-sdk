@@ -421,8 +421,8 @@ fn answer_store(app: &mut App, store: Option<&mut Store>, log: &mut Log) {
         return;
     };
     for ask in asks {
-        if let Some((file, bytes)) = store.answer(&ask) {
-            app.give_store_picture(&file, &bytes);
+        if let Some((asked, picture)) = store.answer(&ask) {
+            app.give_store_picture(&asked, picture);
         } else {
             log.push(Source::App, format!("store: {ask:?}"));
         }

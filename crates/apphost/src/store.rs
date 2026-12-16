@@ -86,9 +86,8 @@ pub enum StoreAsk {
     Refresh,
     Install(String),
     Uninstall(String),
-    /// The picture of this file of the repository's, for
-    /// [`crate::App::give_store_picture`].
-    Picture(String),
+    /// A picture of the repository's, for [`crate::App::give_store_picture`].
+    Picture(StoreShown),
     Open(String),
     AddToHome(String),
     Allow {
@@ -100,30 +99,43 @@ pub enum StoreAsk {
     Browse(String),
 }
 
-/// The repository's pictures the Store app shows: each as it came, by its
-/// file, and its number at each width it is shown at.
+/// A picture of the repository's the Store app shows, at a width.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Shown {
+    Asked,
+    /// It did not come: not asked for again until
+    /// [`StorePictures::forget_missing`].
+    Missing,
+    At(u32),
+}
+
+/// The repository's pictures the Store app shows, by their file and the
+/// width of the page's pixels each is shown at.
 pub struct StorePictures {
-    came: HashMap<String, Option<image::RgbaImage>>,
-    shown: HashMap<(String, u32), u32>,
+    shown: HashMap<(String, u32), Shown>,
     /// How many of the screen's pixels a pixel of the page is.
     density: f32,
 }
 
 impl Default for StorePictures {
     fn default() -> Self {
-        Self { came: HashMap::new(), shown: HashMap::new(), density: 1.0 }
+        Self { shown: HashMap::new(), density: 1.0 }
     }
 }
 
 impl StorePictures {
-    /// The picture of `file` came as `bytes`; none when it cannot be read.
-    pub fn came(&mut self, file: &str, bytes: &[u8]) {
-        let read = image::load_from_memory(bytes).map(image::DynamicImage::into_rgba8).ok();
-        self.came.insert(file.to_owned(), read);
+    /// `picture`'s number, `handle`, or none when it did not come.
+    pub fn came(&mut self, picture: &StoreShown, handle: Option<u32>) {
+        let StoreShown { file, width, pixels } = picture;
+        // One asked for before the density changed is not shown.
+        if *pixels == self.pixels(*width) {
+            let shown = handle.map_or(Shown::Missing, Shown::At);
+            self.shown.insert((file.clone(), *width), shown);
+        }
     }
 
     /// The page's pixels are `density` of the screen's from now on:
-    /// whether that is new, and each picture to be made again for it.
+    /// whether that is new, and each picture to be asked for again.
     pub fn set_density(&mut self, density: f32) -> bool {
         let new = (self.density - density).abs() > f32::EPSILON;
         if new {
@@ -132,17 +144,41 @@ impl StorePictures {
         }
         new
     }
+
+    /// Those that did not come asked for again when next shown.
+    pub fn forget_missing(&mut self) {
+        self.shown.retain(|_, shown| *shown != Shown::Missing);
+    }
+
+    fn pixels(&self, width: u32) -> u32 {
+        (width as f32 * self.density).round() as u32
+    }
 }
 
-/// `picture` as it looks best `width` of the screen's pixels wide: made
-/// smaller with care, never larger.
-fn sized(picture: &image::RgbaImage, width: u32) -> image::RgbaImage {
-    if width >= picture.width() {
-        return picture.clone();
+/// A picture the Store app asked for: the repository's file, the width it
+/// is shown at in the page's pixels, and how many of the screen's that is.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct StoreShown {
+    pub file: String,
+    pub width: u32,
+    pub pixels: u32,
+}
+
+impl StoreShown {
+    /// The picture in `bytes`, PNG or JPEG, as it looks best as wide as it
+    /// is shown: made smaller with care, never larger. It takes a while:
+    /// done on a thread of the embedder's, and given to
+    /// [`crate::App::give_store_picture`].
+    #[must_use]
+    pub fn read(&self, bytes: &[u8]) -> Option<render::Bitmap> {
+        let picture = image::load_from_memory(bytes).ok()?.into_rgba8();
+        if self.pixels >= picture.width() {
+            return bitmap(picture).ok();
+        }
+        let height = picture.height() as f32 * self.pixels as f32 / picture.width() as f32;
+        let (width, height) = (self.pixels.max(1), (height.round() as u32).max(1));
+        bitmap(image::imageops::resize(&picture, width, height, FilterType::CatmullRom)).ok()
     }
-    let height = picture.height() as f32 * width as f32 / picture.width() as f32;
-    let height = (height.round() as u32).max(1);
-    image::imageops::resize(picture, width.max(1), height, FilterType::CatmullRom)
 }
 
 impl AppState {
@@ -208,27 +244,18 @@ impl Host for AppState {
         if !self.may("store") || file.len() > MAX_ADDRESS {
             return Ok(None);
         }
-        let Some(came) = self.store_pictures.came.get(&file) else {
-            if self.requests.store.len() < MAX_ASKS {
-                // Asked for once: there, but not come, until it is given.
-                self.store_pictures.came.insert(file.clone(), None);
-                self.requests.store.push(StoreAsk::Picture(file));
+        let width = width.min(MAX_WIDTH);
+        let key = (file.clone(), width);
+        match self.store_pictures.shown.get(&key) {
+            Some(Shown::At(handle)) => return Ok(Some(*handle)),
+            None if self.requests.store.len() < MAX_ASKS => {
+                let pixels = self.store_pictures.pixels(width);
+                self.store_pictures.shown.insert(key, Shown::Asked);
+                self.requests.store.push(StoreAsk::Picture(StoreShown { file, width, pixels }));
             }
-            return Ok(None);
-        };
-        let key = (file, width.min(MAX_WIDTH));
-        if let Some(handle) = self.store_pictures.shown.get(&key) {
-            return Ok(Some(*handle));
+            _ => {}
         }
-        let Some(picture) = came else {
-            return Ok(None);
-        };
-        let wide = (key.1 as f32 * self.store_pictures.density).round() as u32;
-        let handle = bitmap(sized(picture, wide)).map(|bitmap| self.images.insert(bitmap)).ok();
-        if let Some(handle) = handle {
-            self.store_pictures.shown.insert(key, handle);
-        }
-        Ok(handle)
+        Ok(None)
     }
 
     fn jobs(&mut self) -> wasmtime::Result<Vec<StoreJob>> {
@@ -293,18 +320,34 @@ mod tests {
     #[test]
     fn a_picture_is_asked_for_once_and_shown_at_the_width_it_is_wanted() {
         let mut state = state(&["store"]);
+        state.store_pictures.set_density(2.0);
         assert_eq!(state.show("a.png".into(), 2).unwrap(), None);
         assert_eq!(state.show("a.png".into(), 2).unwrap(), None);
-        assert_eq!(state.requests.store, [StoreAsk::Picture("a.png".into())]);
-        state.store_pictures.came("a.png", &png());
-        let small = state.show("a.png".into(), 2).unwrap().unwrap();
-        assert_eq!(state.images.size(small), Some((2.0, 1.0)));
-        assert_eq!(state.show("a.png".into(), 2).unwrap(), Some(small));
-        assert!(state.store_pictures.set_density(2.0));
-        let sharp = state.show("a.png".into(), 2).unwrap().unwrap();
-        assert_eq!(state.images.size(sharp), Some((4.0, 2.0)));
-        let whole = state.show("a.png".into(), 100).unwrap().unwrap();
-        assert_eq!(state.images.size(whole), Some((8.0, 4.0)), "never larger than it is");
+        let asked = StoreShown { file: "a.png".into(), width: 2, pixels: 4 };
+        assert_eq!(state.requests.store, [StoreAsk::Picture(asked.clone())]);
+        let picture = asked.read(&png()).unwrap();
+        assert_eq!((picture.width(), picture.height()), (4, 2), "sharp on the screen");
+        let handle = state.images.insert(picture);
+        state.store_pictures.came(&asked, Some(handle));
+        assert_eq!(state.show("a.png".into(), 2).unwrap(), Some(handle));
+        let large = StoreShown { pixels: 100, ..asked.clone() }.read(&png()).unwrap();
+        assert_eq!(large.width(), 8, "never larger than it is");
+        assert!(asked.read(b"no picture").is_none());
+    }
+
+    #[test]
+    fn a_picture_that_did_not_come_is_asked_for_again_only_when_told() {
+        let mut state = state(&["store"]);
+        state.show("a.png".into(), 2).unwrap();
+        let StoreAsk::Picture(asked) = state.requests.store.remove(0) else {
+            panic!("a picture is asked for");
+        };
+        state.store_pictures.came(&asked, None);
+        state.show("a.png".into(), 2).unwrap();
+        assert_eq!(state.requests.store, []);
+        state.store_pictures.forget_missing();
+        state.show("a.png".into(), 2).unwrap();
+        assert_eq!(state.requests.store, [StoreAsk::Picture(asked)]);
     }
 
     #[test]

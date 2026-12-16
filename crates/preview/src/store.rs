@@ -6,8 +6,9 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use apphost::{DeviceKind, StoreAsk, StoreView};
+use apphost::{DeviceKind, StoreAsk, StoreShown, StoreView};
 use package::Index;
+use render::Bitmap;
 
 /// The store, as its folder and what was asked of it left it.
 pub struct Store {
@@ -38,14 +39,12 @@ impl Store {
     }
 
     /// `ask` done: the picture it asked for, when it did.
-    pub fn answer(&mut self, ask: &StoreAsk) -> Option<(String, Vec<u8>)> {
+    pub fn answer(&mut self, ask: &StoreAsk) -> Option<(StoreShown, Option<Bitmap>)> {
         match ask {
-            StoreAsk::Picture(file) => {
-                let within = !file.contains("..") && !file.starts_with('/');
-                return fs::read(self.folder.join(file))
-                    .ok()
-                    .filter(|_| within)
-                    .map(|bytes| (file.clone(), bytes));
+            StoreAsk::Picture(asked) => {
+                let within = !asked.file.contains("..") && !asked.file.starts_with('/');
+                let bytes = within.then(|| fs::read(self.folder.join(&asked.file)).ok()).flatten();
+                return Some((asked.clone(), bytes.and_then(|bytes| asked.read(&bytes))));
             }
             StoreAsk::Install(name) => self.install(name, None),
             StoreAsk::Uninstall(name) => {
