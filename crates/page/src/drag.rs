@@ -1,5 +1,7 @@
 //! A finger moving on a page. Its first move decides what it does: put
-//! down on a slider, it slides it; up or down, it scrolls what is under it;
+//! down on a slider, it slides it; up or down, it scrolls what is under it
+//! up or down, and sideways, sideways — that way only, whatever way the
+//! finger goes after, as a phone's pages scroll;
 //! sideways over an element that listens for swipes (a row to swipe away,
 //! a photo to swipe to the next one), it moves that element with it, and
 //! swipes it when lifted far enough along.
@@ -13,28 +15,43 @@ use crate::Viewport;
 /// it goes back.
 const SWIPE_SHARE: f32 = 1.0 / 3.0;
 
+/// The way a finger scrolls what it was put down on, from its first move
+/// until it is lifted.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Way {
+    Sideways,
+    UpAndDown,
+}
+
+impl Way {
+    /// What of a move by `by` is this way.
+    #[must_use]
+    pub fn of(self, by: (f32, f32)) -> (f32, f32) {
+        match self {
+            Way::Sideways => (by.0, 0.0),
+            Way::UpAndDown => (0.0, by.1),
+        }
+    }
+}
+
 /// What a finger moving on a page does.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub enum Drag {
     /// Put down; not moved yet.
     #[default]
     Begun,
-    Scrolling,
+    /// Scrolling what is under `at`, where it was put down, one way.
+    Scrolling { at: (f32, f32), way: Way },
     /// Moving `element` sideways, by `moved` so far.
-    Swiping {
-        element: NodeId,
-        moved: f32,
-    },
+    Swiping { element: NodeId, moved: f32 },
     /// Sliding the slider `element`, last to `x` in the page's pixels.
-    Sliding {
-        element: NodeId,
-        x: f32,
-    },
+    Sliding { element: NodeId, x: f32 },
 }
 
 impl Drag {
     /// The finger, now at `at` on the screen, moved by `by` since its last
-    /// move (since it was put down, the first time): what is under it
+    /// move (since it was put down, the first time, all the way it went
+    /// until it was a drag, which says the way it goes): what is under it
     /// scrolled, or the element it swipes moved with it. Whether the page
     /// changed.
     pub fn moved(
@@ -49,8 +66,10 @@ impl Drag {
             *self = begun(document, viewport, fonts, at, by);
         }
         match self {
-            Drag::Begun | Drag::Scrolling => {
-                crate::scroll_at(document, viewport, at, (-by.0, -by.1))
+            Drag::Begun => false,
+            Drag::Scrolling { at, way } => {
+                let (dx, dy) = way.of(by);
+                crate::scroll_at(document, viewport, *at, (-dx, -dy))
             }
             Drag::Sliding { element, x } => {
                 *x = viewport.to_page(at.0, at.1).0;
@@ -72,7 +91,7 @@ impl Drag {
         let (element, moved) = match std::mem::take(self) {
             Drag::Swiping { element, moved } => (element, moved),
             Drag::Sliding { element, x } => return crate::slide::slide(document, element, x, true),
-            Drag::Begun | Drag::Scrolling => return false,
+            Drag::Begun | Drag::Scrolling { .. } => return false,
         };
         document.shift = None;
         let width = document.last_layout().and_then(|layout| layout.rect_of(element));
@@ -104,11 +123,12 @@ fn begun(
         return Drag::Sliding { element, x: page_x };
     }
     if by.0.abs() <= by.1.abs() {
-        return Drag::Scrolling;
+        return Drag::Scrolling { at: from, way: Way::UpAndDown };
     }
+    let sideways = Drag::Scrolling { at: from, way: Way::Sideways };
     under
         .and_then(|under| listening(document, under, "swipe"))
-        .map_or(Drag::Scrolling, |element| Drag::Swiping { element, moved: 0.0 })
+        .map_or(sideways, |element| Drag::Swiping { element, moved: 0.0 })
 }
 
 /// `from`, or the nearest element around it, that listens for `kind`.
@@ -214,12 +234,53 @@ mod tests {
         let (mut document, _) = page();
         let (mut drag, fonts) = (Drag::default(), &mut Fonts::new());
         assert!(drag.moved(&mut document, viewport(), fonts, (100.0, 10.0), (5.0, -30.0)));
-        assert_eq!(drag, Drag::Scrolling);
+        assert!(matches!(drag, Drag::Scrolling { way: Way::UpAndDown, .. }));
         drag.moved(&mut document, viewport(), fonts, (40.0, 10.0), (-60.0, 0.0));
         assert_eq!(document.shift, None, "it scrolls until it is lifted");
         assert!(!drag.released(&mut document));
         let mut drag = Drag::default();
         drag.moved(&mut document, viewport(), fonts, (40.0, 50.0), (-60.0, 0.0));
-        assert_eq!(drag, Drag::Scrolling, "Two does not listen");
+        assert!(matches!(drag, Drag::Scrolling { way: Way::Sideways, .. }), "Two does not listen");
+    }
+
+    /// A page that scrolls up and down, a strip on it that scrolls
+    /// sideways and whose content is higher than it; the page's and the
+    /// strip's ids.
+    fn shelves() -> (Document, NodeId, NodeId) {
+        let mut document = Document::new();
+        let markup = "<div id='page'><div id='strip'><p></p><p></p></div><i></i></div>";
+        document.set_markup(dom::ROOT, markup).unwrap().unwrap();
+        let sheet = "body { margin: 0; } #page { height: 100px; overflow-y: auto; } \
+                     #strip { display: flex; height: 50px; overflow-x: auto; } \
+                     p { width: 300px; height: 90px; margin: 0; flex-shrink: 0; } \
+                     i { display: block; height: 400px; }";
+        document.add_stylesheet(sheet).unwrap();
+        let [page, strip] = ["page", "strip"].map(|id| document.element_by_id(id).unwrap());
+        draw(&mut document, viewport(), &mut Canvas::new(200, 100), &mut Fonts::new(), &images());
+        (document, page, strip)
+    }
+
+    #[test]
+    fn a_finger_scrolls_one_way_until_it_is_lifted() {
+        let (mut document, page, strip) = shelves();
+        let fonts = &mut Fonts::new();
+        let mut drag = Drag::default();
+        // Up, from the strip: the page goes, however the finger strays.
+        for by in [(3.0, -12.0), (-20.0, -10.0), (-25.0, 2.0)] {
+            drag.moved(&mut document, viewport(), fonts, (100.0, 25.0), by);
+        }
+        assert_eq!(document.scroll.get(&page), Some(&(0.0, 20.0)));
+        assert_eq!(document.scroll.get(&strip), None, "neither way");
+        drag.released(&mut document);
+        // Sideways on the strip: the strip goes, also once the finger is
+        // off it.
+        document.scroll.clear();
+        let mut at = (150.0, 25.0);
+        for by in [(-12.0, 4.0), (-30.0, 40.0), (-30.0, 25.0)] {
+            at = (at.0 + by.0, at.1 + by.1);
+            drag.moved(&mut document, viewport(), fonts, at, by);
+        }
+        assert_eq!(document.scroll.get(&strip), Some(&(72.0, 0.0)));
+        assert_eq!(document.scroll.get(&page), None);
     }
 }

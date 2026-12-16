@@ -18,7 +18,7 @@ mod text;
 pub use again::Drawn;
 /// The element tree an app builds and edits through the `dom` interface.
 pub use bek_dom as dom;
-pub use drag::Drag;
+pub use drag::{Drag, Way};
 pub use edit::{Ability, Action, BLINK, Editor, Erase, Motion};
 pub use flick::Flick;
 pub use images::Images;
@@ -194,7 +194,7 @@ pub fn on_screen(document: &Document, id: NodeId, viewport: Viewport) -> Option<
     let mut around = document.parent(id);
     while let Some(container) = around {
         if let Some(&(sx, sy)) = document.scroll.get(&container) {
-            let (most_x, most_y) = bek_dom::paint::max_scroll(layout, container);
+            let (most_x, most_y) = document.max_scroll(container);
             left -= sx.clamp(0.0, most_x);
             top -= sy.clamp(0.0, most_y);
         }
