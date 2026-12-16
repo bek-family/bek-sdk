@@ -10,7 +10,7 @@ use std::time::Instant;
 
 use bek_dom::Document;
 use bek_dom::paint::Item;
-use render::{Canvas, Color, Fonts, Rect};
+use render::{Canvas, Cells, Color, Fonts, Rect};
 
 use crate::bounds::{bounds, moved_by};
 use crate::painter::Painter;
@@ -31,6 +31,25 @@ const END: f32 = 1.0e7;
 #[derive(Default)]
 pub struct Drawn {
     last: Option<Last>,
+    /// Whether another keeps the page as it was drawn, the canvas only what
+    /// is drawn now ([`Drawn::kept_elsewhere`]).
+    elsewhere: bool,
+}
+
+/// What drawing a page again changed: what moved as it was, and then where
+/// the canvas holds it anew.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Change {
+    pub moved: Option<(Cells, (i32, i32))>,
+    pub places: Vec<Cells>,
+}
+
+impl Change {
+    /// All of `canvas`, anew.
+    #[must_use]
+    pub fn whole(canvas: &Canvas) -> Self {
+        Self { moved: None, places: vec![canvas.cells(canvas.bounds())] }
+    }
 }
 
 struct Last {
@@ -50,6 +69,15 @@ struct Look {
 }
 
 impl Drawn {
+    /// A page another keeps as it is drawn — a screen's own memory, which
+    /// moves it faster than the canvas could: the canvas then holds only
+    /// the places drawn last, for the other to take, and what moves is
+    /// moved by it alone, as each [`Change`] says.
+    #[must_use]
+    pub fn kept_elsewhere() -> Self {
+        Self { last: None, elsewhere: true }
+    }
+
     /// The page drawn on `canvas`, over `ground`, which the rest of the
     /// canvas is too: whole, or, when the canvas is as this left it, where
     /// the page changed since. The field in focus is drawn with the
@@ -61,7 +89,7 @@ impl Drawn {
         (canvas, fonts, images): (&mut Canvas, &mut Fonts, &Images),
         editor: Option<(&mut Editor, Instant)>,
         ground: Color,
-    ) {
+    ) -> Change {
         lay_out(document, viewport, fonts, images);
         let items = listed(document, viewport.factor());
         let (text, pictures) = (fonts.text_scale(), images.replaced());
@@ -70,15 +98,22 @@ impl Drawn {
         let kept = self.last.take();
         let kept = kept.filter(|kept| canvas.stamp() == Some(kept.stamp) && kept.look == look);
         let changes = kept.and_then(|kept| Changes::of(&kept.items, &items, viewport));
+        let mut change = Change::default();
         let places = if let Some(changes) = changes {
             if let Some(moved) = changes.moved {
-                canvas.shift(moved.area, moved.by);
+                change.moved = Some((canvas.cells(moved.area), moved.by));
+                if !self.elsewhere {
+                    canvas.shift(moved.area, moved.by);
+                }
             }
             let edited = items.iter().filter(|item| is_field(item, field));
             let edited = edited.map(|item| bounds(item, viewport));
-            gathered(changes.places.into_iter().chain(edited), viewport.rect)
+            let places = gathered(changes.places.into_iter().chain(edited), viewport.rect);
+            change.places = places.iter().map(|place| canvas.cells(*place)).collect();
+            places
         } else {
             canvas.clear(ground);
+            change = Change::whole(canvas);
             vec![viewport.rect]
         };
         let (origin, scale) = ((viewport.rect.x, viewport.rect.y), viewport.factor());
@@ -93,6 +128,7 @@ impl Drawn {
         let same = canvas.stamp().filter(|_| places.is_empty());
         let stamp = same.unwrap_or_else(|| canvas.name());
         self.last = Some(Last { stamp, look, items });
+        change
     }
 }
 
@@ -343,6 +379,29 @@ mod tests {
                 let (most, many) = off(&canvas, &mut document, viewport);
                 assert!(many <= FEW, "scale {scale}, step {step}: {many} pixels {most} off");
             }
+        }
+    }
+
+    #[test]
+    fn a_page_kept_elsewhere_is_put_together_from_its_changes() {
+        let mut document = document();
+        let (mut canvas, mut kept) = (Canvas::new(300, 450), Canvas::new(300, 450));
+        let viewport = Viewport { scale: 1.5, ..Viewport::new(canvas.bounds(), false) };
+        let (mut fonts, images) = (Fonts::new(), Images::default());
+        let mut drawn = Drawn::kept_elsewhere();
+        for dy in [0.0, 12.0, 30.0, -8.0, 600.0, -20.0] {
+            crate::scroll_at(&mut document, viewport, (50.0, 150.0), (0.0, dy));
+            let parts = (&mut canvas, &mut fonts, &images);
+            let change = drawn.draw(&mut document, viewport, parts, None, GROUND);
+            if let Some((area, by)) = change.moved {
+                let area = [area.x, area.y, area.width, area.height].map(|side| side as f32);
+                kept.shift(Rect::new(area[0], area[1], area[2], area[3]), by);
+            }
+            for place in change.places {
+                kept.take(&canvas, place);
+            }
+            let (most, many) = off(&kept, &mut document, viewport);
+            assert!(many <= FEW, "after {dy}: {many} pixels {most} off");
         }
     }
 

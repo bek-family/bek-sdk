@@ -16,7 +16,7 @@ mod shapes;
 mod text;
 
 pub use bitmap::Bitmap;
-pub use canvas::Canvas;
+pub use canvas::{Canvas, Cells};
 pub use caret::CaretPlace;
 pub use color::Color;
 pub use geometry::Rect;

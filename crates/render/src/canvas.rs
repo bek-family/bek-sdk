@@ -24,6 +24,15 @@ pub struct Canvas {
     stamp: u64,
 }
 
+/// A box of whole pixels of a canvas.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Cells {
+    pub x: u32,
+    pub y: u32,
+    pub width: u32,
+    pub height: u32,
+}
+
 /// What may be drawn on: a box, and the rounded box it is the bounds of,
 /// when its corners are rounded.
 #[derive(Clone, Copy)]
@@ -132,6 +141,22 @@ impl Canvas {
         );
         self.rgba_mut().copy_from_slice(other.pixmap.data());
         self.stamp = other.stamp;
+    }
+
+    /// The pixels of `place` as `other`, a canvas of the same size, has
+    /// them.
+    ///
+    /// # Panics
+    ///
+    /// When the sizes differ, or `place` is not on them.
+    pub fn take(&mut self, other: &Self, place: Cells) {
+        assert_eq!((self.width(), self.height()), (other.width(), other.height()));
+        let stride = self.width() as usize * 4;
+        for row in place.y..place.y + place.height {
+            let from = row as usize * stride + place.x as usize * 4;
+            let taken = from..from + place.width as usize * 4;
+            self.rgba_mut()[taken.clone()].copy_from_slice(&other.rgba()[taken]);
+        }
     }
 
     /// Every pixel set to the color `shade` gives for its place, for a
@@ -326,6 +351,15 @@ impl Canvas {
             }
         }
         Some(mask)
+    }
+
+    /// The pixels whose middles are in `rect`: those a clip to it lets be
+    /// drawn.
+    #[must_use]
+    pub fn cells(&self, rect: Rect) -> Cells {
+        let (columns, rows) = self.pixels_in(rect);
+        let (x, y) = (columns.start as u32, rows.start as u32);
+        Cells { x, y, width: columns.len() as u32, height: rows.len() as u32 }
     }
 
     /// The columns and the rows of the pixels whose middles are in `rect`.

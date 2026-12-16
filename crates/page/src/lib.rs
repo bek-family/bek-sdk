@@ -15,7 +15,7 @@ mod ripple;
 mod slide;
 mod text;
 
-pub use again::Drawn;
+pub use again::{Change, Drawn};
 /// The element tree an app builds and edits through the `dom` interface.
 pub use bek_dom as dom;
 pub use drag::{Drag, Way};
