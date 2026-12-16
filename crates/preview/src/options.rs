@@ -19,6 +19,7 @@ options:
   --dark              the dark theme
   --locale <tag>      the phone's language (en-US)
   --text-size <n>     the text's size, in percent (100), as a phone's font size setting
+  --density <n>       the screen's pixels a pixel of the page is, in percent (100): 325
   --fixed-time        time stands still at the phone's test moment (always, for shot)
   --phone <file>      the phone's contacts, calls and messages, JSON (bek-preview's phone.rs)
   --place <lat,lon>   where the phone is, degrees north and east
@@ -135,7 +136,7 @@ fn read(arguments: &[String]) -> Result<Read, String> {
             "--files" => read.files = Some(value()?.into()),
             "--store" => read.store = Some(value()?.into()),
             "--installed" => read.installed.extend(value()?.split(',').map(str::to_owned)),
-            "--size" | "--locale" | "--text-size" | "--place" => {
+            "--size" | "--locale" | "--text-size" | "--place" | "--density" => {
                 described(&mut read, argument, value()?)?;
             }
             "--dark" => read.settings.dark = true,
@@ -156,6 +157,10 @@ fn described(read: &mut Read, option: &str, value: &str) -> Result<(), String> {
         "--size" => {
             (read.settings.width, read.settings.height) =
                 settings::size(value).ok_or(format!("{value}: a size is like 536x984"))?;
+        }
+        "--density" => {
+            let density = value.parse().ok().filter(|density| (50..=500).contains(density));
+            read.settings.density = density.ok_or(format!("{value}: a density is 50 to 500"))?;
         }
         "--locale" if settings::is_locale(value) => value.clone_into(&mut read.settings.locale),
         "--locale" => return Err(format!("{value} is not a language tag")),

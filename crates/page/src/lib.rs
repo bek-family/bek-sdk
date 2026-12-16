@@ -378,4 +378,28 @@ mod tests {
         let red = document.element_by_id("box").unwrap();
         assert_eq!(element_at(&mut document, viewport(), &mut fonts, (100.0, 60.0)), Some(red));
     }
+
+    #[test]
+    fn a_strip_of_pictures_stops_at_its_last_one_and_the_page_at_its_foot() {
+        let mut document = Document::new();
+        let cards = "<p><img src='1'></p>".repeat(5);
+        let markup = format!("<div id='page'><div id='strip'>{cards}</div><img src='1'></div>");
+        document.set_markup(dom::ROOT, &markup).unwrap().unwrap();
+        let sheet = "body { margin: 0; } #page { height: 100px; overflow-y: auto; } \
+                     #strip { display: flex; overflow-x: auto; } \
+                     p { width: 60px; margin: 0; flex-shrink: 0; } \
+                     img { display: block; width: 60px; height: 80px; object-fit: cover; }";
+        document.add_stylesheet(sheet).unwrap();
+        let [page, strip] = ["page", "strip"].map(|id| document.element_by_id(id).unwrap());
+        // Made for a screen of 3.25 pixels a pixel: far larger than its box.
+        let mut images = Images::default();
+        images.insert(render::Bitmap::from_rgba(195, 260, vec![255; 195 * 260 * 4]).unwrap());
+        let (mut canvas, mut fonts) = (Canvas::new(200, 100), Fonts::new());
+        let viewport = Viewport::new(Rect::new(0.0, 0.0, 200.0, 100.0), false);
+        draw(&mut document, viewport, &mut canvas, &mut fonts, &images);
+        scroll_at(&mut document, viewport, (50.0, 40.0), (9000.0, 0.0));
+        scroll_at(&mut document, viewport, (50.0, 40.0), (0.0, 9000.0));
+        assert_eq!(document.scroll.get(&strip), Some(&(100.0, 0.0)), "5 of 60, less 200");
+        assert_eq!(document.scroll.get(&page), Some(&(0.0, 60.0)), "2 of 80, less 100");
+    }
 }
