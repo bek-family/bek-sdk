@@ -166,7 +166,11 @@ impl Host for AppState {
 
 /// A PNG or JPEG decoded into a picture.
 fn decode(bytes: &[u8]) -> Result<Bitmap, String> {
-    let image = image::load_from_memory(bytes).map_err(|error| error.to_string())?.into_rgba8();
+    bitmap(image::load_from_memory(bytes).map_err(|error| error.to_string())?.into_rgba8())
+}
+
+/// `image` as a picture a page draws.
+pub(crate) fn bitmap(image: image::RgbaImage) -> Result<Bitmap, String> {
     let (width, height) = image.dimensions();
     Bitmap::from_rgba(width, height, image.into_raw()).ok_or_else(|| "an empty picture".to_owned())
 }

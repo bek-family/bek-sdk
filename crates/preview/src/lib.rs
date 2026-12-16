@@ -21,6 +21,7 @@ mod server;
 pub mod session;
 pub mod settings;
 mod shot;
+pub mod store;
 mod watch;
 
 use std::fs;
@@ -37,6 +38,7 @@ use crate::options::{AppOptions, Command};
 use crate::published::Shared;
 use crate::server::Server;
 use crate::session::{Identity, Origin, Session};
+use crate::store::Store;
 
 /// Does what `arguments` (the command line, the program's name left out)
 /// ask: the app served, or one screen shot.
@@ -114,12 +116,15 @@ pub fn origin(app: &AppOptions) -> Result<Origin, String> {
     let folder = written.and_then(|path| path.parent().map(Path::to_owned));
     let phone = phone::read(app.phone.as_deref(), app.place)?;
     let files = app.files.clone();
-    Ok(Origin { identity, data, needs, origins, canned: None, folder, phone, files })
+    let store = app.store.as_deref().map(|store| Store::open(store, language, &app.installed));
+    let store = store.transpose()?;
+    Ok(Origin { identity, data, needs, origins, canned: None, folder, phone, files, store })
 }
 
 /// Everything an app may need (the phone's world's interfaces say which),
 /// for one with no manifest.
-const ALL_NEEDS: [&str; 10] = [
+const ALL_NEEDS: [&str; 11] = [
+    "store",
     "storage",
     "notify",
     "background",

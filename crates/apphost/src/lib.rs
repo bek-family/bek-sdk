@@ -18,6 +18,7 @@ mod pick;
 mod state;
 mod storage;
 mod store;
+mod store_index;
 mod system;
 mod words;
 
@@ -40,7 +41,10 @@ pub use package::Manifest;
 pub use pick::{MAX_PICKED, PickAsk, Picked, copy_into};
 pub use state::{AlarmRequest, AlarmState, CatalogEntry, Context, Notice};
 pub use storage::flush as flush_stores;
-pub use store::{Activity, Listed, StoreAsk, StoreView};
+pub use store::{
+    Activity, Banner, DeviceKind, Listed, Shelf, Stage, StoreAsk, StoreJob, StorePage,
+    StorePicture, StoreView,
+};
 pub use system::{AnimationSpeed, System, SystemAsk, WifiNetwork};
 pub use wasmtime::Engine;
 
@@ -381,6 +385,22 @@ impl App {
     /// its `store` reads.
     pub fn set_store(&mut self, store: StoreView) {
         self.store.data_mut().store = store;
+    }
+
+    /// The repository's picture of `file`, which its Store app asked for
+    /// ([`StoreAsk::Picture`]), PNG or JPEG; an update asked for, for it to
+    /// be shown.
+    pub fn give_store_picture(&mut self, file: &str, bytes: &[u8]) {
+        self.store.data_mut().store_pictures.came(file, bytes);
+        self.refresh();
+    }
+
+    /// How many of the screen's pixels a pixel of its page is, for the
+    /// repository's pictures to be sharp on it.
+    pub fn set_store_density(&mut self, density: f32) {
+        if self.store.data_mut().store_pictures.set_density(density) {
+            self.refresh();
+        }
     }
 
     /// What it asked of the phone's Wi-Fi, its updates and a factory reset

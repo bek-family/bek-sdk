@@ -23,6 +23,8 @@ options:
   --phone <file>      the phone's contacts, calls and messages, JSON (bek-preview's phone.rs)
   --place <lat,lon>   where the phone is, degrees north and east
   --files <folder>    the phone's shared files (else a folder beside the app's store)
+  --store <folder>    the repository a Store app is shown, as `bek-app index` made it
+  --installed <a,b>   the apps installed from it: notes, or notes=0.1.0
   --tree              shot: the page's nodes printed after the steps
 
 steps (shot):
@@ -53,6 +55,10 @@ pub struct AppOptions {
     pub phone: Option<PathBuf>,
     pub place: Option<(f64, f64)>,
     pub files: Option<PathBuf>,
+    /// The folder of the repository its store reads, and the apps
+    /// installed from it.
+    pub store: Option<PathBuf>,
+    pub installed: Vec<String>,
 }
 
 /// A step of a shot.
@@ -75,6 +81,8 @@ struct Read {
     phone: Option<PathBuf>,
     place: Option<(f64, f64)>,
     files: Option<PathBuf>,
+    store: Option<PathBuf>,
+    installed: Vec<String>,
 }
 
 /// Reads the command line, the program's name left out.
@@ -99,6 +107,8 @@ pub fn parse(arguments: &[String]) -> Result<Command, String> {
         phone: read.phone,
         place: read.place,
         files: read.files,
+        store: read.store,
+        installed: read.installed,
     };
     if !shot {
         if let Some(extra) = positional.next() {
@@ -123,6 +133,8 @@ fn read(arguments: &[String]) -> Result<Read, String> {
             "--data" => read.data = Some(value()?.into()),
             "--phone" => read.phone = Some(value()?.into()),
             "--files" => read.files = Some(value()?.into()),
+            "--store" => read.store = Some(value()?.into()),
+            "--installed" => read.installed.extend(value()?.split(',').map(str::to_owned)),
             "--size" | "--locale" | "--text-size" | "--place" => {
                 described(&mut read, argument, value()?)?;
             }

@@ -13,6 +13,7 @@ use std::path::{Path, PathBuf};
 use package::Key;
 
 use crate::build::Built;
+use crate::pages;
 
 /// `built` signed with the key in `key`; the signed package's path.
 ///
@@ -54,13 +55,15 @@ pub fn new_key(path: &Path) -> Result<String, String> {
 
 /// The repository in `folder` indexed: each signed package there (a
 /// `.wasm` file) listed in `index.json`, by its name, signed by the key in
-/// `key` into `index.sig`. The repository's key, as a phone's and a
+/// `key` into `index.sig`; with each app's page and the store's front, as
+/// its folder has them (`pages/`, `front/`). The repository's key, as a phone's and a
 /// browser's repository file name it (hexadecimal).
 ///
 /// # Errors
 ///
 /// When the key cannot be read, a package is not signed or names an app
-/// another one does, or the index cannot be written.
+/// another one does, a page or the front is wrong, or the index cannot be
+/// written.
 pub fn index(folder: &Path, key: &Path) -> Result<String, String> {
     let key = read_key(key)?;
     let mut files: Vec<PathBuf> = fs::read_dir(folder)
@@ -74,8 +77,9 @@ pub fn index(folder: &Path, key: &Path) -> Result<String, String> {
         let file =
             path.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default();
         let signed = fs::read(&path).map_err(|error| format!("{}: {error}", path.display()))?;
-        let entry =
+        let mut entry =
             package::Entry::of(&signed, &file).map_err(|error| format!("{file}: {error}"))?;
+        entry.page = pages::page(folder, &entry.manifest.name)?;
         if let Some(other) =
             index.apps.iter().find(|other| other.manifest.name == entry.manifest.name)
         {
@@ -83,6 +87,8 @@ pub fn index(folder: &Path, key: &Path) -> Result<String, String> {
         }
         index.apps.push(entry);
     }
+    let names: Vec<String> = index.apps.iter().map(|app| app.manifest.name.clone()).collect();
+    index.front = pages::front(folder, &names)?;
     let (json, signature) = index.signed(&key)?;
     for (name, bytes) in [("index.json", json), ("index.sig", signature)] {
         let path = folder.join(name);

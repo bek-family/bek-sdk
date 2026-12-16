@@ -10,6 +10,9 @@
 //! files = "tests/files"       # the phone's shared files, copied (none)
 //! phone = "tests/phone.json"  # its contacts, calls and messages (none)
 //! opened_with = "+998901234567"  # as another app opens it (launch)
+//! store = "tests/store"       # the repository a Store app is shown (none)
+//! installed = ["notes=0.1.0"] # the apps installed from it
+//! size = "1120x780"           # the page's size (the phone's)
 //!
 //! [network]          # what the network answers, the real one never reached:
 //!                    # how an address begins, and the file it is given
@@ -54,6 +57,7 @@ use crate::log::Log;
 use crate::options::AppOptions;
 use crate::published;
 use crate::session::{Action, Key, Origin, Session};
+use crate::store::Store;
 
 /// A test as its file has it.
 #[derive(serde::Deserialize)]
@@ -68,6 +72,10 @@ struct Written {
     phone: Option<PathBuf>,
     opened_with: Option<String>,
     network: Option<BTreeMap<String, PathBuf>>,
+    store: Option<PathBuf>,
+    #[serde(default)]
+    installed: Vec<String>,
+    size: Option<String>,
     step: Vec<BTreeMap<String, toml::Value>>,
 }
 
@@ -128,6 +136,10 @@ fn one(
     if let Some(locale) = &written.locale {
         settings.locale.clone_from(locale);
     }
+    if let Some(size) = &written.size {
+        (settings.width, settings.height) =
+            crate::settings::size(size).ok_or(format!("{size}: a size is like 536x984"))?;
+    }
     let folder = file.parent().and_then(Path::parent).unwrap_or(Path::new("."));
     let origin = fresh_origin(app, folder, &written)?;
     let engine = apphost::engine(None).map_err(|error| error.to_string())?;
@@ -168,6 +180,11 @@ fn fresh_origin(app: &AppOptions, folder: &Path, written: &Written) -> Result<Or
     origin.files = Some(shared);
     if let Some(phone) = &written.phone {
         origin.phone = crate::phone::read(Some(&folder.join(phone)), None)?;
+    }
+    if let Some(store) = &written.store {
+        let language = written.locale.as_deref().unwrap_or("en").split('-').next();
+        let language = language.unwrap_or("en");
+        origin.store = Some(Store::open(&folder.join(store), language, &written.installed)?);
     }
     if let Some(network) = &written.network {
         let answers = network.iter().map(|(begins, file)| answer_in(folder, begins, file));

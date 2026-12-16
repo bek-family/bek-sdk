@@ -12,4 +12,5 @@ pub mod csharp;
 pub mod lint;
 pub mod new;
 pub mod pack;
+pub mod pages;
 pub mod python;

@@ -392,6 +392,100 @@ interface store {
     /// The app named uninstalled, with all it kept, once the person says
     /// yes.
     uninstall: func(name: string);
+
+    /// A picture of the repository's: the file it is shown by, and its
+    /// size in pixels.
+    record picture {
+        file: string,
+        width: u32,
+        height: u32,
+    }
+
+    /// An app's page: what the repository tells of it beside its package,
+    /// in the phone's language.
+    record page {
+        /// What kind of app it is: "tools", "media".
+        category: string,
+        publisher: string,
+        /// The day its version came out: "2026-12-15".
+        updated: string,
+        /// Its site; "" for none.
+        website: string,
+        /// Whether what it does, only a Bek phone can.
+        bek-phone: bool,
+        icon: option<picture>,
+        /// What it is, in full: paragraphs, an empty line between two; and
+        /// what is new in its version.
+        description: string,
+        news: string,
+        shots: list<picture>,
+    }
+
+    /// A banner for an app: its words, what is under them from edge to
+    /// edge, and what stands at its end.
+    record banner {
+        app: string,
+        title: string,
+        text: string,
+        ground: picture,
+        art: option<picture>,
+    }
+
+    /// A row of apps under a title.
+    record shelf {
+        title: string,
+        apps: list<string>,
+    }
+
+    /// The page of the app named, if the repository has one for it.
+    page-of: func(name: string) -> option<page>;
+    /// The front page the repository has: its banners and its shelves.
+    banners: func() -> list<banner>;
+    shelves: func() -> list<shelf>;
+    /// The picture of that file, width pixels of the page wide: the number
+    /// an img shows it by, once the phone has it. The first call asks for
+    /// it; the app is run again when it comes.
+    show: func(file: string, width: u32) -> option<u32>;
+
+    /// What is happening to an app being installed, updated or removed.
+    variant stage {
+        /// Its package on its way: how much of it came, in percent.
+        fetching(u8),
+        /// Checked, kept and made ready to open.
+        installing,
+        /// It went wrong, in words.
+        failed(string),
+    }
+
+    /// An app's work under way, or how it went wrong; several may be.
+    record job {
+        name: string,
+        stage: stage,
+    }
+    jobs: func() -> list<job>;
+
+    /// What this device does with the apps it installs.
+    enum device-kind {
+        /// A computer: each is among its apps, in its menu.
+        desktop,
+        /// Another system's phone: each goes on its home screen as the
+        /// person asks.
+        phone,
+        /// A Bek phone, which has them on its own home screen.
+        bek-phone,
+    }
+    device: func() -> device-kind;
+
+    /// An app installed opened.
+    open: func(name: string);
+    /// An app installed put on the phone's home screen (a device that is a phone).
+    add-to-home: func(name: string);
+    /// What an app installed is let do: its needs less what the person
+    /// took back; and one given or taken back.
+    allowed: func(name: string) -> list<string>;
+    allow: func(name: string, need: string, on: bool);
+    /// An https address opened in the device's browser.
+    browse: func(address: string);
 }
 
 /// The app's own files, as its package carries them: its markup and its

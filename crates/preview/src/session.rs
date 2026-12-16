@@ -13,6 +13,7 @@ use serde::Serialize;
 use crate::inspect::{self, Node};
 use crate::log::{Log, Source};
 use crate::settings::Settings;
+use crate::store::Store;
 use crate::watch::Watch;
 
 /// How often the component and the app's own files are looked at.
@@ -106,6 +107,8 @@ pub struct Origin {
     /// its shared files (else a folder beside its store).
     pub phone: PhoneView,
     pub files: Option<PathBuf>,
+    /// The phone's store, for a Store app.
+    pub store: Option<Store>,
 }
 
 pub struct Session {
@@ -292,6 +295,12 @@ impl Session {
         match app {
             Ok(mut app) => {
                 app.set_phone(self.origin.phone.clone());
+                if let Some(store) = &self.origin.store {
+                    app.set_store(store.view.clone());
+                    // What its first page reads of the store comes with
+                    // its first update.
+                    app.refresh();
+                }
                 self.app = Some(app);
                 self.log.push(Source::Preview, format!("started in {:.0} ms", self.timing.start));
                 self.update();
@@ -361,6 +370,7 @@ impl Session {
         for notice in app.take_notices() {
             self.log.push(Source::App, said(&notice));
         }
+        answer_store(app, self.origin.store.as_mut(), &mut self.log);
         if let Some(system) = app.take_system_change() {
             // A Settings app's theme is the preview's, as it is the phone's.
             self.settings.dark = system.dark;
@@ -402,6 +412,23 @@ impl Session {
         }
         self.timing.draw = millis_since(started);
     }
+}
+
+/// What `app` asked of the phone's store, done in the preview's own.
+fn answer_store(app: &mut App, store: Option<&mut Store>, log: &mut Log) {
+    let asks = app.take_store_asks();
+    let Some(store) = store.filter(|_| !asks.is_empty()) else {
+        return;
+    };
+    for ask in asks {
+        if let Some((file, bytes)) = store.answer(&ask) {
+            app.give_store_picture(&file, &bytes);
+        } else {
+            log.push(Source::App, format!("store: {ask:?}"));
+        }
+    }
+    app.set_store(store.view.clone());
+    app.refresh();
 }
 
 /// The app's page, to act on.

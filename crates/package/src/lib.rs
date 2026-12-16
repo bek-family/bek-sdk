@@ -5,10 +5,11 @@
 //! installs a package only when the index's signature holds and the
 //! package is, byte for byte, the one the index lists, signed by the
 //! publisher it names. A package carries the app's own files too
-//! ([`resources`]).
+//! ([`resources`]). The index tells a store of its apps too ([`page`]).
 
 mod index;
 mod manifest;
+pub mod page;
 pub mod resources;
 
 pub use bek_manifest::{Key, publisher_id, sign, with_manifest};

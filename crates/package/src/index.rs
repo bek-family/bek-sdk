@@ -10,6 +10,7 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
 use crate::Manifest;
+use crate::page::{Front, Page};
 
 /// The apps a repository has, and the phone's system, when it has one.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -17,6 +18,9 @@ pub struct Index {
     pub apps: Vec<Entry>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub system: Option<SystemEntry>,
+    /// The front page a store shows of it, when it has one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub front: Option<Front>,
 }
 
 /// The phone's system as the index lists it: its version, and its image's
@@ -67,6 +71,9 @@ pub struct Entry {
     pub size: u64,
     /// The package's SHA-256, in hexadecimal.
     pub sha256: String,
+    /// Its page in a store, when the repository has one for it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub page: Option<Page>,
 }
 
 impl Index {
@@ -120,6 +127,7 @@ impl Entry {
             file: file.to_owned(),
             size: package.len() as u64,
             sha256: sha256(package),
+            page: None,
         })
     }
 
@@ -162,7 +170,7 @@ pub fn newer(a: &str, b: &str) -> bool {
 }
 
 /// `bytes`' SHA-256 in hexadecimal.
-fn sha256(bytes: &[u8]) -> String {
+pub(crate) fn sha256(bytes: &[u8]) -> String {
     Sha256::digest(bytes).iter().fold(String::with_capacity(64), |mut hex, byte| {
         let _ = write!(hex, "{byte:02x}");
         hex
@@ -190,7 +198,11 @@ mod tests {
         let package = packed("keeper", "1", &SigningKey::from_bytes(&[3; 32]));
         let image = b"the system".to_vec();
         let system = Some(SystemEntry::of(&image, "2", "system-2.img"));
-        let index = Index { apps: vec![Entry::of(&package, "keeper-1.wasm").unwrap()], system };
+        let index = Index {
+            apps: vec![Entry::of(&package, "keeper-1.wasm").unwrap()],
+            system,
+            front: None,
+        };
         let (json, signature) = index.signed(&repository).unwrap();
         assert_eq!(Index::open(&json, &signature, &repository.verifying_key()).unwrap(), index);
         assert!(Index::open(&json, &signature, &other.verifying_key()).is_err());

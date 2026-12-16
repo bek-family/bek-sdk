@@ -19,7 +19,7 @@ use crate::net::Fetches;
 use crate::own::OwnFiles;
 use crate::pick::{PickAsk, Picks};
 use crate::storage::Storage;
-use crate::store::{StoreAsk, StoreView};
+use crate::store::{StoreAsk, StorePictures, StoreView};
 use crate::system::{System, SystemAsk};
 use crate::words::Words;
 
@@ -144,6 +144,7 @@ pub struct AppState {
     pub alarm: AlarmState,
     /// The phone's store, for its Store app (`store`).
     pub store: StoreView,
+    pub store_pictures: StorePictures,
     /// The phone's calls, messages and place.
     pub phone: PhoneView,
     /// The phone's shared files, its camera, what its speaker plays, and
@@ -188,6 +189,7 @@ impl AppState {
             answering: false,
             alarm: AlarmState::default(),
             store: StoreView::default(),
+            store_pictures: StorePictures::default(),
             phone: PhoneView::default(),
             shared: Shared::default(),
             camera: CameraState::default(),
