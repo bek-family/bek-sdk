@@ -3,10 +3,12 @@
 //! Material Symbols; pictures; all on a canvas of RGBA pixels the screen
 //! shows, within a clip.
 
+mod bands;
 mod bitmap;
 mod blend;
 mod blur;
 mod canvas;
+mod card;
 mod caret;
 mod color;
 mod geometry;

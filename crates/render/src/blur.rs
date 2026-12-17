@@ -6,7 +6,7 @@
 //! scattered as they are let go. So a whole screen takes a few
 //! milliseconds, however far it is blurred.
 
-use crate::Canvas;
+use crate::{Canvas, bands};
 
 /// The most the canvas is made smaller by, each way.
 const MOST_SMALLER: usize = 8;
@@ -62,11 +62,13 @@ impl Canvas {
             0 => {}
             256 => self.copy_from(other),
             _ => {
-                let theirs = other.rgba();
-                for (mine, theirs) in self.rgba_mut().iter_mut().zip(theirs) {
-                    let mixed = u16::from(*mine) * (256 - part) + u16::from(*theirs) * part;
-                    *mine = (mixed >> 8) as u8;
-                }
+                let (theirs, stride) = (other.rgba(), self.width() as usize * 4);
+                bands::each(self.rgba_mut(), stride, |first, rows| {
+                    for (mine, theirs) in rows.iter_mut().zip(&theirs[first * stride..]) {
+                        let mixed = u16::from(*mine) * (256 - part) + u16::from(*theirs) * part;
+                        *mine = (mixed >> 8) as u8;
+                    }
+                });
             }
         }
     }
@@ -139,28 +141,33 @@ impl Small {
         let width = canvas.width() as usize;
         let columns: Vec<Between> =
             (0..width).map(|x| Between::of(x, larger, self.width)).collect();
-        let mut line: Vec<[u32; 4]> = vec![[0; 4]; self.width];
-        for (y, row) in canvas.rgba_mut().chunks_exact_mut(width * 4).enumerate() {
-            let down = Between::of(y, larger, self.height);
-            let (above, below) = (self.row(down.first), self.row(down.second));
-            for (mixed, (above, below)) in line.iter_mut().zip(above.iter().zip(below)) {
-                *mixed = std::array::from_fn(|c| down.mix(above[c].into(), below[c].into()));
-            }
-            let scatter = SCATTER[y % 4];
-            for (x, (pixel, column)) in
-                row.as_chunks_mut::<4>().0.iter_mut().zip(&columns).enumerate()
-            {
-                let (left, right) = (line[column.first], line[column.second]);
-                let lost = scatter[x % 4] * 16 + 8;
-                for (channel, (left, right)) in pixel.iter_mut().zip(left.iter().zip(right)) {
-                    *channel = ((column.mix(*left, right) + lost) >> 8).min(255) as u8;
+        bands::each(canvas.rgba_mut(), width * 4, |first, rows| {
+            let mut line: Vec<[u32; 4]> = vec![[0; 4]; self.width];
+            for (index, row) in rows.chunks_exact_mut(width * 4).enumerate() {
+                let y = first + index;
+                let down = Between::of(y, larger, self.height);
+                let (above, below) = (self.row(down.first), self.row(down.second));
+                for (mixed, (above, below)) in line.iter_mut().zip(above.iter().zip(below)) {
+                    *mixed = std::array::from_fn(|c| down.mix(above[c].into(), below[c].into()));
                 }
+                stretch_row(row, &line, &columns, SCATTER[y % 4]);
             }
-        }
+        });
     }
 
     fn row(&self, y: usize) -> &[Deep] {
         &self.pixels[y * self.width..][..self.width]
+    }
+}
+
+/// A row worked out between the pixels of a `line` of the small picture.
+fn stretch_row(row: &mut [u8], line: &[[u32; 4]], columns: &[Between], scatter: [u32; 4]) {
+    for (x, (pixel, column)) in row.as_chunks_mut::<4>().0.iter_mut().zip(columns).enumerate() {
+        let (left, right) = (line[column.first], line[column.second]);
+        let lost = scatter[x % 4] * 16 + 8;
+        for (channel, (left, right)) in pixel.iter_mut().zip(left.iter().zip(right)) {
+            *channel = ((column.mix(*left, right) + lost) >> 8).min(255) as u8;
+        }
     }
 }
 
