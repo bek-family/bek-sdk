@@ -5,7 +5,8 @@
 
 use std::ops::Range;
 
-use crate::{Canvas, Rect, bands};
+use crate::span::Span;
+use crate::{Canvas, Corners, Rect, bands};
 
 /// How much of 256 a part of 1 is.
 const WHOLE: u32 = 256;
@@ -63,37 +64,25 @@ impl Canvas {
         card
     }
 
-    /// `layer`, as wide as this canvas and transparent where it has nothing,
-    /// laid over it `down` rows from where it is (up, when negative): what
-    /// moves over the screen, worked out once. Whatever the clip.
+    /// This picture, opaque, stretched over `face`, as a card of `size` with
+    /// corners of `radius` shows it: transparent where those leave it out.
     ///
     /// # Panics
     ///
-    /// When the widths differ.
-    pub fn lay(&mut self, layer: &Canvas, down: i32) {
-        assert_eq!(self.width(), layer.width(), "a layer is as wide as what it is laid over");
-        let stride = self.width() as usize * 4;
-        let from = down.max(0) as usize;
-        let until = (layer.height() as i32 + down).clamp(0, self.height() as i32) as usize;
-        if from >= until {
-            return;
-        }
-        let source = layer.rgba();
-        bands::each(&mut self.rgba_mut()[from * stride..until * stride], stride, |first, rows| {
+    /// When either side is 0.
+    #[must_use]
+    pub fn as_card(&self, face: Rect, size: (u32, u32), radius: f32) -> Canvas {
+        let mut card = Canvas::new(size.0, size.1);
+        let (whole, stride) = (card.bounds(), size.0 as usize * 4);
+        let shown = Shown::new(self, face, (whole, radius), 1.0);
+        bands::each(card.rgba_mut(), stride, |first, rows| {
+            let mut mixed = vec![0u8; self.width() as usize * 4];
             for (index, row) in rows.chunks_exact_mut(stride).enumerate() {
-                let y = (from + first + index) as i32 - down;
-                let over = &source[y as usize * stride..][..stride];
-                for (under, over) in
-                    row.as_chunks_mut::<4>().0.iter_mut().zip(over.as_chunks::<4>().0)
-                {
-                    let through = 255 - u16::from(over[3]);
-                    for (under, over) in under.iter_mut().zip(over) {
-                        let left = (u16::from(*under) * through + 127) / 255;
-                        *under = over.saturating_add(left as u8);
-                    }
-                }
+                let y = first + index;
+                shown.draw(y, row.as_chunks_mut::<4>().0, shown.solid(y), &mut mixed);
             }
         });
+        card
     }
 
     /// The picture as small as `size`, each of its pixels the mean of those
@@ -138,7 +127,7 @@ struct Shown<'a> {
     picture: &'a Canvas,
     face: Rect,
     card: Rect,
-    radius: f32,
+    corners: Corners,
     opacity: f32,
     /// The columns the card is in, and where each falls in the picture.
     columns: Range<usize>,
@@ -152,13 +141,14 @@ impl<'a> Shown<'a> {
         let last = (picture.width() as usize).saturating_sub(2);
         let place = |x| place(x, face.x, across, picture.width(), last);
         let places = columns.clone().map(place).collect();
-        Self { picture, face, card, radius, opacity, columns, places }
+        let corners = Corners::all(radius);
+        Self { picture, face, card, corners, opacity, columns, places }
     }
 
     /// The pixels of the row `y` that show the picture and nothing else;
     /// when there are none, none where the card begins.
     fn solid(&self, y: usize) -> Range<usize> {
-        let solid = Span::of(y, self.card, self.radius).solid();
+        let solid = Span::of(y, self.card, self.corners).solid();
         if self.opacity < 1.0 || self.card.is_empty() || solid.is_empty() {
             return self.columns.start..self.columns.start;
         }
@@ -169,8 +159,8 @@ impl<'a> Shown<'a> {
     /// the pixels `solid` as the picture has them, those beside them over
     /// what is there. `mixed` is room for a row of the picture.
     fn draw(&self, y: usize, pixels: &mut [[u8; 4]], solid: Range<usize>, mixed: &mut [u8]) {
-        let span = Span::of(y, self.card, self.radius);
-        if self.card.is_empty() || span.tall <= 0.0 {
+        let span = Span::of(y, self.card, self.corners);
+        if self.card.is_empty() || span.is_empty() {
             return;
         }
         let (height, stride) = (self.picture.height() as usize, mixed.len());
@@ -291,38 +281,6 @@ fn put(under: &mut [u8; 4], over: [u8; 4], covered: f32) {
     }
 }
 
-/// What of a row a rounded box covers: from where to where, to parts of a
-/// pixel, and how much of the row's height.
-struct Span {
-    left: f32,
-    right: f32,
-    tall: f32,
-}
-
-impl Span {
-    fn of(y: usize, card: Rect, radius: f32) -> Self {
-        let middle = y as f32 + 0.5;
-        let radius = radius.min(card.width / 2.0).min(card.height / 2.0);
-        // How far into a corner's height the row is.
-        let into = (card.y + radius - middle).max(middle - (card.bottom() - radius)).max(0.0);
-        let inset = radius - (radius * radius - into.min(radius).powi(2)).max(0.0).sqrt();
-        let tall = (card.bottom().min(y as f32 + 1.0) - card.y.max(y as f32)).clamp(0.0, 1.0);
-        Self { left: card.x + inset, right: card.right() - inset, tall }
-    }
-
-    /// The pixels it covers whole.
-    fn solid(&self) -> Range<usize> {
-        let whole = self.left.ceil().max(0.0) as usize..self.right.floor().max(0.0) as usize;
-        if self.tall < 1.0 || whole.is_empty() { 0..0 } else { whole }
-    }
-
-    /// How much of the pixel `x` it covers, 0 to 1.
-    fn covers(&self, x: usize) -> f32 {
-        let x = x as f32;
-        ((self.right.min(x + 1.0) - self.left.max(x)).clamp(0.0, 1.0)) * self.tall
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -389,20 +347,14 @@ mod tests {
     }
 
     #[test]
-    fn a_layer_covers_where_it_has_something_as_far_down_as_it_is_moved() {
-        let mut layer = Canvas::new(8, 8);
-        layer.fill(Rect::new(2.0, 0.0, 4.0, 4.0), 0.0, Color::argb(0x80_FF_FF_FF));
-        let mut canvas = plain(8, 8, Color::BLACK);
-        canvas.lay(&layer, 3);
-        assert_eq!(canvas.pixel(3, 2), Some(Color::BLACK));
-        assert_eq!(canvas.pixel(3, 3).map(|color| color.red), Some(0x80));
-        assert_eq!(canvas.pixel(0, 4), Some(Color::BLACK));
-        let mut up = plain(8, 8, Color::BLACK);
-        up.lay(&layer, -2);
-        assert_eq!(up.pixel(3, 1).map(|color| color.red), Some(0x80));
-        assert_eq!(up.pixel(3, 2), Some(Color::BLACK));
-        up.lay(&layer, -9);
-        up.lay(&layer, 9);
+    fn a_picture_made_a_card_is_round_at_its_corners_and_shows_its_part() {
+        let mut picture = Canvas::new(60, 80);
+        picture.shade_each(|_, y| if y < 40 { Color::BLACK } else { Color::WHITE });
+        // Its lower half, half as large.
+        let card = picture.as_card(Rect::new(0.0, -20.0, 30.0, 40.0), (30, 20), 8.0);
+        assert_eq!(card.pixel(15, 10), Some(Color::WHITE));
+        assert_eq!(&card.rgba()[..4], [0, 0, 0, 0], "its corner is clear");
+        assert_eq!(card.pixel(15, 0), Some(Color::WHITE), "its top side");
     }
 
     #[test]

@@ -139,13 +139,9 @@ impl Ripple {
         let spread = farthest * (1.0 - (1.0 - along).powi(3));
         let ink = if viewport.dark { ON_DARK } else { ON_LIGHT };
         let ink = ink.with_alpha((f32::from(ink.alpha) * fade).round() as u8);
-        canvas.push_clip(viewport.rect);
-        canvas.push_clip_rounded(rect, Corners(corners));
-        let circle =
-            Rect::new(self.from.0 - spread, self.from.1 - spread, spread * 2.0, spread * 2.0);
-        canvas.fill(circle, spread, ink);
-        canvas.pop_clip();
-        canvas.pop_clip();
+        let circle = Rect::centered(self.from.0, self.from.1, spread * 2.0);
+        let page = (viewport.rect, Corners::default());
+        canvas.ink(ink, &[page, (rect, Corners(corners)), (circle, Corners::all(spread))]);
     }
 }
 

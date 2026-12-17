@@ -80,26 +80,30 @@ impl Small {
     fn of(canvas: &Canvas, smaller: usize) -> Self {
         let (full_width, full_height) = (canvas.width() as usize, canvas.height() as usize);
         let (width, height) = (full_width.div_ceil(smaller), full_height.div_ceil(smaller));
-        let mut pixels = Vec::with_capacity(width * height);
-        let mut sums = vec![[0u32; 4]; width];
-        let rows: Vec<&[u8]> = canvas.rgba().chunks_exact(full_width * 4).collect();
-        for band in rows.chunks(smaller) {
-            sums.fill([0; 4]);
-            for row in band {
-                for (sum, cells) in sums.iter_mut().zip(row.chunks(smaller * 4)) {
-                    for pixel in cells.as_chunks::<4>().0 {
-                        for (sum, channel) in sum.iter_mut().zip(pixel) {
-                            *sum += u32::from(*channel);
+        let mut pixels = vec![[0; 4]; width * height];
+        let source = canvas.rgba();
+        bands::each(&mut pixels, width, |first, rows| {
+            let mut sums = vec![[0u32; 4]; width];
+            for (index, pixels) in rows.chunks_exact_mut(width).enumerate() {
+                let top = (first + index) * smaller;
+                let tall = smaller.min(full_height - top);
+                let stride = full_width * 4;
+                sums.fill([0; 4]);
+                for row in source[top * stride..][..tall * stride].chunks_exact(stride) {
+                    for (sum, cells) in sums.iter_mut().zip(row.chunks(smaller * 4)) {
+                        for pixel in cells.as_chunks::<4>().0 {
+                            for (sum, channel) in sum.iter_mut().zip(pixel) {
+                                *sum += u32::from(*channel);
+                            }
                         }
                     }
                 }
+                for (x, (pixel, sum)) in pixels.iter_mut().zip(&sums).enumerate() {
+                    let across = smaller.min(full_width - x * smaller);
+                    *pixel = sum.map(|sum| (sum * 256 / (across * tall) as u32) as u16);
+                }
             }
-            pixels.extend(sums.iter().enumerate().map(|(x, sum)| {
-                let across = smaller.min(full_width - x * smaller);
-                let count = (across * band.len()) as u32;
-                sum.map(|sum| (sum * 256 / count) as u16)
-            }));
-        }
+        });
         Self { width, height, pixels }
     }
 

@@ -22,7 +22,7 @@ pub(crate) const ICONS: &str = "Bek Icons";
 pub(crate) const FILLED_ICONS: &str = "Bek Icons Filled";
 
 /// The typeface's weights the system writes in.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum FontWeight {
     Regular,
     Medium,
@@ -62,7 +62,16 @@ pub struct Fonts {
     pub(crate) text_scale: f32,
     /// The paragraphs laid out lately, by what they are of.
     pub(crate) kept: HashMap<crate::paragraph::Key, Arc<crate::Paragraph>>,
+    /// The lines shaped lately: a screen's are the same frame after frame,
+    /// and one with a shadow is drawn several times in one.
+    lines: HashMap<Line, Arc<Buffer>>,
 }
+
+/// A line of text, its size as bits, and its weight.
+type Line = (String, u32, FontWeight);
+
+/// The most lines kept: several screens'.
+const LINES: usize = 512;
 
 impl Default for Fonts {
     fn default() -> Self {
@@ -93,7 +102,13 @@ impl Fonts {
             }
         }
         let system = FontSystem::new_with_locale_and_db("en-US".to_owned(), database);
-        Self { system, glyphs: SwashCache::new(), text_scale: 1.0, kept: HashMap::new() }
+        Self {
+            system,
+            glyphs: SwashCache::new(),
+            text_scale: 1.0,
+            kept: HashMap::new(),
+            lines: HashMap::new(),
+        }
     }
 
     /// A page's text drawn `scale` times as large as its CSS says (its
@@ -129,14 +144,24 @@ impl Fonts {
         "…".to_owned()
     }
 
-    fn shaped(&mut self, text: &str, style: TextStyle) -> Buffer {
+    /// `text` as one line in `style`, whatever its color.
+    fn shaped(&mut self, text: &str, style: TextStyle) -> Arc<Buffer> {
+        let line = (text.to_owned(), style.size.to_bits(), style.weight);
+        if let Some(shaped) = self.lines.get(&line) {
+            return Arc::clone(shaped);
+        }
         let metrics = Metrics::new(style.size, style.size * 1.25);
         let mut buffer = Buffer::new(&mut self.system, metrics);
         buffer.set_size(None, None);
         let attrs = Attrs::new().family(Family::SansSerif).weight(weight_of(style.weight));
         buffer.set_text(text, &attrs, Shaping::Advanced, None);
         buffer.shape_until_scroll(&mut self.system, false);
-        buffer
+        if self.lines.len() >= LINES {
+            self.lines.clear();
+        }
+        let shaped = Arc::new(buffer);
+        self.lines.insert(line, Arc::clone(&shaped));
+        shaped
     }
 }
 

@@ -24,7 +24,7 @@ impl Corners {
     }
 
     /// Each radius at most half the box's shorter side, and not negative.
-    fn fitted(self, rect: Rect) -> Self {
+    pub(crate) fn fitted(self, rect: Rect) -> Self {
         let most = rect.width.min(rect.height) / 2.0;
         Self(self.0.map(|radius| radius.max(0.0).min(most)))
     }
@@ -63,7 +63,11 @@ impl Canvas {
     /// corners as they are, the rest smoothed.
     pub fn fill(&mut self, rect: Rect, corners: impl Into<Corners>, color: Color) {
         let corners = corners.into();
-        let plain = color.alpha == 255 && !self.clip_is_rounded();
+        let straight = !self.clip_is_rounded();
+        if straight && color.alpha < 255 && corners == Corners::default() {
+            return self.ink(color, &[(rect, corners)]);
+        }
+        let plain = straight && color.alpha == 255;
         let mut builder = PathBuilder::new();
         push_rounded_rect(&mut builder, rect, corners);
         let Some(path) = builder.finish() else {

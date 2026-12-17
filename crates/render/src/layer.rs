@@ -1,0 +1,269 @@
+//! What moves over a whole screen, frame by frame, each in well under the
+//! time the screen gives one: a layer worked out once and laid over it, a
+//! part of it put back as it was, and an ink over what a finger holds.
+
+use std::ops::Range;
+
+use crate::span::Span;
+use crate::{Canvas, Color, Corners, Rect, bands};
+
+/// How many pixels are looked at together: all opaque, or all clear, they
+/// are copied, or passed.
+const TOGETHER: usize = 16;
+
+impl Canvas {
+    /// `layer`, transparent where it has nothing, laid over this canvas, its
+    /// top-left at `at`. Whatever the clip.
+    pub fn lay(&mut self, layer: &Canvas, at: (i32, i32)) {
+        self.with_each_row(layer, at, lay_row);
+    }
+
+    /// `under` with `glass` over it, `amount` of it (0 to 1), and over both
+    /// `layer`, as wide, `down` rows from the top (up, when negative): all
+    /// of them opaque but the layer. In one go, a row at a time: each is as
+    /// large as the screen, and going over the screen again for each costs
+    /// more than what is done with it. Whatever the clip.
+    ///
+    /// # Panics
+    ///
+    /// When the sizes differ.
+    pub fn lay_glass(
+        &mut self,
+        (under, glass): (&Canvas, &Canvas),
+        amount: f32,
+        (layer, down): (&Canvas, i32),
+    ) {
+        let size = (self.width(), self.height());
+        assert!([under, glass].iter().all(|other| (other.width(), other.height()) == size));
+        assert_eq!(layer.width(), size.0);
+        let (under, glass, over) = (under.rgba(), glass.rgba(), layer.rgba());
+        let stride = size.0 as usize * 4;
+        bands::each(self.rgba_mut(), stride, |first, rows| {
+            for (index, row) in rows.chunks_exact_mut(stride).enumerate() {
+                let y = first + index;
+                let at = y * stride;
+                blend_row(row, &under[at..at + stride], &glass[at..at + stride], amount);
+                let y = y as i64 - i64::from(down);
+                if (0..i64::from(layer.height())).contains(&y) {
+                    lay_row(row, &over[y as usize * stride..][..stride]);
+                }
+            }
+        });
+    }
+
+    /// `picture` put in this canvas as it is, its top-left at `at`.
+    /// Whatever the clip.
+    pub fn paste(&mut self, picture: &Canvas, at: (i32, i32)) {
+        self.with_each_row(picture, at, <[u8]>::copy_from_slice);
+    }
+
+    /// `ink` over what is in all of `boxes`, each with its corners, and in
+    /// the clip's box: a finger's ripple, within what it is on.
+    pub fn ink(&mut self, ink: Color, boxes: &[(Rect, Corners)]) {
+        let all = boxes.iter().fold(self.clip_rect(), |all, (rect, _)| all.intersection(rect));
+        if all.is_empty() || ink.alpha == 0 {
+            return;
+        }
+        let (width, height) = (self.width() as usize, self.height() as usize);
+        let rows = all.y.max(0.0) as usize..(all.bottom().ceil() as usize).min(height);
+        let (first, stride) = (rows.start, width * 4);
+        let clip = (self.clip_rect(), Corners::default());
+        bands::each(
+            &mut self.rgba_mut()[rows.start * stride..rows.end * stride],
+            stride,
+            |at, band| {
+                for (index, row) in band.chunks_exact_mut(stride).enumerate() {
+                    let y = first + at + index;
+                    let spans = boxes
+                        .iter()
+                        .chain([&clip])
+                        .map(|(rect, corners)| Span::of(y, *rect, *corners));
+                    let spans: Vec<Span> = spans.collect();
+                    let touched = within(spans.iter().map(Span::touched), width);
+                    let solid = within(spans.iter().map(Span::solid), width);
+                    let solid = if solid.is_empty() { touched.start..touched.start } else { solid };
+                    let row = row.as_chunks_mut::<4>().0;
+                    for x in (touched.start..solid.start).chain(solid.end..touched.end) {
+                        let covered: f32 = spans.iter().map(|span| span.covers(x)).product();
+                        let alpha = (f32::from(ink.alpha) * covered).round() as u8;
+                        put(&mut row[x], premultiplied(ink.with_alpha(alpha)));
+                    }
+                    let over = premultiplied(ink);
+                    row[solid].iter_mut().for_each(|under| put(under, over));
+                }
+            },
+        );
+    }
+
+    /// `work` given each row of this canvas that `other`, its top-left at
+    /// `at`, is over, and what of `other` is over it.
+    fn with_each_row(
+        &mut self,
+        other: &Canvas,
+        (x, y): (i32, i32),
+        work: impl Fn(&mut [u8], &[u8]) + Sync,
+    ) {
+        let meet = |from: i32, count: u32, all: u32| {
+            let end = (from + count as i32).clamp(0, all as i32);
+            from.clamp(0, end) as usize..end as usize
+        };
+        let columns = meet(x, other.width(), self.width());
+        let rows = meet(y, other.height(), self.height());
+        if columns.is_empty() || rows.is_empty() {
+            return;
+        }
+        let (stride, other_stride) = (self.width() as usize * 4, other.width() as usize * 4);
+        let bytes = columns.start * 4..columns.end * 4;
+        let taken = (columns.start as i32 - x) as usize * 4;
+        let source = other.rgba();
+        bands::each(
+            &mut self.rgba_mut()[rows.start * stride..rows.end * stride],
+            stride,
+            |at, band| {
+                for (index, row) in band.chunks_exact_mut(stride).enumerate() {
+                    let from = (rows.start + at + index) as i32 - y;
+                    let over = &source[from as usize * other_stride + taken..][..bytes.len()];
+                    work(&mut row[bytes.clone()], over);
+                }
+            },
+        );
+    }
+}
+
+/// A row of a layer over a row.
+fn lay_row(under: &mut [u8], over: &[u8]) {
+    let (under, over) = (under.as_chunks_mut::<4>().0, over.as_chunks::<4>().0);
+    for (under, over) in under.chunks_mut(TOGETHER).zip(over.chunks(TOGETHER)) {
+        let all = over.iter().fold(255, |all, pixel| all & pixel[3]);
+        let any = over.iter().fold(0, |any, pixel| any | pixel[3]);
+        match (any, all) {
+            (0, _) => {}
+            (_, 255) => under.copy_from_slice(over),
+            _ => under.iter_mut().zip(over).for_each(|(under, over)| put(under, *over)),
+        }
+    }
+}
+
+/// A row that is `one`, and `amount` (0 to 1) of `other`.
+fn blend_row(row: &mut [u8], one: &[u8], other: &[u8], amount: f32) {
+    let part = (amount.clamp(0.0, 1.0) * 256.0).round() as u16;
+    match part {
+        0 => row.copy_from_slice(one),
+        256 => row.copy_from_slice(other),
+        _ => {
+            for (mixed, (one, other)) in row.iter_mut().zip(one.iter().zip(other)) {
+                let sum = u16::from(*one) * (256 - part) + u16::from(*other) * part;
+                *mixed = (sum >> 8) as u8;
+            }
+        }
+    }
+}
+
+/// What is in all of `ranges`, of a row `width` pixels wide.
+fn within(ranges: impl Iterator<Item = Range<usize>>, width: usize) -> Range<usize> {
+    let all = ranges.fold(0..width, |all, one| all.start.max(one.start)..all.end.min(one.end));
+    if all.is_empty() { 0..0 } else { all }
+}
+
+/// A premultiplied pixel over another.
+#[inline]
+fn put(under: &mut [u8; 4], over: [u8; 4]) {
+    let through = 255 - u16::from(over[3]);
+    for (under, over) in under.iter_mut().zip(over) {
+        let left = (u16::from(*under) * through + 127) / 255;
+        *under = over.saturating_add(left as u8);
+    }
+}
+
+/// A color as the canvas has it.
+fn premultiplied(color: Color) -> [u8; 4] {
+    let part = |channel: u8| ((u16::from(channel) * u16::from(color.alpha) + 127) / 255) as u8;
+    [part(color.red), part(color.green), part(color.blue), color.alpha]
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn plain(width: u32, height: u32, color: Color) -> Canvas {
+        let mut canvas = Canvas::new(width, height);
+        canvas.clear(color);
+        canvas
+    }
+
+    #[test]
+    fn a_layer_covers_where_it_has_something_wherever_it_is_laid() {
+        let mut layer = Canvas::new(8, 8);
+        layer.fill(Rect::new(2.0, 0.0, 4.0, 4.0), 0.0, Color::argb(0x80_FF_FF_FF));
+        let mut canvas = plain(8, 8, Color::BLACK);
+        canvas.lay(&layer, (0, 3));
+        assert_eq!(canvas.pixel(3, 2), Some(Color::BLACK));
+        assert_eq!(canvas.pixel(3, 3).map(|color| color.red), Some(0x80));
+        assert_eq!(canvas.pixel(0, 4), Some(Color::BLACK));
+        let mut beside = plain(8, 8, Color::BLACK);
+        beside.lay(&layer, (-3, -2));
+        assert_eq!(beside.pixel(0, 1).map(|color| color.red), Some(0x80));
+        assert_eq!(beside.pixel(3, 1), Some(Color::BLACK));
+        assert_eq!(beside.pixel(0, 2), Some(Color::BLACK));
+        for away in [(0, -9), (0, 9), (-9, 0), (9, 0), (-8, -8)] {
+            beside.lay(&layer, away);
+        }
+    }
+
+    #[test]
+    fn an_opaque_layer_is_copied_and_a_clear_one_changes_nothing() {
+        let mut layer = plain(40, 4, Color::WHITE);
+        for x in 20..40 {
+            for y in 0..4 {
+                let at = (y * 40 + x) * 4;
+                layer.rgba_mut()[at..at + 4].fill(0);
+            }
+        }
+        let mut canvas = plain(64, 8, Color::rgb(0x10_20_30));
+        canvas.lay(&layer, (5, 2));
+        assert_eq!(canvas.pixel(24, 3), Some(Color::WHITE));
+        assert_eq!(canvas.pixel(25, 3), Some(Color::rgb(0x10_20_30)));
+    }
+
+    #[test]
+    fn glass_and_what_is_on_it_are_laid_as_if_one_after_the_other() {
+        let mut under = Canvas::new(40, 30);
+        under.shade_each(|x, y| Color::rgb((x * 6) << 16 | (y * 8) << 8));
+        let glass = plain(40, 30, Color::rgb(0xC0_D0_E0));
+        let mut layer = Canvas::new(40, 20);
+        layer.fill(Rect::new(5.0, 4.0, 20.0, 12.0), 5.0, Color::argb(0xB0_FF_20_10));
+        for (amount, down) in [(0.0, 0), (0.4, -7), (1.0, 15)] {
+            let mut apart = Canvas::new(40, 30);
+            apart.copy_from(&under);
+            apart.mix(&glass, amount);
+            apart.lay(&layer, (0, down));
+            let mut at_once = Canvas::new(40, 30);
+            at_once.lay_glass((&under, &glass), amount, (&layer, down));
+            assert!(at_once.rgba() == apart.rgba(), "{amount} of it, {down} down");
+        }
+    }
+
+    #[test]
+    fn a_part_cut_out_is_put_back_where_it_was() {
+        let mut canvas = Canvas::new(20, 20);
+        canvas.shade_each(|x, y| Color::rgb((x << 16) | (y << 8)));
+        let before = canvas.rgba().to_vec();
+        let part = canvas.cropped(Rect::new(4.0, 5.0, 9.0, 7.0)).unwrap();
+        canvas.fill(Rect::new(4.0, 5.0, 9.0, 7.0), 0.0, Color::WHITE);
+        canvas.paste(&part, (4, 5));
+        assert_eq!(canvas.rgba(), before);
+    }
+
+    #[test]
+    fn ink_is_only_in_all_of_its_boxes() {
+        let mut canvas = plain(60, 40, Color::WHITE);
+        let button = (Rect::new(10.0, 10.0, 40.0, 20.0), Corners::all(10.0));
+        let circle = (Rect::new(0.0, 0.0, 40.0, 40.0), Corners::all(20.0));
+        canvas.ink(Color::argb(0x80_00_00_00), &[button, circle]);
+        let red = |x, y| canvas.pixel(x, y).unwrap().red;
+        assert!((126..=128).contains(&red(25, 20)), "in both: {}", red(25, 20));
+        assert_eq!(red(45, 20), 255, "out of the circle");
+        assert_eq!(red(25, 5), 255, "out of the button");
+        assert_eq!(red(10, 10), 255, "its corner");
+    }
+}

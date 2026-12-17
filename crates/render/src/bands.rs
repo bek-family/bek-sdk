@@ -38,10 +38,10 @@ static OTHERS: LazyLock<Option<ThreadPool>> = LazyLock::new(|| {
     (others > 0).then(|| built.build().ok()).flatten()
 });
 
-/// `work` done on every row of `data`, `stride` bytes each, in bands of
+/// `work` done on every row of `data`, `stride` of it each, in bands of
 /// whole rows: it is given the first row's number, and the rows.
-pub fn each(data: &mut [u8], stride: usize, work: impl Fn(usize, &mut [u8]) + Sync) {
-    let others = OTHERS.as_ref().filter(|_| data.len() >= WORTH && stride > 0);
+pub fn each<T: Send>(data: &mut [T], stride: usize, work: impl Fn(usize, &mut [T]) + Sync) {
+    let others = OTHERS.as_ref().filter(|_| size_of_val(data) >= WORTH && stride > 0);
     let Some(others) = others else {
         return work(0, data);
     };

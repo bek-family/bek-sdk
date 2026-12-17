@@ -59,7 +59,8 @@ impl Viewport {
 
     /// The scale, never 0 or less: a page cannot be drawn smaller than
     /// nothing.
-    fn factor(self) -> f32 {
+    #[must_use]
+    pub fn factor(self) -> f32 {
         if self.scale > 0.0 { self.scale } else { 1.0 }
     }
 

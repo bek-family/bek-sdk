@@ -13,11 +13,13 @@ mod caret;
 mod color;
 mod geometry;
 mod icons;
+mod layer;
 mod paragraph;
 mod roll;
 mod shadow;
 mod shapes;
 mod shown;
+mod span;
 mod text;
 
 pub use bands::on_drawing_thread;
