@@ -78,6 +78,9 @@ pub struct Flow {
     pub align: Align,
     /// Wrapped at its width; else one line a paragraph.
     pub wrap: bool,
+    /// A word longer than a line, when wrapped, is broken onto the next,
+    /// rather than past the width.
+    pub breaks: bool,
     /// Cut with "…" where it overflows its width.
     pub ellipsis: bool,
 }
@@ -97,7 +100,10 @@ const KEPT: usize = 1024;
 
 fn key(spans: &[Span<'_>], flow: Flow, width: Option<f32>, scale: f32) -> Key {
     let text = spans.iter().map(|span| span.text).collect();
-    let ways = u32::from(flow.wrap) | u32::from(flow.ellipsis) << 1 | (flow.align as u32) << 2;
+    let ways = u32::from(flow.wrap)
+        | u32::from(flow.ellipsis) << 1
+        | u32::from(flow.breaks) << 2
+        | (flow.align as u32) << 3;
     let mut bits = vec![ways, width.map_or(u32::MAX, f32::to_bits), scale.to_bits()];
     for Span { text, style } in spans {
         let [red, green, blue, alpha] =
@@ -151,8 +157,7 @@ impl Fonts {
             .map_or(SpanStyle::new(16.0, FontWeight::Regular, Color::BLACK), |span| span.style);
         let mut buffer = Buffer::new(&mut self.system, metrics_of(&first));
         buffer.set_size(width, None);
-        // As CSS wraps by default: between words only; a word longer than the
-        // line overflows it.
+        // As CSS wraps by default: between words only.
         buffer.set_wrap(if flow.wrap { Wrap::Word } else { Wrap::None });
         if flow.ellipsis {
             buffer.set_ellipsize(Ellipsize::End(EllipsizeHeightLimit::Lines(1)));
@@ -162,8 +167,19 @@ impl Fonts {
         let default = attrs_of(&first, 0);
         buffer.set_rich_text(rich, &default, Shaping::Advanced, Some(align_of(flow.align)));
         buffer.shape_until_scroll(&mut self.system, false);
+        if flow.wrap && flow.breaks && width.is_some_and(|width| overflows(&buffer, width)) {
+            buffer.set_wrap(Wrap::WordOrGlyph);
+            buffer.shape_until_scroll(&mut self.system, false);
+        }
         Paragraph { buffer, styles: spans.iter().map(|span| span.style).collect() }
     }
+}
+
+/// Whether a line of `buffer` is wider than `width`, by more than the hair
+/// that sizes rounded for the layout differ by: a word that fits is never
+/// broken for that.
+fn overflows(buffer: &Buffer, width: f32) -> bool {
+    buffer.layout_runs().any(|run| run.line_w > width * 1.01 + 0.5)
 }
 
 impl Paragraph {
@@ -259,7 +275,7 @@ mod tests {
     }
 
     fn flow(wrap: bool) -> Flow {
-        Flow { align: Align::Left, wrap, ellipsis: false }
+        Flow { align: Align::Left, wrap, breaks: false, ellipsis: false }
     }
 
     #[test]
@@ -270,6 +286,19 @@ mod tests {
         let (narrow, lines) = fonts.paragraph(&text, flow(true), Some(80.0)).size();
         assert!(narrow <= 80.0 && narrow < wide);
         assert!(lines > one_line * 2.0);
+    }
+
+    #[test]
+    fn a_word_longer_than_its_line_is_broken_only_when_asked() {
+        let mut fonts = Fonts::new();
+        let text = [span("64654545466465454546", 16.0)];
+        let (wide, one_line) = fonts.paragraph(&text, flow(true), Some(80.0)).size();
+        assert!(wide > 80.0, "past the line's end, as CSS has it by default");
+        let breaks = Flow { breaks: true, ..flow(true) };
+        let (narrow, lines) = fonts.paragraph(&text, breaks, Some(80.0)).size();
+        assert!(narrow <= 80.0 && lines > one_line);
+        let (_, kept) = fonts.paragraph(&text, breaks, Some(wide - 0.5)).size();
+        assert!((kept - one_line).abs() < 0.01, "not for a hair");
     }
 
     #[test]

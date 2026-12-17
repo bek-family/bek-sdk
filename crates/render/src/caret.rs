@@ -97,7 +97,8 @@ mod tests {
 
     fn laid_out(fonts: &mut Fonts, text: &str, wrap: Option<f32>) -> crate::Paragraph {
         let style = SpanStyle::new(16.0, FontWeight::Regular, Color::BLACK);
-        let flow = Flow { align: Align::Left, wrap: wrap.is_some(), ellipsis: false };
+        let flow =
+            Flow { align: Align::Left, wrap: wrap.is_some(), breaks: false, ellipsis: false };
         fonts.paragraph(&[Span { text, style }], flow, wrap)
     }
 

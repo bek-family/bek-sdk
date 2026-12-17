@@ -6,9 +6,10 @@ use page::Viewport;
 use render::Rect;
 use serde::Serialize;
 
-/// The page of the phone in QEMU: its 536 by 1080 screen without the status
-/// bar (36) and the navigation bar (60).
-pub const PHONE_PAGE: (u32, u32) = (536, 984);
+/// A phone's page: 360 pixels across on every phone, however many its screen
+/// has, and as high as on a 20:9 one without the status bar and the
+/// navigation bar.
+pub const PHONE_PAGE: (u32, u32) = (360, 716);
 /// The moment time stands still at, as on the phone in a test: 2026-11-10
 /// 12:00 in Tashkent.
 const FIXED_MILLIS: i64 = 1_794_294_000_000;
@@ -36,7 +37,7 @@ pub struct Settings {
     /// phone's font size setting makes it: 100.
     pub text_size: u16,
     /// How many of the screen's pixels a pixel of the page is, in percent:
-    /// 100, as on the phone; 325 on one of many dots an inch.
+    /// 100; 300 on a phone's screen of 1080.
     pub density: u16,
 }
 
@@ -109,7 +110,7 @@ pub fn text_size(text: &str) -> Option<u16> {
     text.trim().trim_end_matches('%').parse().ok().filter(|size| (50..=300).contains(size))
 }
 
-/// A page's size, `536x984`: none for one that is not, or is too large.
+/// A page's size, `360x716`: none for one that is not, or is too large.
 #[must_use]
 pub fn size(text: &str) -> Option<(u32, u32)> {
     let (width, height) = text.split_once(['x', '×'])?;
@@ -134,11 +135,11 @@ mod tests {
 
     #[test]
     fn a_size_is_a_width_by_a_height() {
-        assert_eq!(size("536x984"), Some((536, 984)));
+        assert_eq!(size("360x716"), Some((360, 716)));
         assert_eq!(size("360×740"), Some((360, 740)));
         assert_eq!(size("0x10"), None);
         assert_eq!(size("100000x10"), None);
-        assert_eq!(size("536"), None);
+        assert_eq!(size("360"), None);
     }
 
     #[test]

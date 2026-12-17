@@ -58,7 +58,12 @@ impl Field {
         shown: &str,
         (style, width): (SpanStyle, f32),
     ) -> Paragraph {
-        let flow = Flow { align: Align::Left, wrap: self.multiline, ellipsis: false };
+        let flow = Flow {
+            align: Align::Left,
+            wrap: self.multiline,
+            breaks: self.multiline,
+            ellipsis: false,
+        };
         fonts.paragraph(&[Span { text: shown, style }], flow, self.multiline.then_some(width))
     }
 

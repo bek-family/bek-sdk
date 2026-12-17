@@ -202,7 +202,7 @@ fn changed_settings(request: &Request, mut settings: Settings) -> Result<Setting
         match name.as_str() {
             "size" => {
                 (settings.width, settings.height) =
-                    settings::size(value).ok_or("a size is like 536x984")?;
+                    settings::size(value).ok_or("a size is like 360x716")?;
             }
             "dark" => settings.dark = flag(value)?,
             "fixed_time" => settings.fixed_time = flag(value)?,

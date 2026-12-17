@@ -138,7 +138,7 @@ fn one(
     }
     if let Some(size) = &written.size {
         (settings.width, settings.height) =
-            crate::settings::size(size).ok_or(format!("{size}: a size is like 536x984"))?;
+            crate::settings::size(size).ok_or(format!("{size}: a size is like 360x716"))?;
     }
     let folder = file.parent().and_then(Path::parent).unwrap_or(Path::new("."));
     let origin = fresh_origin(app, folder, &written)?;

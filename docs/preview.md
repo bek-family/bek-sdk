@@ -50,7 +50,7 @@ The page uses an API, and so can an editor, a test or an agent. It answers only 
 | `POST /api/key?name=` | `backspace` or `enter` |
 | `POST /api/reload` | The app started again, its store kept |
 | `POST /api/reset` | The app started again with its store emptied |
-| `POST /api/settings?…` | Any of `size=536x984`, `dark=true`, `locale=uz-UZ`, `fixed_time=true`, `text_size=115` |
+| `POST /api/settings?…` | Any of `size=360x716`, `dark=true`, `locale=uz-UZ`, `fixed_time=true`, `text_size=115` |
 
 Every POST answers with the state once its effect is on the screen. A request it cannot do is answered `400` with why.
 

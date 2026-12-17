@@ -15,7 +15,7 @@ options:
   --port <n>          the page's port on 127.0.0.1 (7300)
   --manifest <file>   the app's manifest.toml (else its package's own, else the one above it)
   --data <folder>     where the app keeps its store (else one in the temporary folder)
-  --size <WxH>        the page's size (536x984: the phone in QEMU without its bars)
+  --size <WxH>        the page's size (360x716: a phone's, without its bars)
   --dark              the dark theme
   --locale <tag>      the phone's language (en-US)
   --text-size <n>     the text's size, in percent (100), as a phone's font size setting
@@ -156,7 +156,7 @@ fn described(read: &mut Read, option: &str, value: &str) -> Result<(), String> {
     match option {
         "--size" => {
             (read.settings.width, read.settings.height) =
-                settings::size(value).ok_or(format!("{value}: a size is like 536x984"))?;
+                settings::size(value).ok_or(format!("{value}: a size is like 360x716"))?;
         }
         "--density" => {
             let density = value.parse().ok().filter(|density| (50..=500).contains(density));

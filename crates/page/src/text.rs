@@ -52,7 +52,7 @@ impl layout::Fonts for Measure<'_> {
     fn min_width(&self, paragraph: &Paragraph) -> f32 {
         // Wrapped at no width at all, each word is a line: the widest is
         // the narrowest the paragraph can be.
-        let flow = Flow { wrap: true, ..flow_of(paragraph) };
+        let flow = Flow { wrap: true, breaks: false, ..flow_of(paragraph) };
         self.laid_out(paragraph, flow, Some(0.0)).size().0
     }
 
@@ -68,7 +68,7 @@ pub fn flow_of(paragraph: &Paragraph) -> Flow {
         layout::Align::Center => Align::Center,
         layout::Align::Right => Align::Right,
     };
-    Flow { align, wrap: paragraph.wrap, ellipsis: paragraph.ellipsis }
+    Flow { align, wrap: paragraph.wrap, breaks: paragraph.breaks, ellipsis: paragraph.ellipsis }
 }
 
 /// A page's paragraph as rich text: each run's text and look.

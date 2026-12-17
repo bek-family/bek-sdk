@@ -84,7 +84,8 @@ fn field(
     } else {
         value.to_owned()
     };
-    let flow = Flow { align: Align::Left, wrap: multiline, ellipsis: !multiline };
+    let flow =
+        Flow { align: Align::Left, wrap: multiline, breaks: multiline, ellipsis: !multiline };
     let laid_out = painter.fonts.paragraph(&[Span { text: &shown, style }], flow, Some(rect.width));
     let height = laid_out.size().1;
     let top = if multiline { rect.y } else { rect.center_y() - height / 2.0 };
@@ -98,7 +99,7 @@ fn field(
 fn select(painter: &mut Painter<'_>, rect: Rect, choice: &str, font: &layout::Font) {
     let style = painter.style(font);
     let arrow = style.size * 0.35;
-    let flow = Flow { align: Align::Left, wrap: false, ellipsis: true };
+    let flow = Flow { align: Align::Left, wrap: false, breaks: false, ellipsis: true };
     let width = (rect.width - arrow * 3.0).max(0.0);
     let laid_out = painter.fonts.paragraph(&[Span { text: choice, style }], flow, Some(width));
     let top = rect.center_y() - laid_out.size().1 / 2.0;
@@ -189,7 +190,7 @@ fn marker(
 
 /// A list item's number, its right edge at `x`.
 fn number(painter: &mut Painter<'_>, label: &str, style: SpanStyle, (right, top): (f32, f32)) {
-    let flow = Flow { align: Align::Left, wrap: false, ellipsis: false };
+    let flow = Flow { align: Align::Left, wrap: false, breaks: false, ellipsis: false };
     let laid_out = painter.fonts.paragraph(&[Span { text: label, style }], flow, None);
     let width = laid_out.size().0;
     painter.canvas.paragraph(painter.fonts, &laid_out, (right - width, top));

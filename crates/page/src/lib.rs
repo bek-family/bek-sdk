@@ -312,6 +312,24 @@ mod tests {
     }
 
     #[test]
+    fn a_long_number_goes_on_the_next_line_and_a_wide_box_takes_no_page_aside() {
+        let mut document = Document::new();
+        let markup = "<div id='number'>64654545466465454546646545454664654545466465454546</div>\
+                      <div id='wide'></div>";
+        document.set_markup(dom::ROOT, markup).unwrap().unwrap();
+        let sheet = "body { margin: 0; } #wide { width: 500px; height: 20px; }";
+        document.add_stylesheet(sheet).unwrap();
+        let viewport = Viewport::new(Rect::new(0.0, 0.0, 200.0, 300.0), false);
+        let fonts = &mut Fonts::new();
+        lay_out(&mut document, viewport, fonts, &Images::default());
+        let number = document.element_by_id("number").unwrap();
+        let laid = document.last_layout().and_then(|layout| layout.rect_of(number));
+        let height = laid.unwrap().h;
+        assert!(height > 30.0, "more than a line: {height}");
+        assert!(!scroll_at(&mut document, viewport, (100.0, 100.0), (50.0, 0.0)));
+    }
+
+    #[test]
     fn a_list_that_begins_at_its_end_shows_its_last_rows() {
         let mut document = Document::new();
         let rows = (0..30).fold(String::new(), |mut rows, row| {
