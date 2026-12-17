@@ -8,6 +8,7 @@ use tiny_skia::{
     FillRule, Mask, Paint, Path, PathBuilder, Pixmap, PixmapMut, PixmapPaint, Transform,
 };
 
+use crate::bands;
 use crate::shapes::Corners;
 use crate::{Color, Rect};
 
@@ -39,6 +40,16 @@ pub struct Cells {
 struct Clip {
     rect: Rect,
     rounded: Option<(Rect, Corners)>,
+}
+
+/// Whether what is drawn may be worked out only for the rows the clip lets
+/// be seen. A curve may not: tiny-skia cuts it at the edge of the rows it is
+/// given and smooths what is left a little otherwise, and a part of a page
+/// drawn again would not be as it was drawn whole.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Cut {
+    AtClip,
+    Never,
 }
 
 impl Canvas {
@@ -139,7 +150,11 @@ impl Canvas {
             (other.width(), other.height()),
             "a canvas is copied from one of its size",
         );
-        self.rgba_mut().copy_from_slice(other.pixmap.data());
+        let stride = self.width() as usize * 4;
+        let source = other.rgba();
+        bands::each(self.rgba_mut(), stride, |first, rows| {
+            rows.copy_from_slice(&source[first * stride..][..rows.len()]);
+        });
         self.stamp = other.stamp;
     }
 
@@ -152,11 +167,15 @@ impl Canvas {
     pub fn take(&mut self, other: &Self, place: Cells) {
         assert_eq!((self.width(), self.height()), (other.width(), other.height()));
         let stride = self.width() as usize * 4;
-        for row in place.y..place.y + place.height {
-            let from = row as usize * stride + place.x as usize * 4;
-            let taken = from..from + place.width as usize * 4;
-            self.rgba_mut()[taken.clone()].copy_from_slice(&other.rgba()[taken]);
-        }
+        let rows = place.y as usize * stride..(place.y + place.height) as usize * stride;
+        let columns = place.x as usize * 4..(place.x + place.width) as usize * 4;
+        let source = &other.rgba()[rows.clone()];
+        bands::each(&mut self.rgba_mut()[rows], stride, |first, rows| {
+            let source = source[first * stride..].chunks_exact(stride);
+            for (row, source) in rows.chunks_exact_mut(stride).zip(source) {
+                row[columns.clone()].copy_from_slice(&source[columns.clone()]);
+            }
+        });
     }
 
     /// Every pixel set to the color `shade` gives for its place, for a
@@ -282,7 +301,19 @@ impl Canvas {
     pub(crate) fn fill_path(&mut self, path: &Path, paint: &Paint<'_>, rule: FillRule) {
         let bounds = path.bounds();
         let bounds = Rect::new(bounds.x(), bounds.y(), bounds.width(), bounds.height());
-        self.within_clip(bounds, |pixels, moved, mask| {
+        self.fill_path_in(path, paint, rule, (bounds, self.rows_of(bounds)));
+    }
+
+    /// The part of a path in the rows `rows` filled with a paint, within the
+    /// clip; `bounds` is how far it reaches.
+    pub(crate) fn fill_path_in(
+        &mut self,
+        path: &Path,
+        paint: &Paint<'_>,
+        rule: FillRule,
+        (bounds, rows): (Rect, Range<usize>),
+    ) {
+        self.within_clip(bounds, (rows, Cut::Never), |pixels, moved, mask| {
             pixels.fill_path(path, paint, rule, moved, mask);
         });
     }
@@ -301,38 +332,70 @@ impl Canvas {
             return;
         };
         let bounds = Rect::new(bounds.x(), bounds.y(), bounds.width(), bounds.height());
-        self.within_clip(bounds, |pixels, moved, mask| {
+        let rows = self.rows_of(bounds);
+        self.within_clip(bounds, (rows, Cut::AtClip), |pixels, moved, mask| {
             pixels.draw_pixmap(0, 0, pixmap.as_ref(), &paint, transform.post_concat(moved), mask);
         });
     }
 
-    /// `draw` given the rows that what is within `bounds` may change, how
-    /// far up the canvas they are, and the clip as a mask of them, when
-    /// `bounds` reach past its sides or its corners are rounded. Nothing
-    /// is drawn when the clip leaves nothing of `bounds`.
+    /// The canvas's rows that what is within `bounds` may change: one more on
+    /// each side, for what is smoothed at the edges.
+    fn rows_of(&self, bounds: Rect) -> Range<usize> {
+        let row = |at: f32| (at.max(0.0) as usize).min(self.height() as usize);
+        row(bounds.y.floor() - 1.0)..row(bounds.bottom().ceil() + 1.0)
+    }
+
+    /// `draw` given the canvas's rows `rows`, how far up it they are, and the
+    /// clip as a mask of them when its corners are rounded; what a straight
+    /// one leaves out is put back as it was after: tiny-skia blends what it
+    /// is given a mask for a little otherwise. Nothing is drawn when the clip
+    /// leaves nothing of `bounds`.
     fn within_clip(
         &mut self,
         bounds: Rect,
+        (rows, cut): (Range<usize>, Cut),
         draw: impl FnOnce(&mut PixmapMut<'_>, Transform, Option<&Mask>),
     ) {
-        let (columns, rows) = self.pixels_in(self.clip_rect());
-        // A pixel more, for what is smoothed at the edges.
-        let top = rows.start.max((bounds.y.floor() - 1.0).max(0.0) as usize);
-        let bottom = rows.end.min((bounds.bottom().ceil() + 1.0).max(0.0) as usize);
+        let (columns, clip) = self.pixels_in(self.clip_rect());
+        let seen = rows.start.max(clip.start)..rows.end.min(clip.end);
         let beside = bounds.x >= columns.end as f32 || bounds.right() <= columns.start as f32;
-        if top >= bottom || columns.is_empty() || beside {
+        if seen.is_empty() || columns.is_empty() || beside {
             return;
         }
+        let rows = if cut == Cut::AtClip { seen.clone() } else { rows };
+        let (top, bottom) = (rows.start, rows.end);
         let moved = Transform::from_translate(0.0, -(top as f32));
-        let inside = bounds.x >= columns.start as f32 && bounds.right() <= columns.end as f32;
-        let mask = (!inside || self.clip_is_rounded())
-            .then(|| self.mask(columns, bottom - top, moved))
+        let mask = self
+            .clip_is_rounded()
+            .then(|| self.mask(columns.clone(), bottom - top, moved))
             .flatten();
         let width = self.width();
         let stride = width as usize * 4;
+        // How far it may reach beside the clip, in a row's bytes.
+        let reach = |at: f32| (at.max(0.0) as usize).min(width as usize) * 4;
+        let left = reach(bounds.x.floor() - 1.0)..columns.start * 4;
+        let right = columns.end * 4..reach(bounds.right().ceil() + 1.0);
         let data = &mut self.rgba_mut()[top * stride..bottom * stride];
+        let (above, below) = ((seen.start - top) * stride, (seen.end - top) * stride);
+        let outside: Vec<Range<usize>> = [0..above, below..data.len()]
+            .into_iter()
+            .chain(
+                (above..below)
+                    .step_by(stride)
+                    .flat_map(|row| [&left, &right].map(|side| row + side.start..row + side.end)),
+            )
+            .filter(|bytes| !bytes.is_empty())
+            .collect();
+        let left_out: Vec<u8> =
+            outside.iter().flat_map(|bytes| &data[bytes.clone()]).copied().collect();
         if let Some(mut pixels) = PixmapMut::from_bytes(data, width, (bottom - top) as u32) {
             draw(&mut pixels, moved, mask.as_ref());
+        }
+        let mut left_out = left_out.as_slice();
+        for bytes in outside {
+            let (these, rest) = left_out.split_at(bytes.len());
+            data[bytes].copy_from_slice(these);
+            left_out = rest;
         }
     }
 

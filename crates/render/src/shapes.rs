@@ -64,25 +64,60 @@ impl Canvas {
     pub fn fill(&mut self, rect: Rect, corners: impl Into<Corners>, color: Color) {
         let corners = corners.into();
         let plain = color.alpha == 255 && !self.clip_is_rounded();
-        let Some(middle) = middle(rect, corners).filter(|_| plain) else {
-            return self.fill_smoothed(rect, corners, color);
+        let mut builder = PathBuilder::new();
+        push_rounded_rect(&mut builder, rect, corners);
+        let Some(path) = builder.finish() else {
+            return;
         };
-        for (top, bottom) in [(rect.y.floor(), middle.y), (middle.bottom(), rect.bottom().ceil())] {
-            if top < bottom {
-                self.push_clip(Rect::new(rect.x - 1.0, top, rect.width + 2.0, bottom - top));
-                self.fill_smoothed(rect, corners, color);
-                self.pop_clip();
-            }
-        }
+        let Some(middle) = middle(rect, corners).filter(|_| plain) else {
+            return self.fill_box(&path, &solid(color), FillRule::Winding, (rect, corners));
+        };
+        self.fill_ends(&path, &solid(color), FillRule::Winding, (rect, Some(middle)));
         self.fill_rows(middle, color);
     }
 
-    fn fill_smoothed(&mut self, rect: Rect, corners: Corners, color: Color) {
-        let mut builder = PathBuilder::new();
-        push_rounded_rect(&mut builder, rect, corners);
-        if let Some(path) = builder.finish() {
-            self.fill_path(&path, &solid(color), FillRule::Winding);
+    /// The outline `path` of a box with rounded corners, or of a ring in it,
+    /// filled.
+    fn fill_box(
+        &mut self,
+        path: &Path,
+        paint: &Paint<'_>,
+        rule: FillRule,
+        (rect, corners): (Rect, Corners),
+    ) {
+        let middle = middle(rect, corners);
+        self.fill_ends(path, paint, rule, (rect, middle));
+        if let Some(middle) = middle {
+            self.fill_middle(path, paint, rule, middle);
         }
+    }
+
+    /// The outline of a box with rounded corners, `path`, filled above and
+    /// below its `middle`, where it is curved; or all of it, if it has none.
+    fn fill_ends(
+        &mut self,
+        path: &Path,
+        paint: &Paint<'_>,
+        rule: FillRule,
+        (rect, middle): (Rect, Option<Rect>),
+    ) {
+        let Some(middle) = middle else {
+            return self.fill_path(path, paint, rule);
+        };
+        for (top, bottom) in [(rect.y.floor(), middle.y), (middle.bottom(), rect.bottom().ceil())] {
+            let row = |at: f32| (at.max(0.0) as usize).min(self.height() as usize);
+            let rows = row(top)..row(bottom);
+            self.fill_path_in(path, paint, rule, (rect, rows));
+        }
+    }
+
+    /// The same filled in the rows of its `middle`, where its sides are
+    /// straight: as much of them as the clip lets be seen.
+    fn fill_middle(&mut self, path: &Path, paint: &Paint<'_>, rule: FillRule, middle: Rect) {
+        self.push_clip(Rect::new(middle.x - 1.0, middle.y, middle.width + 2.0, middle.height));
+        let (_, rows) = self.pixels_in(self.clip_rect());
+        self.fill_path_in(path, paint, rule, (middle, rows));
+        self.pop_clip();
     }
 
     /// A box filled with a gradient, its corners rounded.
@@ -93,10 +128,11 @@ impl Canvas {
             }
             return;
         };
+        let corners = corners.into();
         let mut builder = PathBuilder::new();
-        push_rounded_rect(&mut builder, rect, corners.into());
+        push_rounded_rect(&mut builder, rect, corners);
         if let Some(path) = builder.finish() {
-            self.fill_path(&path, &paint, FillRule::Winding);
+            self.fill_box(&path, &paint, FillRule::Winding, (rect, corners));
         }
     }
 
@@ -113,7 +149,7 @@ impl Canvas {
         push_rounded_rect(&mut builder, rect, corners);
         push_rounded_rect(&mut builder, rect.outset(-width), corners.inset(width));
         if let Some(path) = builder.finish() {
-            self.fill_path(&path, &solid(color), FillRule::EvenOdd);
+            self.fill_box(&path, &solid(color), FillRule::EvenOdd, (rect, corners));
         }
     }
 
@@ -263,6 +299,32 @@ mod tests {
         assert_eq!(canvas.pixel(0, 0), Some(Color::BLACK));
         assert_eq!(canvas.pixel(19, 0), Some(Color::WHITE));
         assert_eq!(canvas.pixel(10, 10), Some(Color::WHITE));
+    }
+
+    #[test]
+    fn a_part_drawn_again_is_as_it_was_drawn_whole() {
+        let draw = |canvas: &mut Canvas| {
+            canvas.fill(canvas.bounds(), 0.0, Color::WHITE);
+            let button = Rect::new(3.3, 4.6, 52.0, 30.5);
+            canvas.fill(button, 14.0, Color::rgb(0x67_50_A4));
+            canvas.stroke_inside(button, 14.0, 2.0, Color::BLACK);
+            canvas.fill_circle((70.0, 20.0), 9.4, Color::rgb(0x2D_B5_5D).with_alpha(150));
+            let gradient = Gradient::vertical(Color::BLACK, Color::WHITE);
+            canvas.fill_gradient(Rect::new(60.0, 30.0, 18.0, 9.0), 4.0, &gradient);
+        };
+        let mut whole = Canvas::new(80, 40);
+        draw(&mut whole);
+        let rows = (0..40).flat_map(|top| [(top, 1), (top, 7)]);
+        let rows = rows.map(|(top, rows)| Rect::new(0.0, top as f32, 80.0, rows as f32));
+        let boxes = (0..80).map(|left| Rect::new(left as f32, left as f32 / 3.0, 9.0, 12.0));
+        for part in rows.chain(boxes) {
+            let mut again = Canvas::new(80, 40);
+            again.copy_from(&whole);
+            again.push_clip(part);
+            draw(&mut again);
+            again.pop_clip();
+            assert!(again.rgba() == whole.rgba(), "{part:?} again");
+        }
     }
 
     #[test]
