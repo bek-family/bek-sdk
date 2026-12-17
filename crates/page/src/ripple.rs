@@ -1,7 +1,9 @@
-//! A tap's ripple, as Android draws one: a circle that spreads from where
-//! the finger was lifted over the control it lands on, within that
-//! control's rounded box, and fades, in two fifths of a second. A field
-//! takes none, as a phone's does not: the keyboard says it was tapped.
+//! A touch's ripple, as Android draws one: a circle that spreads from where
+//! the finger is over the control under it, within that control's rounded
+//! box, and fades. A tap's takes two fifths of a second; one of a finger
+//! still down spreads and stays until the finger is lifted or scrolls, and
+//! then fades. A field takes none, as a phone's does not: the keyboard says
+//! it was tapped.
 
 use std::time::{Duration, Instant};
 
@@ -10,21 +12,36 @@ use render::{Canvas, Color, Corners, Fonts, Rect};
 
 use crate::Viewport;
 
-/// How long a ripple lasts.
+/// How long a tap's ripple lasts.
 pub const LASTS: Duration = Duration::from_millis(400);
 /// How far along it begins to fade.
 const FADES_FROM: f32 = 0.45;
+/// How long one takes to spread under a finger still down; how long it
+/// shows at least, however soon the finger is lifted; and how long it
+/// takes to fade then.
+const SPREADS: Duration = Duration::from_millis(200);
+const SHOWS: Duration = Duration::from_millis(120);
+const FADES: Duration = Duration::from_millis(220);
 /// Its ink: dark over a light page, light over a dark one.
 const ON_LIGHT: Color = Color::argb(0x1F_00_00_00);
 const ON_DARK: Color = Color::argb(0x29_FF_FF_FF);
 
-/// A ripple under way: on which control, from where on the screen, and
-/// since when.
+/// A ripple under way: on which control, from where on the screen, since
+/// when, and what ends it.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Ripple {
     control: NodeId,
     from: (f32, f32),
     began: Instant,
+    ends: Ends,
+}
+
+/// What ends a ripple: its own time, as a tap's; or the finger, lifted
+/// then, or not yet.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Ends {
+    ByItself,
+    Lifted(Option<Instant>),
 }
 
 impl Ripple {
@@ -40,28 +57,79 @@ impl Ripple {
     ) -> Option<Self> {
         let under = crate::element_at(document, viewport, fonts, at)?;
         let control = control_of(document, under)?;
-        Some(Self { control, from: at, began: now })
+        Some(Self { control, from: at, began: now, ends: Ends::ByItself })
+    }
+
+    /// The ripple of a finger put down at `at` on the screen, until
+    /// [`Ripple::lift`]; on what a tap there would be on.
+    pub fn of_finger(
+        document: &mut Document,
+        viewport: Viewport,
+        fonts: &mut Fonts,
+        at: (f32, f32),
+        now: Instant,
+    ) -> Option<Self> {
+        let ripple = Self::of_tap(document, viewport, fonts, at, now)?;
+        Some(Self { ends: Ends::Lifted(None), ..ripple })
+    }
+
+    /// The finger lifted at `now`, or taken to scroll: it fades.
+    pub fn lift(&mut self, now: Instant) {
+        if self.ends == Ends::Lifted(None) {
+            self.ends = Ends::Lifted(Some(now.max(self.began + SHOWS)));
+        }
     }
 
     /// Whether it still shows at `now`.
     #[must_use]
     pub fn showing(&self, now: Instant) -> bool {
-        now < self.began + LASTS
+        match self.ends {
+            Ends::ByItself => now < self.began + LASTS,
+            Ends::Lifted(lifted) => lifted.is_none_or(|lifted| now < lifted + FADES),
+        }
+    }
+
+    /// Whether it looks otherwise at `now` than it will a moment after:
+    /// one spread under a finger that stays does not.
+    #[must_use]
+    pub fn changing(&self, now: Instant) -> bool {
+        self.showing(now) && (self.ends != Ends::Lifted(None) || now < self.began + SPREADS)
+    }
+
+    /// How far it has spread at `now`, and how much of its ink it has.
+    fn progress(&self, now: Instant) -> (f32, f32) {
+        let part = |since: Instant, took: Duration| {
+            (now.saturating_duration_since(since).as_secs_f32() / took.as_secs_f32()).min(1.0)
+        };
+        match self.ends {
+            Ends::ByItself => {
+                let along = part(self.began, LASTS);
+                let ink = if along < FADES_FROM { 1.0 } else { (1.0 - along) / (1.0 - FADES_FROM) };
+                (along, ink)
+            }
+            Ends::Lifted(lifted) => {
+                let ink = lifted.map_or(1.0, |lifted| 1.0 - part(lifted, FADES));
+                (part(self.began, SPREADS), ink)
+            }
+        }
     }
 
     /// Drawn as it is at `now` over the page already on `canvas`, within
     /// the page and the control's box.
     pub fn draw(&self, document: &Document, viewport: Viewport, canvas: &mut Canvas, now: Instant) {
-        let along = now.saturating_duration_since(self.began).as_secs_f32() / LASTS.as_secs_f32();
-        if along >= 1.0 {
+        if !self.showing(now) {
             return;
         }
+        let (along, fade) = self.progress(now);
         let Some(rect) = crate::on_screen(document, self.control, viewport) else {
             return;
         };
         let corners = document.computed(self.control).map_or([0.0; 4], |style| {
-            let boxed = bek_dom::layout::Rect { x: 0.0, y: 0.0, w: rect.width, h: rect.height };
-            paint::radii(style, &boxed)
+            // The page's corners, as large as the screen draws them.
+            let scale = viewport.factor();
+            let (w, h) = (rect.width / scale, rect.height / scale);
+            let boxed = bek_dom::layout::Rect { x: 0.0, y: 0.0, w, h };
+            paint::radii(style, &boxed).map(|radius| radius * scale)
         });
         let farthest = [(rect.x, rect.y), (rect.right(), rect.y), (rect.x, rect.bottom())]
             .into_iter()
@@ -70,7 +138,6 @@ impl Ripple {
             .fold(0.0, f32::max);
         let spread = farthest * (1.0 - (1.0 - along).powi(3));
         let ink = if viewport.dark { ON_DARK } else { ON_LIGHT };
-        let fade = if along < FADES_FROM { 1.0 } else { (1.0 - along) / (1.0 - FADES_FROM) };
         let ink = ink.with_alpha((f32::from(ink.alpha) * fade).round() as u8);
         canvas.push_clip(viewport.rect);
         canvas.push_clip_rounded(rect, Corners(corners));
@@ -148,6 +215,36 @@ mod tests {
         assert!(middle.red < 0xFF, "darker where the finger was: {middle:?}");
         assert_eq!(canvas.pixel(1, 1), Some(Color::WHITE), "the rounded corner is not");
         assert!(ripple.showing(now + LASTS / 2) && !ripple.showing(now + LASTS));
+    }
+
+    #[test]
+    fn a_fingers_ripple_stays_until_it_is_lifted_and_then_fades() {
+        let mut document = page();
+        drawn(&mut document);
+        let now = Instant::now();
+        let at = (100.0, 30.0);
+        let mut ripple =
+            Ripple::of_finger(&mut document, viewport(), &mut Fonts::new(), at, now).unwrap();
+        let later = now + Duration::from_secs(5);
+        assert!(ripple.changing(now) && ripple.showing(later));
+        assert!(!ripple.changing(later), "spread, it stays as it is");
+        let mut canvas = drawn(&mut document);
+        ripple.draw(&document, viewport(), &mut canvas, later);
+        assert!(canvas.pixel(30, 30).unwrap().red < 0xFF, "over all of the button");
+        ripple.lift(later);
+        assert!(ripple.showing(later + FADES / 2) && !ripple.showing(later + FADES));
+    }
+
+    #[test]
+    fn a_quick_taps_ripple_is_still_seen() {
+        let mut document = page();
+        drawn(&mut document);
+        let now = Instant::now();
+        let at = (100.0, 30.0);
+        let mut ripple =
+            Ripple::of_finger(&mut document, viewport(), &mut Fonts::new(), at, now).unwrap();
+        ripple.lift(now);
+        assert!(ripple.showing(now + SHOWS + FADES / 2));
     }
 
     #[test]
