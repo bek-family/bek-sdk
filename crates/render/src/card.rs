@@ -66,6 +66,39 @@ impl Canvas {
         });
     }
 
+    /// `layer`, as wide as this canvas and transparent where it has nothing,
+    /// laid over it `down` rows from where it is (up, when negative): what
+    /// moves over the screen, worked out once. Whatever the clip.
+    ///
+    /// # Panics
+    ///
+    /// When the widths differ.
+    pub fn lay(&mut self, layer: &Canvas, down: i32) {
+        assert_eq!(self.width(), layer.width(), "a layer is as wide as what it is laid over");
+        let stride = self.width() as usize * 4;
+        let from = down.max(0) as usize;
+        let until = (layer.height() as i32 + down).clamp(0, self.height() as i32) as usize;
+        if from >= until {
+            return;
+        }
+        let source = layer.rgba();
+        bands::each(&mut self.rgba_mut()[from * stride..until * stride], stride, |first, rows| {
+            for (index, row) in rows.chunks_exact_mut(stride).enumerate() {
+                let y = (from + first + index) as i32 - down;
+                let over = &source[y as usize * stride..][..stride];
+                for (under, over) in
+                    row.as_chunks_mut::<4>().0.iter_mut().zip(over.as_chunks::<4>().0)
+                {
+                    let through = 255 - u16::from(over[3]);
+                    for (under, over) in under.iter_mut().zip(over) {
+                        let left = (u16::from(*under) * through + 127) / 255;
+                        *under = over.saturating_add(left as u8);
+                    }
+                }
+            }
+        });
+    }
+
     /// The picture as small as `size`, each of its pixels the mean of those
     /// it stands for: smaller than half, stretching would skip some.
     ///
@@ -216,6 +249,23 @@ mod tests {
         canvas.draw_card(&picture, whole, (whole, 0.0), 0.5);
         let middle = canvas.pixel(20, 20).unwrap().red;
         assert!((120..=135).contains(&middle), "{middle}");
+    }
+
+    #[test]
+    fn a_layer_covers_where_it_has_something_as_far_down_as_it_is_moved() {
+        let mut layer = Canvas::new(8, 8);
+        layer.fill(Rect::new(2.0, 0.0, 4.0, 4.0), 0.0, Color::argb(0x80_FF_FF_FF));
+        let mut canvas = plain(8, 8, Color::BLACK);
+        canvas.lay(&layer, 3);
+        assert_eq!(canvas.pixel(3, 2), Some(Color::BLACK));
+        assert_eq!(canvas.pixel(3, 3).map(|color| color.red), Some(0x80));
+        assert_eq!(canvas.pixel(0, 4), Some(Color::BLACK));
+        let mut up = plain(8, 8, Color::BLACK);
+        up.lay(&layer, -2);
+        assert_eq!(up.pixel(3, 1).map(|color| color.red), Some(0x80));
+        assert_eq!(up.pixel(3, 2), Some(Color::BLACK));
+        up.lay(&layer, -9);
+        up.lay(&layer, 9);
     }
 
     #[test]
