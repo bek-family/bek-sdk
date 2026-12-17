@@ -5,6 +5,7 @@
 
 mod bitmap;
 mod blend;
+mod blur;
 mod canvas;
 mod caret;
 mod color;
