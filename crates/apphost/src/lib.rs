@@ -46,8 +46,8 @@ pub use store::{
     StorePicture, StoreShown, StoreView,
 };
 pub use system::{
-    AnimationSpeed, Battery, MobileNetwork, SCREEN_TIMEOUTS, Switch, Switches, System, SystemAsk,
-    WifiNetwork,
+    AnimationSpeed, Battery, Charger, Charging, MobileNetwork, Power, SCREEN_TIMEOUTS, Switch,
+    Switches, System, SystemAsk, WifiNetwork,
 };
 pub use wasmtime::Engine;
 

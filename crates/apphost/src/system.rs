@@ -49,6 +49,12 @@ pub struct System {
     pub battery: Option<Battery>,
     /// How long the screen stays lit untouched, in seconds; 0 for ever.
     pub screen_timeout: u32,
+    /// The rates the screen can show at, in hertz, the fastest first, and
+    /// the one it shows at.
+    pub refresh_rates: Vec<u32>,
+    pub refresh_rate: u32,
+    /// Battery saver, and the battery as it charges.
+    pub power: Power,
 }
 
 /// The phone's switches, each none on a phone without what it turns on.
@@ -87,6 +93,29 @@ pub struct MobileNetwork {
 pub struct Battery {
     pub percent: u8,
     pub charging: bool,
+}
+
+/// What a charging phone is on (Settings, Battery).
+pub use crate::bindings::bek::phone::system::Charger;
+
+/// The battery as it charges: on what, the power going in, how long until
+/// it is full and how warm it is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Charging {
+    pub charger: Charger,
+    /// In milliwatts; 0 when the charger does not say.
+    pub milliwatts: u32,
+    pub minutes_to_full: Option<u32>,
+    /// In tenths of a degree Celsius.
+    pub temperature: Option<i16>,
+}
+
+/// Battery saver, and the battery as it charges.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Power {
+    pub saver: bool,
+    /// None off a charger.
+    pub charging: Option<Charging>,
 }
 
 /// The screen's timeouts Settings offers, in seconds; 0 for ever.
@@ -145,6 +174,9 @@ impl Default for System {
             mobile_network: None,
             battery: None,
             screen_timeout: 60,
+            refresh_rates: Vec::new(),
+            refresh_rate: 60,
+            power: Power::default(),
         }
     }
 }
@@ -349,6 +381,41 @@ impl Host for AppState {
             self.requests.system_changed = true;
         }
         Ok(())
+    }
+
+    fn get_refresh_rates(&mut self) -> wasmtime::Result<Vec<u32>> {
+        Ok(self.context.system.refresh_rates.clone())
+    }
+
+    fn get_refresh_rate(&mut self) -> wasmtime::Result<u32> {
+        Ok(self.context.system.refresh_rate)
+    }
+
+    fn set_refresh_rate(&mut self, hertz: u32) -> wasmtime::Result<()> {
+        if self.may("system") && self.context.system.refresh_rates.contains(&hertz) {
+            self.context.system.refresh_rate = hertz;
+            self.requests.system_changed = true;
+        }
+        Ok(())
+    }
+
+    fn get_battery_saver(&mut self) -> wasmtime::Result<bool> {
+        Ok(self.context.system.power.saver)
+    }
+
+    fn set_battery_saver(&mut self, on: bool) -> wasmtime::Result<()> {
+        if self.may("system") {
+            self.context.system.power.saver = on;
+            self.requests.system_changed = true;
+        }
+        Ok(())
+    }
+
+    fn get_charging(&mut self) -> wasmtime::Result<Option<system::Charging>> {
+        let charging = self.context.system.power.charging;
+        Ok(charging.map(|Charging { charger, milliwatts, minutes_to_full, temperature }| {
+            system::Charging { charger, milliwatts, minutes_to_full, temperature }
+        }))
     }
 }
 

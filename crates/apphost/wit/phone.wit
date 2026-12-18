@@ -394,6 +394,49 @@ interface system {
     get-screen-timeout: func() -> u32;
     /// The screen's timeout changed.
     set-screen-timeout: func(seconds: u32);
+
+    /// The rates the screen can show its pictures at, in hertz, the
+    /// fastest first: [120, 60] on a phone that has both; one, or none,
+    /// on a phone whose screen has a single rate.
+    get-refresh-rates: func() -> list<u32>;
+    /// The rate the screen shows at, as Settings set it.
+    get-refresh-rate: func() -> u32;
+    /// The screen's rate changed to one of get-refresh-rates.
+    set-refresh-rate: func(hertz: u32);
+
+    /// Battery saver: the screen at its slowest rate and the processor
+    /// held back, for the battery to last longer; it turns itself off on a
+    /// charger.
+    get-battery-saver: func() -> bool;
+    /// Battery saver turned on or off.
+    set-battery-saver: func(on: bool);
+
+    /// What a charging phone is on.
+    enum charger {
+        /// A computer's port.
+        usb,
+        /// A wall charger.
+        wall,
+        /// A charger that gives more than a wall charger's 5 V.
+        fast,
+    }
+
+    /// The battery as it charges.
+    record charging {
+        charger: charger,
+        /// The power going into the phone, in milliwatts; 0 when it does
+        /// not say.
+        milliwatts: u32,
+        /// How long until it is full, as the current going into the
+        /// battery now tells it; none when that cannot be told.
+        minutes-to-full: option<u32>,
+        /// The battery's temperature, in tenths of a degree Celsius; none
+        /// when it does not say.
+        temperature: option<s16>,
+    }
+
+    /// None while the phone is not on a charger, or has no battery.
+    get-charging: func() -> option<charging>;
 }
 
 /// The phone's store, for its Store app: what the phone's repository
