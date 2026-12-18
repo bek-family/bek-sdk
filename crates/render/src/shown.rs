@@ -44,7 +44,7 @@ impl Canvas {
 }
 
 /// A row of RGBA pixels put in a screen's memory, in its order.
-fn put_row(row: &[u8], onto: &mut [u8], order: Order) {
+pub(crate) fn put_row(row: &[u8], onto: &mut [u8], order: Order) {
     match order {
         Order::Rgba => onto.copy_from_slice(row),
         Order::Bgra => {

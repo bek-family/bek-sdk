@@ -1,9 +1,13 @@
 //! A page that scrolls, kept as it is drawn: its rows go round in its
 //! memory, so that a page that moves up or down whole is moved by where it
 //! begins, with no pixel of it touched, and only the rows that come into
-//! sight are put in it.
+//! sight are put in it. Nothing over it, it is put in a screen's memory as
+//! it is, not first in a canvas.
 
-use crate::{Canvas, Cells, bands};
+use std::ops::Range;
+
+use crate::shown::put_row;
+use crate::{Canvas, Cells, Memory, bands};
 
 /// What is in a part of a canvas, kept.
 #[derive(Debug)]
@@ -73,13 +77,36 @@ impl Roll {
         }
     }
 
+    /// Its rows among `rows` of its canvas put in a screen's memory, where
+    /// they are on the canvas, as `Canvas::put` puts a canvas's rows.
+    pub fn put(&self, rows: Range<u32>, memory: &mut Memory<'_>) {
+        let Some((columns, rows)) = self.within(Cells {
+            x: self.place.x,
+            y: rows.start,
+            width: self.place.width,
+            height: rows.end.saturating_sub(rows.start),
+        }) else {
+            return;
+        };
+        let (pitch, order) = (memory.pitch, memory.order);
+        let (left, width) = ((self.place.x as usize + columns.start) * 4, columns.len() * 4);
+        let first = self.place.y as usize + rows.start;
+        let end = ((first + rows.len() - 1) * pitch + left + width).min(memory.pixels.len());
+        bands::each(&mut memory.pixels[first * pitch..end], pitch, |from, band| {
+            for (index, row) in band.chunks_mut(pitch).enumerate() {
+                let start = self.start_of(rows.start + from + index) + columns.start * 4;
+                put_row(&self.pixels[start..][..width], &mut row[left..left + width], order);
+            }
+        });
+    }
+
     /// Where in its memory its row `row` begins.
     fn start_of(&self, row: usize) -> usize {
         (self.first + row) % self.place.height as usize * self.place.width as usize * 4
     }
 
     /// The columns and the rows of it that are in `cells` of its canvas.
-    fn within(&self, cells: Cells) -> Option<(std::ops::Range<usize>, std::ops::Range<usize>)> {
+    fn within(&self, cells: Cells) -> Option<(Range<usize>, Range<usize>)> {
         let meet = |from: u32, count: u32, mine: u32, all: u32| {
             let start = from.max(mine).min(mine + all) - mine;
             let end = (from + count).clamp(mine, mine + all) - mine;
@@ -98,12 +125,27 @@ impl Canvas {
     ///
     /// When that is not on the canvas.
     pub fn unroll(&mut self, roll: &Roll) {
-        let (place, stride) = (roll.place, self.width() as usize * 4);
+        self.unroll_rows(roll, roll.place.y..roll.place.y + roll.place.height);
+    }
+
+    /// What `roll` keeps of `rows` of the canvas, put where it is from.
+    ///
+    /// # Panics
+    ///
+    /// When that is not on the canvas.
+    pub fn unroll_rows(&mut self, roll: &Roll, rows: Range<u32>) {
+        let place = roll.place;
+        let (top, bottom) = (rows.start.max(place.y), rows.end.min(place.y + place.height));
+        if top >= bottom {
+            return;
+        }
+        let stride = self.width() as usize * 4;
         let columns = place.x as usize * 4..(place.x + place.width) as usize * 4;
-        let rows = place.y as usize * stride..(place.y + place.height) as usize * stride;
-        bands::each(&mut self.rgba_mut()[rows], stride, |first, rows| {
+        let bytes = top as usize * stride..bottom as usize * stride;
+        let skipped = (top - place.y) as usize;
+        bands::each(&mut self.rgba_mut()[bytes], stride, |first, rows| {
             for (index, row) in rows.chunks_exact_mut(stride).enumerate() {
-                let from = roll.start_of(first + index);
+                let from = roll.start_of(skipped + first + index);
                 row[columns.clone()].copy_from_slice(&roll.pixels[from..][..columns.len()]);
             }
         });
@@ -113,7 +155,7 @@ impl Canvas {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{Color, Rect};
+    use crate::{Color, Order, Rect};
 
     const PLACE: Cells = Cells { x: 2, y: 3, width: 12, height: 9 };
 
@@ -170,6 +212,52 @@ mod tests {
                 plain.take(&new, mended);
             }
             assert!(shown(&roll).rgba() == plain.rgba(), "after move {seed}");
+        }
+    }
+
+    #[test]
+    fn it_is_put_on_a_screen_as_its_canvas_would_be() {
+        let mut roll = Roll::new(PLACE);
+        roll.take(&canvas(1), Cells { x: 0, y: 0, width: 16, height: 16 });
+        roll.shift(PLACE, (0, -5));
+        roll.take(&canvas(2), Cells { y: PLACE.y + PLACE.height - 5, height: 5, ..PLACE });
+        let whole = shown(&roll);
+        // Rows across its top, and some of its own, in a screen whose rows
+        // are longer than a canvas's: what is not its is not touched.
+        for (rows, order) in [(0..16, Order::Rgba), (5..8, Order::Bgra), (10..12, Order::Rgba)] {
+            let (mut put, mut put_whole) = (vec![7; 16 * 70], vec![7; 16 * 70]);
+            roll.put(rows.clone(), &mut Memory { pixels: &mut put, pitch: 70, order });
+            whole.put(rows.clone(), &mut Memory { pixels: &mut put_whole, pitch: 70, order });
+            for y in 0..16 {
+                let row = |pixels: &[u8]| pixels[y * 70..][..64].to_vec();
+                let mine = rows.contains(&(y as u32))
+                    && (PLACE.y..PLACE.y + PLACE.height).contains(&(y as u32));
+                if mine {
+                    let columns = PLACE.x as usize * 4..(PLACE.x + PLACE.width) as usize * 4;
+                    assert_eq!(row(&put)[columns.clone()], row(&put_whole)[columns], "row {y}");
+                } else {
+                    assert!(row(&put).iter().all(|byte| *byte == 7), "row {y} is not its");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn some_of_its_rows_are_put_back_where_they_are_from() {
+        let mut roll = Roll::new(PLACE);
+        roll.take(&canvas(1), Cells { x: 0, y: 0, width: 16, height: 16 });
+        roll.shift(PLACE, (0, 3));
+        let (whole, before) = (shown(&roll), canvas(9));
+        let mut part = canvas(9);
+        part.unroll_rows(&roll, 6..9);
+        let columns = PLACE.x as usize * 4..(PLACE.x + PLACE.width) as usize * 4;
+        for y in 0..16 {
+            let row = |canvas: &Canvas| canvas.rgba()[y * 64..][..64].to_vec();
+            let mut expected = row(&before);
+            if (6..9).contains(&y) {
+                expected[columns.clone()].copy_from_slice(&row(&whole)[columns.clone()]);
+            }
+            assert_eq!(row(&part), expected, "row {y}");
         }
     }
 }
