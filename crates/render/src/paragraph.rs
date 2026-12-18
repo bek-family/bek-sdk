@@ -254,8 +254,14 @@ fn attrs_of(style: &SpanStyle, span: usize) -> Attrs<'static> {
         .family(family)
         .weight(weight_of(style.weight))
         .metrics(metrics_of(style))
-        .letter_spacing(style.letter_spacing)
+        .letter_spacing(em_of(style.letter_spacing, style))
         .metadata(span)
+}
+
+/// `pixels` as a share of `style`'s size: cosmic-text takes letter
+/// spacing in ems, the span has it in pixels, as CSS does.
+fn em_of(pixels: f32, style: &SpanStyle) -> f32 {
+    pixels / style.size.max(1.0)
 }
 
 fn align_of(align: Align) -> CosmicAlign {
@@ -286,6 +292,19 @@ mod tests {
         let (narrow, lines) = fonts.paragraph(&text, flow(true), Some(80.0)).size();
         assert!(narrow <= 80.0 && narrow < wide);
         assert!(lines > one_line * 2.0);
+    }
+
+    #[test]
+    fn letter_spacing_adds_its_pixels_after_each_letter_whatever_the_size() {
+        let mut fonts = Fonts::new();
+        for size in [11.0, 33.0] {
+            let plain = [span("PICK", size)];
+            let mut spaced = [span("PICK", size)];
+            spaced[0].style.letter_spacing = 3.0;
+            let (width, _) = fonts.paragraph(&plain, flow(false), None).size();
+            let (wider, _) = fonts.paragraph(&spaced, flow(false), None).size();
+            assert!((wider - width - 4.0 * 3.0).abs() < 1.0, "{size}: {width} then {wider}");
+        }
     }
 
     #[test]
