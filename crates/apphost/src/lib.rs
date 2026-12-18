@@ -45,7 +45,10 @@ pub use store::{
     Activity, Banner, DeviceKind, Listed, Shelf, Stage, StoreAsk, StoreJob, StorePage,
     StorePicture, StoreShown, StoreView,
 };
-pub use system::{AnimationSpeed, System, SystemAsk, WifiNetwork};
+pub use system::{
+    AnimationSpeed, Battery, MobileNetwork, SCREEN_TIMEOUTS, Switch, Switches, System, SystemAsk,
+    WifiNetwork,
+};
 pub use wasmtime::Engine;
 
 use crate::bindings::PhoneApp;

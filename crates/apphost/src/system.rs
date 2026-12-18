@@ -6,6 +6,8 @@ use crate::bindings::bek::phone::system::{self, Host, Setting};
 
 /// How fast the phone's animations run (Settings, Animation speed).
 pub use crate::bindings::bek::phone::system::AnimationSpeed;
+/// A switch of the phone's (Settings, the control center).
+pub use crate::bindings::bek::phone::system::Switch;
 use crate::state::AppState;
 
 /// The languages the phone speaks.
@@ -40,7 +42,55 @@ pub struct System {
     /// what its update is doing, in words.
     pub system_update: Option<String>,
     pub system_update_status: String,
+    /// The switches, each none on a phone without what it turns on.
+    pub switches: Switches,
+    /// The mobile network the phone is on, and its battery.
+    pub mobile_network: Option<MobileNetwork>,
+    pub battery: Option<Battery>,
+    /// How long the screen stays lit untouched, in seconds; 0 for ever.
+    pub screen_timeout: u32,
 }
+
+/// The phone's switches, each none on a phone without what it turns on.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Switches {
+    pub wifi: Option<bool>,
+    pub mobile_data: Option<bool>,
+    pub bluetooth: Option<bool>,
+    pub airplane: Option<bool>,
+    pub silent: Option<bool>,
+}
+
+impl Switches {
+    /// The one `which` names.
+    fn of(&mut self, which: Switch) -> &mut Option<bool> {
+        match which {
+            Switch::Wifi => &mut self.wifi,
+            Switch::MobileData => &mut self.mobile_data,
+            Switch::Bluetooth => &mut self.bluetooth,
+            Switch::Airplane => &mut self.airplane,
+            Switch::Silent => &mut self.silent,
+        }
+    }
+}
+
+/// The mobile network the phone is on: its operator, its bars and its kind.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct MobileNetwork {
+    pub operator: String,
+    pub strength: u8,
+    pub kind: String,
+}
+
+/// The phone's battery: how full, and whether it is on a charger.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Battery {
+    pub percent: u8,
+    pub charging: bool,
+}
+
+/// The screen's timeouts Settings offers, in seconds; 0 for ever.
+pub const SCREEN_TIMEOUTS: [u32; 7] = [15, 30, 60, 120, 300, 600, 0];
 
 /// A Wi-Fi network the phone's radio hears.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -91,6 +141,10 @@ impl Default for System {
             wifi_status: String::new(),
             system_update: None,
             system_update_status: String::new(),
+            switches: Switches::default(),
+            mobile_network: None,
+            battery: None,
+            screen_timeout: 60,
         }
     }
 }
@@ -255,6 +309,47 @@ impl Host for AppState {
         }
         Ok(())
     }
+
+    fn get_switch(&mut self, which: Switch) -> wasmtime::Result<Option<bool>> {
+        Ok(*self.context.system.switches.of(which))
+    }
+
+    fn set_switch(&mut self, which: Switch, on: bool) -> wasmtime::Result<()> {
+        if !self.may("system") {
+            return Ok(());
+        }
+        if let Some(switch) = self.context.system.switches.of(which) {
+            *switch = on;
+            self.requests.system_changed = true;
+        }
+        Ok(())
+    }
+
+    fn get_mobile_network(&mut self) -> wasmtime::Result<Option<system::MobileNetwork>> {
+        let network = self.context.system.mobile_network.clone();
+        Ok(network.map(|MobileNetwork { operator, strength, kind }| system::MobileNetwork {
+            operator,
+            strength,
+            kind,
+        }))
+    }
+
+    fn get_battery(&mut self) -> wasmtime::Result<Option<system::Battery>> {
+        let battery = self.context.system.battery;
+        Ok(battery.map(|Battery { percent, charging }| system::Battery { percent, charging }))
+    }
+
+    fn get_screen_timeout(&mut self) -> wasmtime::Result<u32> {
+        Ok(self.context.system.screen_timeout)
+    }
+
+    fn set_screen_timeout(&mut self, seconds: u32) -> wasmtime::Result<()> {
+        if self.may("system") && SCREEN_TIMEOUTS.contains(&seconds) {
+            self.context.system.screen_timeout = seconds;
+            self.requests.system_changed = true;
+        }
+        Ok(())
+    }
 }
 
 impl AppState {
@@ -294,5 +389,23 @@ mod tests {
         assert!(system.set(Setting::TimeZone, "../../etc").is_err());
         assert!(system.set(Setting::TimeZone, "").is_err());
         assert_eq!(system.get(Setting::TimeZone), "Etc/GMT+5");
+    }
+
+    #[test]
+    fn each_switch_is_its_own_and_none_is_one_the_phone_has_not() {
+        let mut switches =
+            Switches { wifi: Some(true), silent: Some(false), ..Switches::default() };
+        *switches.of(Switch::Silent) = Some(true);
+        assert_eq!((switches.wifi, switches.silent), (Some(true), Some(true)));
+        assert_eq!(*switches.of(Switch::Bluetooth), None);
+        assert_eq!(*switches.of(Switch::MobileData), None);
+    }
+
+    #[test]
+    fn the_screens_timeouts_go_from_short_to_long_and_then_for_ever() {
+        let (last, timed) = SCREEN_TIMEOUTS.split_last().unwrap();
+        assert_eq!(*last, 0);
+        assert!(timed.windows(2).all(|pair| pair[0] < pair[1]));
+        assert!(SCREEN_TIMEOUTS.contains(&System::default().screen_timeout));
     }
 }
