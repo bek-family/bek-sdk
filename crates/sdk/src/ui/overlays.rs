@@ -9,7 +9,7 @@ use super::node::Node;
 pub fn app_bar<M: Clone + 'static>(title: impl Into<String>, back: Option<M>) -> Node<M> {
     let bar = Node::new("x-app-bar");
     let bar = match back {
-        Some(message) => bar.child(icon("arrow_back").on_tap(message)),
+        Some(message) => bar.child(icon("chevron_left").on_tap(message)),
         None => bar,
     };
     bar.child(Node::new("span").text(title))
@@ -83,7 +83,7 @@ mod tests {
     #[test]
     fn a_bar_with_back_takes_its_tap_on_the_arrow() {
         let bar: Node<u8> = app_bar("Settings", Some(3));
-        assert_eq!(bar.children[0].text.as_deref(), Some("arrow_back"));
+        assert_eq!(bar.children[0].text.as_deref(), Some("chevron_left"));
         assert_eq!((bar.children[0].handlers[0].1)(""), 3);
         let without: Node<u8> = app_bar("Settings", None);
         assert_eq!(without.children.len(), 1);
