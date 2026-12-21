@@ -32,7 +32,7 @@ use wasmtime::component::{Component, HasSelf, Linker};
 use wasmtime::{Cache, CacheConfig, Config, Store, StoreLimitsBuilder};
 
 pub use calls::{CallRecord, ContactRecord, MessageRecord, PhoneAsk, PhoneView};
-pub use camera::{CameraAsk, Cameras, PLAIN, Sight, WIDE};
+pub use camera::{CameraAsk, Cameras, PLAIN, Sight, Spot, WIDE};
 pub use clipboard::{Copied, MAX_COPIED};
 pub use files::FOLDERS as SHARED_FOLDERS;
 pub use media::{AudioAsk, AudioView, VideoAsk};

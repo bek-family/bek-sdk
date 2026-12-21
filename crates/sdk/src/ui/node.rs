@@ -6,7 +6,8 @@
 use std::rc::Rc;
 
 /// What makes the app's message from an event's value (a field's text,
-/// "true" or "false" for a switch, a number for a slider; empty for a tap).
+/// "true" or "false" for a switch, a number for a slider; for a tap, where on
+/// it, "12.5 40").
 pub type Handler<M> = Rc<dyn Fn(&str) -> M>;
 
 /// A node of the UI.
@@ -130,6 +131,15 @@ impl<M> Node<M> {
         self.on("click", move |_| message.clone())
     }
 
+    /// A tap on it sends what `make` makes of where on it, across and down.
+    #[must_use]
+    pub fn on_tap_at(self, make: impl Fn(f32, f32) -> M + 'static) -> Self {
+        self.on("click", move |place| {
+            let mut place = place.split(' ').map(|part| part.parse().unwrap_or_default());
+            make(place.next().unwrap_or_default(), place.next().unwrap_or_default())
+        })
+    }
+
     /// A finger moving it sideways moves it along; lifted far enough
     /// along, it sends what `make` makes of the way it went, and less far,
     /// it goes back. A row swiped away, a photo swiped to the next one.
@@ -153,6 +163,13 @@ pub enum Swipe {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_tap_says_where_on_it() {
+        let node: Node<(f32, f32)> = Node::new("div").on_tap_at(|x, y| (x, y));
+        assert_eq!((node.handlers[0].1)("12.5 40"), (12.5, 40.0));
+        assert_eq!((node.handlers[0].1)(""), (0.0, 0.0));
+    }
 
     #[test]
     fn classes_and_variables_add_up_and_attributes_are_replaced() {

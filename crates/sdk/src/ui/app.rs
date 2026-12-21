@@ -165,7 +165,9 @@ pub fn step<A: App>() {
         }
         for event in &events {
             let (target, current) = (event.target, event.current);
-            changed |= runtime.answer(&event.kind, (target, current), &event.value);
+            let place = (event.kind == "click").then(|| format!("{} {}", event.x, event.y));
+            let value = place.as_deref().unwrap_or(&event.value);
+            changed |= runtime.answer(&event.kind, (target, current), value);
         }
         if changed {
             runtime.render(&mut HostDom);

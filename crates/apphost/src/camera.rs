@@ -23,18 +23,37 @@ pub struct Cameras {
 }
 
 /// What an app sees through its camera: the one on the front or the one on
-/// the back, how near, in tenths, and whether its light is lit.
+/// the back, how near, in tenths, how much lighter, in tenths of a stop,
+/// where it is to be sharp, the shape of it, across and down, and whether
+/// its light is lit.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Sight {
     pub front: bool,
     pub zoom: u32,
+    pub exposure: i32,
+    pub focus: Option<Spot>,
+    pub shape: (u32, u32),
     pub light: bool,
 }
 
-/// As a camera sees, in tenths; what the wide one's is; and twice as near.
+/// A place in the view, in thousandths across and down it, and which of
+/// those asked for it is: the same place asked for again is another.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Spot {
+    pub across: u32,
+    pub down: u32,
+    pub nth: u32,
+}
+
+/// As a camera sees, in tenths; what the wide one's is; twice as near; and
+/// the nearest.
 pub const PLAIN: u32 = 10;
 pub const WIDE: u32 = 6;
 const NEAR: u32 = 20;
+const NEAREST: u32 = 80;
+/// The shape of a sensor's picture; and the most a view is made lighter.
+const WHOLE: (u32, u32) = (3, 4);
+const LIGHTEST: i32 = 20;
 
 /// What an app asked of the camera.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -116,7 +135,8 @@ impl camera::Host for AppState {
     fn use_front(&mut self, front: bool) -> wasmtime::Result<()> {
         let other = front != self.camera.sight.front;
         if self.may("camera") && (!front || self.camera.cameras.front) && other {
-            self.camera.sight = Sight { front, ..Sight::default() };
+            let Sight { exposure, shape, .. } = self.camera.sight;
+            self.camera.sight = Sight { front, exposure, shape, ..Sight::default() };
             self.ask_camera(CameraAsk::UseFront(front));
         }
         Ok(())
@@ -127,9 +147,39 @@ impl camera::Host for AppState {
         Ok(if self.may("camera") { self.camera.zooms() } else { none })
     }
 
+    fn nearest(&mut self) -> wasmtime::Result<u32> {
+        Ok(if self.may("camera") { self.camera.nearest() } else { PLAIN })
+    }
+
     fn zoom(&mut self, tenths: u32) -> wasmtime::Result<()> {
-        if self.may("camera") && !self.camera.recording && self.camera.zooms().contains(&tenths) {
+        let widest = self.camera.zooms().first().copied().unwrap_or(PLAIN);
+        let sees = (widest..=self.camera.nearest()).contains(&tenths);
+        if self.may("camera") && !self.camera.recording && sees {
             self.camera.sight.zoom = tenths;
+        }
+        Ok(())
+    }
+
+    fn focus(&mut self, across: u32, down: u32) -> wasmtime::Result<()> {
+        if self.may("camera") {
+            let nth = self.camera.sight.focus.map_or(0, |spot| spot.nth.wrapping_add(1));
+            let (across, down) = (across.min(1000), down.min(1000));
+            self.camera.sight.focus = Some(Spot { across, down, nth });
+        }
+        Ok(())
+    }
+
+    fn exposure(&mut self, tenths: i32) -> wasmtime::Result<()> {
+        if self.may("camera") {
+            self.camera.sight.exposure = tenths.clamp(-LIGHTEST, LIGHTEST);
+        }
+        Ok(())
+    }
+
+    fn shape(&mut self, across: u32, down: u32) -> wasmtime::Result<()> {
+        let upright = (1..=100).contains(&across) && (across..=100).contains(&down);
+        if self.may("camera") && !self.camera.recording && upright {
+            self.camera.sight.shape = (across, down);
         }
         Ok(())
     }
@@ -147,7 +197,8 @@ impl camera::Host for AppState {
 impl Default for Sight {
     /// The camera on the back, as it is, in the light there is.
     fn default() -> Self {
-        Self { front: false, zoom: PLAIN, light: false }
+        let (front, light, zoom, exposure) = (false, false, PLAIN, 0);
+        Self { front, zoom, exposure, focus: None, shape: WHOLE, light }
     }
 }
 
@@ -156,6 +207,10 @@ impl CameraState {
         let wide = (self.cameras.wide && !self.sight.front).then_some(WIDE);
         let near = self.cameras.back.then_some(NEAR);
         wide.into_iter().chain([PLAIN]).chain(near).collect()
+    }
+
+    fn nearest(&self) -> u32 {
+        if self.cameras.back { NEAREST } else { PLAIN }
     }
 
     /// The light is beside the one on the back.
@@ -179,7 +234,7 @@ mod tests {
     #[test]
     fn the_back_sees_wide_and_near_and_the_front_near() {
         let mut camera = CameraState::default();
-        assert_eq!(camera.zooms(), [PLAIN]);
+        assert_eq!((camera.zooms(), camera.nearest()), (vec![PLAIN], PLAIN));
         camera.cameras = Cameras { back: true, front: true, wide: true, light: true };
         assert_eq!((camera.zooms(), camera.has_light()), (vec![WIDE, PLAIN, NEAR], true));
         camera.sight.front = true;
