@@ -20,6 +20,7 @@ mod shadow;
 mod shapes;
 mod shown;
 mod span;
+mod spin;
 mod text;
 
 pub use bands::on_drawing_thread;
@@ -34,4 +35,5 @@ pub use roll::Roll;
 pub use shadow::Shadow;
 pub use shapes::{Corners, Gradient};
 pub use shown::{Memory, Order, Turn};
+pub use spin::Spin;
 pub use text::{Align, FontWeight, Fonts, TextStyle};

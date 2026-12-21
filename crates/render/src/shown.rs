@@ -121,7 +121,7 @@ pub(crate) fn put_row(row: &[u8], onto: &mut [u8], order: Order) {
 
 /// An RGBA pixel as a screen of that order has it.
 #[inline]
-const fn ordered(pixel: [u8; 4], order: Order) -> [u8; 4] {
+pub(crate) const fn ordered(pixel: [u8; 4], order: Order) -> [u8; 4] {
     match order {
         Order::Rgba => pixel,
         Order::Bgra => [pixel[2], pixel[1], pixel[0], 0xFF],
