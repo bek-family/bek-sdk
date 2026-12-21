@@ -642,6 +642,51 @@ interface launch {
     argument: func() -> option<string>;
 }
 
+/// Web pages, for a browser: tabs the phone's web engine runs in a process
+/// of its own, away from the app and from what the phone keeps. Only for an
+/// app whose manifest needs web. The tab shown is drawn, and touched, where
+/// the app's page has its x-web element, as large as that is; what the
+/// person types on the phone's keyboard goes to the page's field.
+interface web {
+    record tab {
+        /// Its number, a new one for every tab.
+        id: u32,
+        /// Where it is, and what the page calls itself.
+        address: string,
+        title: string,
+        /// Whether it loads, and how far it is, in percent.
+        loading: bool,
+        progress: u8,
+        can-go-back: bool,
+        can-go-forward: bool,
+        /// Why its page did not load, if it did not: "certificate" for one
+        /// whose site did not prove who it is, "crashed" for one that
+        /// stopped.
+        failed: option<string>,
+    }
+
+    /// Whether the phone has a web engine.
+    available: func() -> bool;
+    /// A new tab at an http or https address: its number; none when the
+    /// address is of nothing else, there are too many tabs, or no engine.
+    open: func(address: string) -> option<u32>;
+    /// The tab taken to another address; whether it goes there.
+    load: func(tab: u32, address: string) -> bool;
+    back: func(tab: u32);
+    forward: func(tab: u32);
+    reload: func(tab: u32);
+    /// Its loading stopped.
+    stop: func(tab: u32);
+    close: func(tab: u32);
+    /// The tab shown in the page's x-web; none while another thing is
+    /// shown there: pages not shown rest.
+    show: func(tab: option<u32>);
+    /// The tabs open, in the order they were opened. One a page opened
+    /// itself is among them. The app is updated as anything of them
+    /// changes.
+    tabs: func() -> list<tab>;
+}
+
 /// Files the person picks themselves, wherever the device keeps them, in
 /// the device's own picker (a computer's file dialog): a file to open, read
 /// whole, or a place to save what the app hands. A file reaches the app only
@@ -732,4 +777,5 @@ world phone-app {
     import launch;
     import pick;
     import clipboard;
+    import web;
 }

@@ -91,6 +91,16 @@ impl Canvas {
         self.pixmap.data_mut()
     }
 
+    /// The canvas's `rows` written by `write`, whatever the clip: RGBA, a
+    /// row after another, opaque. For a picture come from elsewhere, as wide
+    /// as the canvas.
+    pub fn write_rows<T>(&mut self, rows: Range<u32>, write: impl FnOnce(&mut [u8]) -> T) -> T {
+        let stride = self.width() as usize * 4;
+        let last = rows.end.min(self.height()) as usize;
+        let first = (rows.start as usize).min(last);
+        write(&mut self.rgba_mut()[first * stride..last * stride])
+    }
+
     /// What the pixels are known by, when they were named and nothing was
     /// drawn since: two canvases' of one stamp, or one canvas's at two
     /// times, are the same. `None` for pixels nobody named.

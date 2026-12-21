@@ -20,6 +20,7 @@ mod storage;
 mod store;
 mod store_index;
 mod system;
+mod web;
 mod words;
 
 use std::path::{Path, PathBuf};
@@ -50,6 +51,7 @@ pub use system::{
     Switches, System, SystemAsk, WifiNetwork,
 };
 pub use wasmtime::Engine;
+pub use web::{WebAsk, WebTab};
 
 use crate::bindings::PhoneApp;
 use crate::net::Fetches;
@@ -302,6 +304,29 @@ impl App {
     /// Its video ended, or could not play: its last frame stays.
     pub fn video_ended(&mut self) {
         self.store.data_mut().video.playing = false;
+    }
+
+    /// Whether the device has a web engine, for an app that needs `web`.
+    pub fn offer_web(&mut self, engine: bool) {
+        self.store.data_mut().web.engine = engine;
+    }
+
+    /// What it asked of the web engine since it was last asked, in order.
+    pub fn take_web_asks(&mut self) -> Vec<WebAsk> {
+        std::mem::take(&mut self.store.data_mut().requests.web)
+    }
+
+    /// Its tabs, for the embedder to change as the engine says; an update
+    /// asked for, for it to see.
+    pub fn web_tabs(&mut self) -> &mut Vec<WebTab> {
+        self.refresh();
+        &mut self.store.data_mut().web.tabs
+    }
+
+    /// A tab one of its pages opened at `address`: its number.
+    pub fn web_opened(&mut self, address: String) -> u32 {
+        self.refresh();
+        self.store.data_mut().web.opened(address)
     }
 
     /// What it copied since it was last asked (`clipboard`), for the

@@ -21,6 +21,7 @@ use crate::pick::{PickAsk, Picks};
 use crate::storage::Storage;
 use crate::store::{StoreAsk, StorePictures, StoreView};
 use crate::system::{System, SystemAsk};
+use crate::web::{WebAsk, WebState};
 use crate::words::Words;
 
 /// What the system tells an app about where it runs.
@@ -114,6 +115,8 @@ pub struct Requests {
     pub camera: Vec<CameraAsk>,
     pub audio: Vec<AudioAsk>,
     pub video: Vec<VideoAsk>,
+    /// What it asked of the web engine, in order.
+    pub web: Vec<WebAsk>,
     /// The picker it asked for (`pick`), if it did.
     pub pick: Vec<PickAsk>,
     /// What it copied last (`clipboard`), if it did.
@@ -153,6 +156,8 @@ pub struct AppState {
     pub camera: CameraState,
     pub audio: AudioView,
     pub video: VideoState,
+    /// Its tabs of the web.
+    pub web: WebState,
     /// What another app opened it with, until it reads it.
     pub argument: Option<String>,
     /// Its pickers (`pick`): whether the device has one, and what came of
@@ -195,6 +200,7 @@ impl AppState {
             camera: CameraState::default(),
             audio: AudioView::default(),
             video: VideoState::default(),
+            web: WebState::default(),
             argument: None,
             picks: Picks::default(),
             own: OwnFiles::default(),

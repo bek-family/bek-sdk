@@ -123,7 +123,7 @@ pub fn origin(app: &AppOptions) -> Result<Origin, String> {
 
 /// Everything an app may need (the phone's world's interfaces say which),
 /// for one with no manifest.
-const ALL_NEEDS: [&str; 11] = [
+const ALL_NEEDS: [&str; 12] = [
     "store",
     "storage",
     "notify",
@@ -135,6 +135,7 @@ const ALL_NEEDS: [&str; 11] = [
     "alarm",
     "files",
     "camera",
+    "web",
 ];
 
 /// The app's manifest: the `manifest.toml` given, or its package's own
