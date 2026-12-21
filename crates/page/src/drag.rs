@@ -135,14 +135,18 @@ fn begun(
 pub(crate) fn listening(document: &Document, from: NodeId, kind: &str) -> Option<NodeId> {
     let mut at = Some(from);
     while let Some(id) = at {
-        let node = document.node(id)?;
-        let listens = node.element().is_some_and(|e| e.listeners.iter().any(|k| k == kind));
-        if listens {
+        if listens(document, id, kind) {
             return Some(id);
         }
-        at = node.parent;
+        at = document.parent(id);
     }
     None
+}
+
+/// Whether `id` itself listens for `kind`.
+pub(crate) fn listens(document: &Document, id: NodeId, kind: &str) -> bool {
+    let element = document.node(id).and_then(crate::dom::Node::element);
+    element.is_some_and(|element| element.listeners.iter().any(|listened| listened == kind))
 }
 
 #[cfg(test)]

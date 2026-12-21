@@ -148,6 +148,32 @@ pub fn tap(document: &mut Document, viewport: Viewport, fonts: &mut Fonts, at: (
     true
 }
 
+/// A finger held on a place on the screen: the nearest of what is under it
+/// that listens for a click or for that (`hold`), told where on it, if it
+/// is for that. Whether it was: then the finger's lift is no tap.
+pub fn hold(
+    document: &mut Document,
+    viewport: Viewport,
+    fonts: &mut Fonts,
+    at: (f32, f32),
+) -> bool {
+    let mut under = element_at(document, viewport, fonts, at);
+    while let Some(id) = under {
+        let listens = |kind: &str| drag::listens(document, id, kind);
+        if listens("hold") {
+            let place = on_screen(document, id, viewport).map_or(at, |place| (place.x, place.y));
+            let scale = viewport.factor();
+            document.dispatch("hold", id, "", (at.0 - place.0) / scale, (at.1 - place.1) / scale);
+            return true;
+        }
+        if listens("click") {
+            return false;
+        }
+        under = document.parent(id);
+    }
+    false
+}
+
 /// The phone's Back given to the page, if it listens for it on its root:
 /// whether it did. A page that does not is left by Back.
 pub fn back(document: &mut Document) -> bool {
@@ -375,6 +401,26 @@ mod tests {
         let scale = viewport().factor();
         let place = ((100.0 - corner.x) / scale, (140.0 - corner.y) / scale);
         assert_eq!((click.x, click.y), place);
+    }
+
+    #[test]
+    fn a_finger_held_is_told_to_the_nearest_that_listens_unless_a_button_is_nearer() {
+        let mut document = document();
+        let mut fonts = Fonts::new();
+        let mut canvas = Canvas::new(240, 340);
+        draw(&mut document, viewport(), &mut canvas, &mut fonts, &Images::default());
+        let mut held = |document: &mut Document| {
+            let held = hold(document, viewport(), &mut fonts, (100.0, 140.0));
+            (held, document.take_events().pop().map(|event| (event.kind, event.current)))
+        };
+        assert_eq!(held(&mut document), (false, None));
+        document.listen(dom::ROOT, "hold").unwrap();
+        assert_eq!(held(&mut document), (true, Some(("hold".to_owned(), dom::ROOT))));
+        let button = document.element_by_id("go").unwrap();
+        document.listen(button, "click").unwrap();
+        assert_eq!(held(&mut document), (false, None));
+        document.listen(button, "hold").unwrap();
+        assert_eq!(held(&mut document), (true, Some(("hold".to_owned(), button))));
     }
 
     #[test]

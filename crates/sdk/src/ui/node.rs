@@ -140,6 +140,15 @@ impl<M> Node<M> {
         })
     }
 
+    /// A finger held on it sends `message`; its lift is then no tap.
+    #[must_use]
+    pub fn on_hold(self, message: M) -> Self
+    where
+        M: Clone + 'static,
+    {
+        self.on("hold", move |_| message.clone())
+    }
+
     /// A finger moving it sideways moves it along; lifted far enough
     /// along, it sends what `make` makes of the way it went, and less far,
     /// it goes back. A row swiped away, a photo swiped to the next one.
