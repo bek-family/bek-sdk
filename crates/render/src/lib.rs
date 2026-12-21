@@ -33,5 +33,5 @@ pub use paragraph::{Face, Flow, Paragraph, Span, SpanStyle};
 pub use roll::Roll;
 pub use shadow::Shadow;
 pub use shapes::{Corners, Gradient};
-pub use shown::{Memory, Order};
+pub use shown::{Memory, Order, Turn};
 pub use text::{Align, FontWeight, Fonts, TextStyle};
