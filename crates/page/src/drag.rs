@@ -132,7 +132,7 @@ fn begun(
 }
 
 /// `from`, or the nearest element around it, that listens for `kind`.
-fn listening(document: &Document, from: NodeId, kind: &str) -> Option<NodeId> {
+pub(crate) fn listening(document: &Document, from: NodeId, kind: &str) -> Option<NodeId> {
     let mut at = Some(from);
     while let Some(id) = at {
         let node = document.node(id)?;

@@ -131,20 +131,19 @@ pub fn element_at(
 }
 
 /// A tap at a place on the screen: the element under it clicked, as a
-/// browser clicks it; a slider set to where it was tapped. Whether there
-/// was one.
-pub fn tap(
-    document: &mut Document,
-    viewport: Viewport,
-    fonts: &mut Fonts,
-    (x, y): (f32, f32),
-) -> bool {
-    let (x, y) = viewport.to_page(x, y);
+/// browser clicks it, and what listens for that told where on it; a slider
+/// set to where it was tapped. Whether there was one.
+pub fn tap(document: &mut Document, viewport: Viewport, fonts: &mut Fonts, at: (f32, f32)) -> bool {
+    let (x, y) = viewport.to_page(at.0, at.1);
     let Some(element) = document.hit(&Measure::new(fonts), x, y) else {
         return false;
     };
     if !slide::slide(document, element, x, true) {
-        document.click(element, x, y);
+        let told = drag::listening(document, element, "click");
+        let place = told.and_then(|told| on_screen(document, told, viewport));
+        let (left, top) = place.map_or(at, |place| (place.x, place.y));
+        let scale = viewport.factor();
+        document.click(element, (at.0 - left) / scale, (at.1 - top) / scale);
     }
     true
 }
@@ -369,7 +368,13 @@ mod tests {
         let button = document.element_by_id("go").unwrap();
         document.listen(button, "click").unwrap();
         assert!(tap(&mut document, viewport(), &mut fonts, (100.0, 140.0)));
-        assert_eq!(document.take_events()[0].target, button);
+        let click = document.take_events().pop().unwrap();
+        assert_eq!(click.target, button);
+        // Where on the button, in the page's pixels.
+        let corner = on_screen(&document, button, viewport()).unwrap();
+        let scale = viewport().factor();
+        let place = ((100.0 - corner.x) / scale, (140.0 - corner.y) / scale);
+        assert_eq!((click.x, click.y), place);
     }
 
     #[test]
