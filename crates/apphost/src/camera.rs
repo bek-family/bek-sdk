@@ -11,12 +11,30 @@ use render::Bitmap;
 use crate::bindings::bek::phone::camera;
 use crate::state::AppState;
 
-/// The phone's cameras: whether it has one on its back, and on its front.
+/// The phone's cameras: whether it has one on its back, and on its front;
+/// and beside the one on its back, a wide one and a light.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[allow(clippy::struct_excessive_bools, reason = "each is there or not")]
 pub struct Cameras {
     pub back: bool,
     pub front: bool,
+    pub wide: bool,
+    pub light: bool,
 }
+
+/// What an app sees through its camera: the one on the front or the one on
+/// the back, how near, in tenths, and whether its light is lit.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Sight {
+    pub front: bool,
+    pub zoom: u32,
+    pub light: bool,
+}
+
+/// As a camera sees, in tenths; what the wide one's is; and twice as near.
+pub const PLAIN: u32 = 10;
+pub const WIDE: u32 = 6;
+const NEAR: u32 = 20;
 
 /// What an app asked of the camera.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -31,13 +49,13 @@ pub enum CameraAsk {
 }
 
 /// The camera as an app has it: the phone's cameras, its view's picture
-/// once it asked for it, the camera it uses, its last photo's or video's
-/// name, and whether it records.
+/// once it asked for it, what it sees through it, its last photo's or
+/// video's name, and whether it records.
 #[derive(Debug, Default)]
 pub struct CameraState {
     pub cameras: Cameras,
     pub view: Option<u32>,
-    pub front: bool,
+    pub sight: Sight,
     pub last: Option<String>,
     pub recording: bool,
 }
@@ -96,12 +114,53 @@ impl camera::Host for AppState {
     }
 
     fn use_front(&mut self, front: bool) -> wasmtime::Result<()> {
-        if self.may("camera") && (!front || self.camera.cameras.front) && front != self.camera.front
-        {
-            self.camera.front = front;
+        let other = front != self.camera.sight.front;
+        if self.may("camera") && (!front || self.camera.cameras.front) && other {
+            self.camera.sight = Sight { front, ..Sight::default() };
             self.ask_camera(CameraAsk::UseFront(front));
         }
         Ok(())
+    }
+
+    fn zooms(&mut self) -> wasmtime::Result<Vec<u32>> {
+        let none = vec![PLAIN];
+        Ok(if self.may("camera") { self.camera.zooms() } else { none })
+    }
+
+    fn zoom(&mut self, tenths: u32) -> wasmtime::Result<()> {
+        if self.may("camera") && !self.camera.recording && self.camera.zooms().contains(&tenths) {
+            self.camera.sight.zoom = tenths;
+        }
+        Ok(())
+    }
+
+    fn has_light(&mut self) -> wasmtime::Result<bool> {
+        Ok(self.may("camera") && self.camera.has_light())
+    }
+
+    fn light(&mut self, on: bool) -> wasmtime::Result<()> {
+        self.camera.sight.light = on && self.may("camera") && self.camera.has_light();
+        Ok(())
+    }
+}
+
+impl Default for Sight {
+    /// The camera on the back, as it is, in the light there is.
+    fn default() -> Self {
+        Self { front: false, zoom: PLAIN, light: false }
+    }
+}
+
+impl CameraState {
+    fn zooms(&self) -> Vec<u32> {
+        let wide = (self.cameras.wide && !self.sight.front).then_some(WIDE);
+        let near = self.cameras.back.then_some(NEAR);
+        wide.into_iter().chain([PLAIN]).chain(near).collect()
+    }
+
+    /// The light is beside the one on the back.
+    fn has_light(&self) -> bool {
+        self.cameras.light && !self.sight.front
     }
 }
 
@@ -110,5 +169,23 @@ impl AppState {
         if self.may("camera") && self.camera.cameras.back && self.requests.camera.len() < MAX_ASKS {
             self.requests.camera.push(ask);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_back_sees_wide_and_near_and_the_front_near() {
+        let mut camera = CameraState::default();
+        assert_eq!(camera.zooms(), [PLAIN]);
+        camera.cameras = Cameras { back: true, front: true, wide: true, light: true };
+        assert_eq!((camera.zooms(), camera.has_light()), (vec![WIDE, PLAIN, NEAR], true));
+        camera.sight.front = true;
+        assert_eq!((camera.zooms(), camera.has_light()), (vec![PLAIN, NEAR], false));
+        camera = CameraState::default();
+        camera.cameras.back = true;
+        assert_eq!((camera.zooms(), camera.has_light()), (vec![PLAIN, NEAR], false));
     }
 }

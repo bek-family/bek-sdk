@@ -202,6 +202,18 @@ interface camera {
     /// the one on the back, as at first. Nothing changes when the phone
     /// has no such camera.
     use-front: func(front: bool);
+    /// How near the camera used can see, in tenths: 10 is as it is, 6 the
+    /// wide one beside it on the back, 20 twice as near. Always with 10;
+    /// it alone without a camera.
+    zooms: func() -> list<u32>;
+    /// The view and photos as near as this, one of zooms; the other camera
+    /// is at 10 again. Nothing changes for another, or while a video is
+    /// recorded.
+    zoom: func(tenths: u32);
+    /// Whether there is a light beside the camera used.
+    has-light: func() -> bool;
+    /// The light lit while the view is shown, or not, as at first.
+    light: func(on: bool);
 }
 
 /// Sound an app plays: a song of the phone's shared files through its

@@ -32,7 +32,7 @@ use wasmtime::component::{Component, HasSelf, Linker};
 use wasmtime::{Cache, CacheConfig, Config, Store, StoreLimitsBuilder};
 
 pub use calls::{CallRecord, ContactRecord, MessageRecord, PhoneAsk, PhoneView};
-pub use camera::{CameraAsk, Cameras};
+pub use camera::{CameraAsk, Cameras, PLAIN, Sight, WIDE};
 pub use clipboard::{Copied, MAX_COPIED};
 pub use files::FOLDERS as SHARED_FOLDERS;
 pub use media::{AudioAsk, AudioView, VideoAsk};
@@ -237,12 +237,11 @@ impl App {
         (&mut state.document, &state.images)
     }
 
-    /// The camera whose view it shows, once it asked for one: the one on
-    /// the front, or the one on the back.
+    /// What it sees through the phone's camera, once it asked for a view.
     #[must_use]
-    pub fn camera_view(&self) -> Option<bool> {
+    pub fn camera_view(&self) -> Option<Sight> {
         let camera = &self.store.data().camera;
-        camera.view.map(|_| camera.front)
+        camera.view.map(|_| camera.sight)
     }
 
     /// What its camera sees now, put in its view's place: `rgba`, `width`
