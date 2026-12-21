@@ -51,7 +51,7 @@ pub use system::{
     Switches, System, SystemAsk, WifiNetwork,
 };
 pub use wasmtime::Engine;
-pub use web::{WebAsk, WebTab};
+pub use web::{DownloadState, Look, WebAsk, WebDownload, WebTab};
 
 use crate::bindings::PhoneApp;
 use crate::net::Fetches;
@@ -327,6 +327,19 @@ impl App {
     pub fn web_opened(&mut self, address: String) -> u32 {
         self.refresh();
         self.store.data_mut().web.opened(address)
+    }
+
+    /// How its `tab` looks now, for its pictures of its tabs.
+    pub fn put_tab_picture(&mut self, tab: u32, picture: Bitmap) {
+        self.refresh();
+        self.store.data_mut().put_tab_picture(tab, picture);
+    }
+
+    /// What became of a file downloaded from the web; an update asked for,
+    /// for it to see.
+    pub fn web_download_changed(&mut self, download: WebDownload) {
+        self.refresh();
+        self.store.data_mut().web.download_changed(download);
     }
 
     /// What it copied since it was last asked (`clipboard`), for the

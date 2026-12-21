@@ -35,6 +35,11 @@ impl Images {
         }
     }
 
+    /// The picture `handle` shows let go: it shows none.
+    pub fn remove(&mut self, handle: u32) {
+        self.bitmaps.remove(&handle);
+    }
+
     /// What changes whenever a number shows another picture.
     #[must_use]
     pub fn replaced(&self) -> u64 {

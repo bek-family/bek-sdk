@@ -645,7 +645,9 @@ interface launch {
 /// Web pages, for a browser: tabs the phone's web engine runs in a process
 /// of its own, away from the app and from what the phone keeps. Only for an
 /// app whose manifest needs web. The tab shown is drawn, and touched, where
-/// the app's page has its x-web element, as large as that is; what the
+/// the app's page has its x-web element, as large as that is, what of the
+/// page has over-web over it; with inert on it the page is touched there
+/// instead, as for a menu open over it. What the
 /// person types on the phone's keyboard goes to the page's field.
 interface web {
     record tab {
@@ -663,6 +665,39 @@ interface web {
         /// whose site did not prove who it is, "crashed" for one that
         /// stopped.
         failed: option<string>,
+        /// Whether sites are asked for their pages for computers.
+        desktop: bool,
+        /// How many places of its page have the words looked for, while
+        /// some are.
+        found: option<u32>,
+    }
+
+    /// Where to look for words in a page: from its top, or on from the
+    /// place shown, down or up it.
+    enum look {
+        anew,
+        next,
+        previous,
+    }
+
+    /// What became of a file downloaded.
+    enum download-state {
+        coming,
+        /// It is among the person's files, in Download, by its name.
+        saved,
+        failed,
+    }
+
+    record download {
+        /// Its number, a new one for every download.
+        id: u32,
+        name: string,
+        /// Where it is from.
+        address: string,
+        /// How many bytes of it came, and how many it is, once known.
+        received: u64,
+        total: option<u64>,
+        state: download-state,
     }
 
     /// Whether the phone has a web engine.
@@ -685,6 +720,29 @@ interface web {
     /// itself is among them. The app is updated as anything of them
     /// changes.
     tabs: func() -> list<tab>;
+    /// The tab as it last looked, for a picture of it (img src), some 360
+    /// pixels wide; none for one not seen yet.
+    picture: func(tab: u32) -> option<u32>;
+    /// The tab's page asked from its site as a computer's browser would, or
+    /// as a phone's.
+    set-desktop: func(tab: u32, desktop: bool);
+    /// Words looked for in the tab's page, whatever their case, and shown
+    /// there: how many places have them is then the tab's found. No words
+    /// end it.
+    find: func(tab: u32, words: string, look: look);
+    /// The file at an address downloaded, as the tab's page would have it;
+    /// whether it is one of the web's.
+    save: func(tab: u32, address: string) -> bool;
+    /// The files downloaded since the browser was opened, the newest last,
+    /// those pages began themselves among them. The app is updated as they
+    /// change.
+    downloads: func() -> list<download>;
+    /// A file that comes given up, or one that came no longer among
+    /// downloads: it stays with the person's files.
+    forget-download: func(id: u32);
+    /// All that sites keep here forgotten: who the person is to them, and
+    /// what was fetched.
+    forget-sites: func();
 }
 
 /// Files the person picks themselves, wherever the device keeps them, in
