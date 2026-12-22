@@ -117,6 +117,8 @@ pub const KEYBOARDS: [&str; 5] = ["uz", "uz-new", "uz-cyrl", "ru", "en"];
 /// The kinds of mobile network the modem may use: 4G and those before it,
 /// 3G and 2G, or 2G only.
 pub const NETWORK_MODES: [&str; 3] = ["4g", "3g", "2g"];
+/// What the lock screen shows of notifications.
+pub const LOCK_NOTIFICATIONS: [&str; 3] = ["all", "hidden", "none"];
 /// How large apps' pages are drawn (Display, Display size).
 pub const DISPLAY_SIZES: [&str; 4] = ["small", "default", "large", "largest"];
 /// How an access point's name and password are given.
@@ -155,6 +157,12 @@ pub struct Options {
     pub reading_mode: bool,
     /// In percent, 10 to 100.
     pub reading_warmth: u8,
+    /// One of `LOCK_NOTIFICATIONS`.
+    pub lock_notifications: String,
+    /// The dark theme by the hours, from one until the other, 0 to 23.
+    pub dark_schedule: bool,
+    pub dark_from: u8,
+    pub dark_until: u8,
     /// One of `DISPLAY_SIZES`.
     pub display_size: String,
 }
@@ -181,6 +189,10 @@ impl Default for Options {
             data_roaming: false,
             reading_mode: false,
             reading_warmth: 50,
+            lock_notifications: LOCK_NOTIFICATIONS[0].to_owned(),
+            dark_schedule: false,
+            dark_from: 21,
+            dark_until: 7,
             display_size: DISPLAY_SIZES[1].to_owned(),
         }
     }
@@ -425,6 +437,10 @@ impl System {
             Setting::ReadingMode => self.options.reading_mode.to_string(),
             Setting::ReadingWarmth => self.options.reading_warmth.to_string(),
             Setting::DisplaySize => self.options.display_size.clone(),
+            Setting::LockNotifications => self.options.lock_notifications.clone(),
+            Setting::DarkSchedule => self.options.dark_schedule.to_string(),
+            Setting::DarkFrom => self.options.dark_from.to_string(),
+            Setting::DarkUntil => self.options.dark_until.to_string(),
         }
     }
 
@@ -474,10 +490,25 @@ impl Options {
             Setting::ReadingMode => self.reading_mode = flag(value)?,
             Setting::ReadingWarmth => self.reading_warmth = percent(value, 10)?,
             Setting::DisplaySize => self.display_size = one_of(value, &DISPLAY_SIZES)?,
+            Setting::LockNotifications => {
+                self.lock_notifications = one_of(value, &LOCK_NOTIFICATIONS)?;
+            }
+            Setting::DarkSchedule => self.dark_schedule = flag(value)?,
+            Setting::DarkFrom => self.dark_from = hour(value)?,
+            Setting::DarkUntil => self.dark_until = hour(value)?,
             _ => return Err(format!("{which:?} is not an option")),
         }
         Ok(())
     }
+}
+
+/// An hour of the day, 0 to 23.
+fn hour(value: &str) -> Result<u8, String> {
+    value
+        .parse::<u8>()
+        .ok()
+        .filter(|hour| *hour < 24)
+        .ok_or_else(|| format!("{value:?} is not an hour from 0 to 23"))
 }
 
 fn one_of(value: &str, values: &[&str]) -> Result<String, String> {
@@ -981,6 +1012,9 @@ mod tests {
         assert!(system.set(Setting::ReadingWarmth, "70").is_ok());
         assert!(system.set(Setting::DisplaySize, "large").is_ok());
         assert!(system.set(Setting::DisplaySize, "huge").is_err());
+        assert!(system.set(Setting::DarkFrom, "23").is_ok());
+        assert!(system.set(Setting::DarkUntil, "24").is_err());
+        assert!(system.set(Setting::LockNotifications, "hidden").is_ok());
     }
 
     #[test]
