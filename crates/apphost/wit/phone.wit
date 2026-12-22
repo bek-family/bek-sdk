@@ -722,6 +722,9 @@ interface system {
 
     /// The apps on the phone, by their titles.
     get-apps: func() -> list<app-info>;
+    /// The app named's icon, a small PNG; none for one without, whose
+    /// tile is its title's first letter.
+    get-app-icon: func(name: string) -> option<list<u8>>;
     /// An app's notifications shown or not.
     set-app-notifications: func(name: string, on: bool);
     /// An app's notifications come over the top of the screen or not.

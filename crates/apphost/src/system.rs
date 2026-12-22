@@ -311,6 +311,8 @@ pub struct AppInfo {
     pub floating: bool,
     pub badges: bool,
     pub running: bool,
+    /// Its icon, a small PNG, shared rather than copied.
+    pub icon: Option<std::sync::Arc<[u8]>>,
 }
 
 /// The phone's switches, each none on a phone without what it turns on.
@@ -979,6 +981,14 @@ impl Host for AppState {
                 running: app.running,
             })
             .collect())
+    }
+
+    fn get_app_icon(&mut self, name: String) -> wasmtime::Result<Option<Vec<u8>>> {
+        if !self.may("system") {
+            return Ok(None);
+        }
+        let app = self.context.system.apps.iter().find(|app| app.name == name);
+        Ok(app.and_then(|app| app.icon.as_deref()).map(<[u8]>::to_vec))
     }
 
     fn set_app_notifications(&mut self, name: String, on: bool) -> wasmtime::Result<()> {
