@@ -72,9 +72,9 @@ pub const BATTERY_STYLES: [&str; 3] = ["graphical", "inside", "beside"];
 /// How long a finger is held for a press and hold (Accessibility, Touch &
 /// hold delay).
 pub const HOLD_DELAYS: [&str; 3] = ["short", "medium", "long"];
-/// The on-screen keyboard's layouts: Uzbek in Latin and in Cyrillic,
-/// Russian and English.
-pub const KEYBOARDS: [&str; 4] = ["uz", "uz-cyrl", "ru", "en"];
+/// The on-screen keyboard's layouts: Uzbek in Latin, in the new Latin
+/// alphabet (ö, ğ, ş, ç) and in Cyrillic, Russian and English.
+pub const KEYBOARDS: [&str; 5] = ["uz", "uz-new", "uz-cyrl", "ru", "en"];
 
 /// The settings of Sound & vibration, of the status bar, of the
 /// navigation bar and the home screen, of the touch, of the keyboard and of
@@ -758,7 +758,7 @@ mod tests {
     #[test]
     fn the_keyboards_are_one_at_least_each_once_in_their_order() {
         let mut system = System::default();
-        assert_eq!(system.get(Setting::Keyboards), "uz,uz-cyrl,ru,en");
+        assert_eq!(system.get(Setting::Keyboards), "uz,uz-new,uz-cyrl,ru,en");
         assert!(system.set(Setting::Keyboards, "en,ru").is_ok());
         assert_eq!(system.get(Setting::Keyboards), "en,ru");
         assert!(system.set(Setting::Keyboards, "").is_err());

@@ -336,7 +336,8 @@ interface system {
         /// The power key ends a call: "true" or "false".
         power-ends-call,
         /// The on-screen keyboard's layouts the globe key goes round, in
-        /// order, by commas: "uz,uz-cyrl,ru,en"; one at least.
+        /// order, by commas, of "uz", "uz-new" (the new Latin alphabet:
+        /// ö, ğ, ş, ç), "uz-cyrl", "ru" and "en"; one at least.
         keyboards,
     }
 
