@@ -135,6 +135,9 @@ pub const COLOUR_SCHEMES: [&str; 3] = ["original", "vivid", "saturated"];
 pub const COLOUR_TEMPERATURES: [&str; 3] = ["default", "warm", "cool"];
 /// What the power key pressed twice does.
 pub const POWER_TWICE: [&str; 3] = ["none", "camera", "torch"];
+/// What a shortcut of the lock screen's does: nothing, the torch turned,
+/// or an app opened.
+pub const LOCK_SHORTCUTS: [&str; 6] = ["none", "torch", "camera", "calculator", "clock", "notes"];
 /// Whose calls ring in Do Not Disturb.
 pub const QUIET_CALLS: [&str; 3] = ["none", "contacts", "everyone"];
 /// What colour correction makes of the screen's colours (Accessibility).
@@ -184,6 +187,10 @@ pub struct Options {
     pub reading_warmth: u8,
     /// One of `LOCK_NOTIFICATIONS`.
     pub lock_notifications: String,
+    /// The lock screen's shortcuts, left and right, each one of
+    /// `LOCK_SHORTCUTS`.
+    pub lock_left: String,
+    pub lock_right: String,
     /// The dark theme by the hours, from one until the other, 0 to 23.
     pub dark_schedule: bool,
     pub dark_from: u8,
@@ -239,6 +246,8 @@ impl Default for Options {
             reading_mode: false,
             reading_warmth: 50,
             lock_notifications: LOCK_NOTIFICATIONS[0].to_owned(),
+            lock_left: LOCK_SHORTCUTS[0].to_owned(),
+            lock_right: LOCK_SHORTCUTS[0].to_owned(),
             dark_schedule: false,
             dark_from: 21,
             dark_until: 7,
@@ -547,6 +556,8 @@ impl System {
             Setting::DisplaySize => self.options.display_size.clone(),
             Setting::TextSize => self.options.text_size.to_string(),
             Setting::LockNotifications => self.options.lock_notifications.clone(),
+            Setting::LockLeft => self.options.lock_left.clone(),
+            Setting::LockRight => self.options.lock_right.clone(),
             Setting::DarkSchedule => self.options.dark_schedule.to_string(),
             Setting::DarkFrom => self.options.dark_from.to_string(),
             Setting::DarkUntil => self.options.dark_until.to_string(),
@@ -625,6 +636,8 @@ impl Options {
             Setting::LockNotifications => {
                 self.lock_notifications = one_of(value, &LOCK_NOTIFICATIONS)?;
             }
+            Setting::LockLeft => self.lock_left = one_of(value, &LOCK_SHORTCUTS)?,
+            Setting::LockRight => self.lock_right = one_of(value, &LOCK_SHORTCUTS)?,
             Setting::DarkSchedule => self.dark_schedule = flag(value)?,
             Setting::DarkFrom => self.dark_from = hour(value)?,
             Setting::DarkUntil => self.dark_until = hour(value)?,
@@ -1242,6 +1255,8 @@ mod tests {
         assert!(system.set(Setting::DeviceName, "a\tb").is_err());
         assert!(system.set(Setting::MemoryExtension, "3").is_ok());
         assert!(system.set(Setting::MemoryExtension, "5").is_err());
+        assert!(system.set(Setting::LockRight, "camera").is_ok());
+        assert!(system.set(Setting::LockLeft, "compass").is_err());
         assert!(system.set(Setting::PowerTwice, "wallet").is_err());
     }
 

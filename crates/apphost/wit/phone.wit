@@ -350,6 +350,10 @@ interface system {
         /// What the lock screen shows of notifications: "all", "hidden"
         /// (that they came, not what they say) or "none".
         lock-notifications,
+        /// The lock screen's shortcuts at its foot, left and right: "none",
+        /// "torch", "camera", "calculator", "clock" or "notes".
+        lock-left,
+        lock-right,
         /// The dark theme on and off by the hours: "true" or "false"; from
         /// the hour "dark-from" until "dark-until", "0" to "23".
         dark-schedule,
