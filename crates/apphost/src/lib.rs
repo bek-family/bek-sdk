@@ -47,8 +47,8 @@ pub use store::{
     StorePicture, StoreShown, StoreView,
 };
 pub use system::{
-    AUTHS, AccessPoint, DISPLAY_SIZES, DataUsage, LOCK_NOTIFICATIONS, NETWORK_MODES, WifiDetails,
-    WifiSaved,
+    AUTHS, AccessPoint, COLOUR_SCHEMES, COLOUR_TEMPERATURES, CORRECTION_MODES, DISPLAY_SIZES,
+    DataUsage, LOCK_NOTIFICATIONS, NETWORK_MODES, WifiDetails, WifiSaved,
 };
 pub use system::{
     AnimationSpeed, AppInfo, BATTERY_STYLES, Battery, BatteryHealth, Charger, Charging,

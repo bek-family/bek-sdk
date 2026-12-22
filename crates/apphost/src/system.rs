@@ -121,6 +121,13 @@ pub const NETWORK_MODES: [&str; 3] = ["4g", "3g", "2g"];
 pub const LOCK_NOTIFICATIONS: [&str; 3] = ["all", "hidden", "none"];
 /// How large apps' pages are drawn (Display, Display size).
 pub const DISPLAY_SIZES: [&str; 4] = ["small", "default", "large", "largest"];
+/// How rich the screen's colours are (Display, Colour scheme).
+pub const COLOUR_SCHEMES: [&str; 3] = ["original", "vivid", "saturated"];
+/// The screen's white (Display, Colour scheme).
+pub const COLOUR_TEMPERATURES: [&str; 3] = ["default", "warm", "cool"];
+/// What colour correction makes of the screen's colours (Accessibility).
+pub const CORRECTION_MODES: [&str; 4] =
+    ["deuteranomaly", "protanomaly", "tritanomaly", "grayscale"];
 /// How an access point's name and password are given.
 pub const AUTHS: [&str; 4] = ["none", "pap", "chap", "pap-chap"];
 /// The longest an access point's fields may be.
@@ -165,6 +172,13 @@ pub struct Options {
     pub dark_until: u8,
     /// One of `DISPLAY_SIZES`.
     pub display_size: String,
+    /// One of `COLOUR_SCHEMES`, and of `COLOUR_TEMPERATURES`.
+    pub colour_scheme: String,
+    pub colour_temperature: String,
+    /// Colour correction on, and as one of `CORRECTION_MODES`.
+    pub colour_correction: bool,
+    pub correction_mode: String,
+    pub colour_inversion: bool,
 }
 
 impl Default for Options {
@@ -194,6 +208,11 @@ impl Default for Options {
             dark_from: 21,
             dark_until: 7,
             display_size: DISPLAY_SIZES[1].to_owned(),
+            colour_scheme: COLOUR_SCHEMES[0].to_owned(),
+            colour_temperature: COLOUR_TEMPERATURES[0].to_owned(),
+            colour_correction: false,
+            correction_mode: CORRECTION_MODES[0].to_owned(),
+            colour_inversion: false,
         }
     }
 }
@@ -441,6 +460,11 @@ impl System {
             Setting::DarkSchedule => self.options.dark_schedule.to_string(),
             Setting::DarkFrom => self.options.dark_from.to_string(),
             Setting::DarkUntil => self.options.dark_until.to_string(),
+            Setting::ColourScheme => self.options.colour_scheme.clone(),
+            Setting::ColourTemperature => self.options.colour_temperature.clone(),
+            Setting::ColourCorrection => self.options.colour_correction.to_string(),
+            Setting::CorrectionMode => self.options.correction_mode.clone(),
+            Setting::ColourInversion => self.options.colour_inversion.to_string(),
         }
     }
 
@@ -496,6 +520,13 @@ impl Options {
             Setting::DarkSchedule => self.dark_schedule = flag(value)?,
             Setting::DarkFrom => self.dark_from = hour(value)?,
             Setting::DarkUntil => self.dark_until = hour(value)?,
+            Setting::ColourScheme => self.colour_scheme = one_of(value, &COLOUR_SCHEMES)?,
+            Setting::ColourTemperature => {
+                self.colour_temperature = one_of(value, &COLOUR_TEMPERATURES)?;
+            }
+            Setting::ColourCorrection => self.colour_correction = flag(value)?,
+            Setting::CorrectionMode => self.correction_mode = one_of(value, &CORRECTION_MODES)?,
+            Setting::ColourInversion => self.colour_inversion = flag(value)?,
             _ => return Err(format!("{which:?} is not an option")),
         }
         Ok(())
@@ -1015,6 +1046,10 @@ mod tests {
         assert!(system.set(Setting::DarkFrom, "23").is_ok());
         assert!(system.set(Setting::DarkUntil, "24").is_err());
         assert!(system.set(Setting::LockNotifications, "hidden").is_ok());
+        assert!(system.set(Setting::ColourScheme, "vivid").is_ok());
+        assert!(system.set(Setting::ColourTemperature, "hot").is_err());
+        assert!(system.set(Setting::CorrectionMode, "grayscale").is_ok());
+        assert!(system.set(Setting::ColourInversion, "true").is_ok());
     }
 
     #[test]

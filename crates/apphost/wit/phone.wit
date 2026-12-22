@@ -351,6 +351,21 @@ interface system {
         /// How large apps' pages are drawn: "small", "default", "large" or
         /// "largest".
         display-size,
+        /// How rich the screen's colours are: "original" (as the panel
+        /// shows them), "vivid" (a little richer) or "saturated" (richer
+        /// still).
+        colour-scheme,
+        /// The screen's white: "default", "warm" or "cool".
+        colour-temperature,
+        /// Colour correction, for who tells some colours apart less well:
+        /// "true" or "false"; as "correction-mode" says, "deuteranomaly"
+        /// (red and green), "protanomaly" (red and green, red darker),
+        /// "tritanomaly" (blue and yellow) or "grayscale".
+        colour-correction,
+        correction-mode,
+        /// The screen's colours inverted, light dark and dark light: "true"
+        /// or "false".
+        colour-inversion,
         /// The kinds of mobile network the modem may use: "4g" (4G, 3G and
         /// 2G), "3g" (3G and 2G) or "2g" (2G only).
         network-mode,
