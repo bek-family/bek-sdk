@@ -296,20 +296,25 @@ fn lay_out(document: &mut Document, viewport: Viewport, fonts: &mut Fonts, image
     let measure = Measure::new(fonts);
     document.layout(&viewport.env(), &measure, &|handle| images.size(handle));
     start_at_ends(document);
-    if scroll_to_tops(document) {
+    let seen = viewport.env().height;
+    if scroll_to(document, "data-scroll-top", None)
+        | scroll_to(document, "data-scroll-middle", Some(seen))
+    {
         document.layout(&viewport.env(), &measure, &|handle| images.size(handle));
     }
 }
 
 /// The elements an app asked to see at the top of what scrolls them
-/// (`data-scroll-top`, a list's first contact of a letter), put there: the
-/// nearest container around each that scrolls up and down, else the page.
-/// Once: the attribute is taken away, and an app that asks again gives it
-/// anew. Whether there were any.
-fn scroll_to_tops(document: &mut Document) -> bool {
-    let asked = document.query_all(dom::ROOT, "[data-scroll-top]");
+/// (`data-scroll-top`, a list's first contact of a letter), or in its
+/// middle (`data-scroll-middle`, the choice made, among a list's), put
+/// there: the nearest container around each that scrolls up and down, else
+/// the page, as tall as `page` when it is in the middle. Once: the
+/// attribute is taken away, and an app that asks again gives it anew.
+/// Whether there were any.
+fn scroll_to(document: &mut Document, attribute: &str, page: Option<f32>) -> bool {
+    let asked = document.query_all(dom::ROOT, &format!("[{attribute}]"));
     for &element in &asked {
-        let _ = document.remove_attribute(element, "data-scroll-top");
+        let _ = document.remove_attribute(element, attribute);
         let Some(layout) = document.last_layout() else {
             break;
         };
@@ -326,14 +331,15 @@ fn scroll_to_tops(document: &mut Document) -> bool {
                 None => break dom::ROOT,
             }
         };
-        let top = if container == dom::ROOT {
-            0.0
+        let (top, tall) = if container == dom::ROOT {
+            (0.0, page.unwrap_or(0.0))
         } else {
-            layout.rect_of(container).map_or(0.0, |rect| rect.y)
+            layout.rect_of(container).map_or((0.0, 0.0), |rect| (rect.y, rect.h))
         };
+        let above = page.map_or(0.0, |_| (tall - target.h).max(0.0) / 2.0);
         let left = document.scroll.get(&container).map_or(0.0, |scroll| scroll.0);
         let most = document.max_scroll(container).1;
-        document.scroll.insert(container, (left, (target.y - top).clamp(0.0, most)));
+        document.scroll.insert(container, (left, (target.y - top - above).clamp(0.0, most)));
     }
     !asked.is_empty()
 }
@@ -454,6 +460,31 @@ mod tests {
         draw(&mut document, viewport(), canvas, fonts, images);
         let end = document.max_scroll(list).1;
         assert_eq!(document.scroll.get(&list), Some(&(0.0, end)), "no further than its end");
+    }
+
+    #[test]
+    fn an_element_asked_for_is_scrolled_to_the_middle_of_its_list() {
+        let mut document = Document::new();
+        let rows = (0..20).fold(String::new(), |mut rows, row| {
+            let _ = write!(rows, "<p id='r{row}'>{row}</p>");
+            rows
+        });
+        let markup = format!("<h1>Title</h1><div id='list'>{rows}</div>");
+        document.set_markup(dom::ROOT, &markup).unwrap().unwrap();
+        let sheet = "body { margin: 0; } h1 { height: 50px; margin: 0; } \
+                     #list { height: 100px; overflow-y: auto; } p { height: 20px; margin: 0; }";
+        document.add_stylesheet(sheet).unwrap();
+        let list = document.element_by_id("list").unwrap();
+        let (fonts, images) = (&mut Fonts::new(), &Images::default());
+        let canvas = &mut Canvas::new(240, 340);
+        let tenth = document.element_by_id("r10").unwrap();
+        document.set_attribute(tenth, "data-scroll-middle", "").unwrap();
+        draw(&mut document, viewport(), canvas, fonts, images);
+        assert_eq!(document.scroll.get(&list), Some(&(0.0, 160.0)), "two rows above it seen");
+        let first = document.element_by_id("r1").unwrap();
+        document.set_attribute(first, "data-scroll-middle", "").unwrap();
+        draw(&mut document, viewport(), canvas, fonts, images);
+        assert_eq!(document.scroll.get(&list), Some(&(0.0, 0.0)), "no higher than its top");
     }
 
     #[test]
