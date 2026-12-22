@@ -117,6 +117,8 @@ pub const KEYBOARDS: [&str; 5] = ["uz", "uz-new", "uz-cyrl", "ru", "en"];
 /// The kinds of mobile network the modem may use: 4G and those before it,
 /// 3G and 2G, or 2G only.
 pub const NETWORK_MODES: [&str; 3] = ["4g", "3g", "2g"];
+/// How large apps' pages are drawn (Display, Display size).
+pub const DISPLAY_SIZES: [&str; 4] = ["small", "default", "large", "largest"];
 /// How an access point's name and password are given.
 pub const AUTHS: [&str; 4] = ["none", "pap", "chap", "pap-chap"];
 /// The longest an access point's fields may be.
@@ -150,6 +152,11 @@ pub struct Options {
     /// One of `NETWORK_MODES`.
     pub network_mode: String,
     pub data_roaming: bool,
+    pub reading_mode: bool,
+    /// In percent, 10 to 100.
+    pub reading_warmth: u8,
+    /// One of `DISPLAY_SIZES`.
+    pub display_size: String,
 }
 
 impl Default for Options {
@@ -172,6 +179,9 @@ impl Default for Options {
             keyboards: KEYBOARDS.iter().map(|each| (*each).to_owned()).collect(),
             network_mode: NETWORK_MODES[0].to_owned(),
             data_roaming: false,
+            reading_mode: false,
+            reading_warmth: 50,
+            display_size: DISPLAY_SIZES[1].to_owned(),
         }
     }
 }
@@ -412,6 +422,9 @@ impl System {
             Setting::Keyboards => self.options.keyboards.join(","),
             Setting::NetworkMode => self.options.network_mode.clone(),
             Setting::DataRoaming => self.options.data_roaming.to_string(),
+            Setting::ReadingMode => self.options.reading_mode.to_string(),
+            Setting::ReadingWarmth => self.options.reading_warmth.to_string(),
+            Setting::DisplaySize => self.options.display_size.clone(),
         }
     }
 
@@ -458,6 +471,9 @@ impl Options {
             Setting::Keyboards => self.keyboards = keyboards(value)?,
             Setting::NetworkMode => self.network_mode = one_of(value, &NETWORK_MODES)?,
             Setting::DataRoaming => self.data_roaming = flag(value)?,
+            Setting::ReadingMode => self.reading_mode = flag(value)?,
+            Setting::ReadingWarmth => self.reading_warmth = percent(value, 10)?,
+            Setting::DisplaySize => self.display_size = one_of(value, &DISPLAY_SIZES)?,
             _ => return Err(format!("{which:?} is not an option")),
         }
         Ok(())
@@ -961,6 +977,10 @@ mod tests {
         assert!(system.set(Setting::NetworkMode, "3g").is_ok());
         assert!(system.set(Setting::NetworkMode, "5g").is_err());
         assert!(system.set(Setting::DataRoaming, "true").is_ok());
+        assert!(system.set(Setting::ReadingWarmth, "5").is_err());
+        assert!(system.set(Setting::ReadingWarmth, "70").is_ok());
+        assert!(system.set(Setting::DisplaySize, "large").is_ok());
+        assert!(system.set(Setting::DisplaySize, "huge").is_err());
     }
 
     #[test]
