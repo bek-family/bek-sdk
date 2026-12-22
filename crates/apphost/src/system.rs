@@ -125,6 +125,8 @@ pub const DISPLAY_SIZES: [&str; 4] = ["small", "default", "large", "largest"];
 pub const COLOUR_SCHEMES: [&str; 3] = ["original", "vivid", "saturated"];
 /// The screen's white (Display, Colour scheme).
 pub const COLOUR_TEMPERATURES: [&str; 3] = ["default", "warm", "cool"];
+/// What the power key pressed twice does.
+pub const POWER_TWICE: [&str; 3] = ["none", "camera", "torch"];
 /// Whose calls ring in Do Not Disturb.
 pub const QUIET_CALLS: [&str; 3] = ["none", "contacts", "everyone"];
 /// What colour correction makes of the screen's colours (Accessibility).
@@ -190,6 +192,8 @@ pub struct Options {
     pub quiet_schedule: bool,
     pub quiet_from: u8,
     pub quiet_until: u8,
+    /// One of `POWER_TWICE`.
+    pub power_twice: String,
 }
 
 impl Default for Options {
@@ -230,6 +234,7 @@ impl Default for Options {
             quiet_schedule: false,
             quiet_from: 23,
             quiet_until: 7,
+            power_twice: POWER_TWICE[0].to_owned(),
         }
     }
 }
@@ -490,6 +495,7 @@ impl System {
             Setting::QuietSchedule => self.options.quiet_schedule.to_string(),
             Setting::QuietFrom => self.options.quiet_from.to_string(),
             Setting::QuietUntil => self.options.quiet_until.to_string(),
+            Setting::PowerTwice => self.options.power_twice.clone(),
         }
     }
 
@@ -559,6 +565,7 @@ impl Options {
             Setting::QuietSchedule => self.quiet_schedule = flag(value)?,
             Setting::QuietFrom => self.quiet_from = hour(value)?,
             Setting::QuietUntil => self.quiet_until = hour(value)?,
+            Setting::PowerTwice => self.power_twice = one_of(value, &POWER_TWICE)?,
             _ => return Err(format!("{which:?} is not an option")),
         }
         Ok(())
@@ -1091,6 +1098,8 @@ mod tests {
         assert!(system.set(Setting::QuietCalls, "contacts").is_ok());
         assert!(system.set(Setting::QuietCalls, "friends").is_err());
         assert!(system.set(Setting::QuietUntil, "6").is_ok());
+        assert!(system.set(Setting::PowerTwice, "torch").is_ok());
+        assert!(system.set(Setting::PowerTwice, "wallet").is_err());
     }
 
     #[test]

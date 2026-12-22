@@ -335,6 +335,9 @@ interface system {
         hold-delay,
         /// The power key ends a call: "true" or "false".
         power-ends-call,
+        /// What the power key pressed twice, quickly, does: "none",
+        /// "camera" (opens it) or "torch" (turns it on or off).
+        power-twice,
         /// What the lock screen shows of notifications: "all", "hidden"
         /// (that they came, not what they say) or "none".
         lock-notifications,
