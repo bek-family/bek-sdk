@@ -4,17 +4,24 @@
 //! the app), and never to this machine or its local network unless the
 //! embedder allows that, for a test. It runs on a thread of its own, so
 //! that a slow server never holds a frame; the embedder is told when an
-//! answer comes, to run the app, which takes it with `fetch-poll`.
+//! answer comes, to run the app, which takes it with `fetch-poll`. The
+//! bytes each app's requests carry are counted, and the embedder's own.
 
+use std::cell::Cell;
 use std::collections::{HashMap, HashSet};
 use std::net::IpAddr;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 use ureq::Agent;
 use ureq::http;
 use ureq::tls::{Certificate, RootCerts, TlsConfig};
+use ureq::unversioned::resolver::DefaultResolver;
+use ureq::unversioned::transport::{
+    Buffers, ConnectProxyConnector, ConnectionDetails, Connector, NextTimeout, RustlsConnector,
+    TcpConnector, Transport,
+};
 
 /// Requests one app may have under way at once.
 pub const MAX_IN_FLIGHT: usize = 8;
@@ -54,13 +61,22 @@ pub struct Network {
     canned: Option<Arc<Canned>>,
     allow_local: bool,
     answered: Arc<dyn Fn() + Send + Sync>,
+    /// The bytes the embedder's own requests (`get`) carried, not yet
+    /// taken; its clones count here too.
+    carried: Arc<AtomicU64>,
 }
 
 impl Network {
     /// No network: every request is refused.
     #[must_use]
     pub fn none() -> Self {
-        Self { agent: None, canned: None, allow_local: false, answered: Arc::new(|| {}) }
+        Self {
+            agent: None,
+            canned: None,
+            allow_local: false,
+            answered: Arc::new(|| {}),
+            carried: Arc::default(),
+        }
     }
 
     /// A test's network: a request whose address begins as one of `answers`
@@ -93,7 +109,12 @@ impl Network {
             .max_redirects(0)
             .http_status_as_error(false)
             .build();
-        Self { agent: Some(config.into()), canned: None, allow_local, answered }
+        // As ureq's own connections, each counted under its TLS.
+        let connections = ().chain(ConnectProxyConnector::default());
+        let connections = connections.chain(TcpConnector::default()).chain(Counting);
+        let connections = connections.chain(RustlsConnector::default());
+        let agent = Agent::with_parts(config, connections, DefaultResolver::default());
+        Self { agent: Some(agent), allow_local, answered, ..Self::none() }
     }
 }
 
@@ -108,6 +129,20 @@ impl Network {
     /// When there is no network, the server cannot be reached, it answers
     /// other than 200, or the body is too large.
     pub fn get(&self, url: &str, limit: u64) -> Result<Vec<u8>, String> {
+        let (body, bytes) = counted(|| self.fetched(url, limit));
+        self.carried.fetch_add(bytes, Ordering::AcqRel);
+        body
+    }
+
+    /// The bytes the embedder's own requests carried since this was last
+    /// asked, as `counted` counts them.
+    #[must_use]
+    pub fn take_carried(&self) -> u64 {
+        self.carried.swap(0, Ordering::AcqRel)
+    }
+
+    /// What `url` serves, as `get` has it.
+    fn fetched(&self, url: &str, limit: u64) -> Result<Vec<u8>, String> {
         let agent = self.agent.as_ref().ok_or("this phone has no network")?;
         let origin = origin_of(url)?;
         if is_local(&origin) && !self.allow_local {
@@ -123,7 +158,8 @@ impl Network {
 }
 
 /// One app's requests: the origins its manifest lists, those under way,
-/// and the answers come that it has not taken.
+/// the answers come that it has not taken, and the bytes they carried
+/// that the embedder has not.
 pub struct Fetches {
     network: Network,
     declared: Vec<String>,
@@ -131,6 +167,7 @@ pub struct Fetches {
     flying: HashSet<u32>,
     answers: Arc<Mutex<HashMap<u32, Answer>>>,
     arrived: Arc<AtomicBool>,
+    carried: Arc<AtomicU64>,
 }
 
 impl Fetches {
@@ -144,6 +181,7 @@ impl Fetches {
             flying: HashSet::new(),
             answers: Arc::default(),
             arrived: Arc::default(),
+            carried: Arc::default(),
         }
     }
 
@@ -162,10 +200,12 @@ impl Fetches {
         let id = self.number();
         let (answers, arrived) = (Arc::clone(&self.answers), Arc::clone(&self.arrived));
         let answered = Arc::clone(&self.network.answered);
+        let carried = Arc::clone(&self.carried);
         std::thread::Builder::new()
             .name("fetch".to_owned())
             .spawn(move || {
-                let answer = perform(&agent, request);
+                let (answer, bytes) = counted(|| perform(&agent, request));
+                carried.fetch_add(bytes, Ordering::AcqRel);
                 answers.lock().unwrap_or_else(PoisonError::into_inner).insert(id, answer);
                 arrived.store(true, Ordering::Release);
                 answered();
@@ -221,6 +261,12 @@ impl Fetches {
         self.arrived.swap(false, Ordering::AcqRel)
     }
 
+    /// The bytes its requests carried since this was last asked, as
+    /// `counted` counts them: a request's once it is answered.
+    pub fn take_carried(&self) -> u64 {
+        self.carried.swap(0, Ordering::AcqRel)
+    }
+
     /// Why `request` may not go, if it may not.
     fn check(&self, request: &Request) -> Result<(), String> {
         let origin = origin_of(&request.url)?;
@@ -243,6 +289,71 @@ impl Fetches {
             return Err(format!("{MAX_IN_FLIGHT} requests are under way already"));
         }
         Ok(())
+    }
+}
+
+thread_local! {
+    /// The bytes this thread's connections sent and received since it
+    /// last began to count them.
+    static CARRIED: Cell<u64> = const { Cell::new(0) };
+}
+
+/// What `run` gives, and the bytes the connections it used sent and
+/// received meanwhile, on this thread: TLS's own with them, not TCP's and
+/// IP's headers. A connection kept for another request counts to that one,
+/// on its own thread.
+fn counted<T>(run: impl FnOnce() -> T) -> (T, u64) {
+    CARRIED.set(0);
+    let done = run();
+    (done, CARRIED.take())
+}
+
+/// Each connection counted, as it is made, under its TLS.
+#[derive(Debug)]
+struct Counting;
+
+impl<In: Transport> Connector<In> for Counting {
+    type Out = Counted<In>;
+
+    fn connect(
+        &self,
+        _: &ConnectionDetails,
+        chained: Option<In>,
+    ) -> Result<Option<Self::Out>, ureq::Error> {
+        Ok(chained.map(Counted))
+    }
+}
+
+/// A connection whose bytes are counted to the thread that sends or
+/// receives them.
+#[derive(Debug)]
+struct Counted<T>(T);
+
+impl<T: Transport> Transport for Counted<T> {
+    fn buffers(&mut self) -> &mut dyn Buffers {
+        self.0.buffers()
+    }
+
+    fn transmit_output(&mut self, amount: usize, timeout: NextTimeout) -> Result<(), ureq::Error> {
+        self.0.transmit_output(amount, timeout)?;
+        CARRIED.set(CARRIED.get() + amount as u64);
+        Ok(())
+    }
+
+    fn await_input(&mut self, timeout: NextTimeout) -> Result<bool, ureq::Error> {
+        let before = self.0.buffers().input().len();
+        let progress = self.0.await_input(timeout)?;
+        let came = self.0.buffers().input().len().saturating_sub(before);
+        CARRIED.set(CARRIED.get() + came as u64);
+        Ok(progress)
+    }
+
+    fn is_open(&mut self) -> bool {
+        self.0.is_open()
+    }
+
+    fn is_tls(&self) -> bool {
+        self.0.is_tls()
     }
 }
 
@@ -365,6 +476,57 @@ mod tests {
         assert!(fetches.fetch(get("https://example.com/")).is_err());
         assert!(matches!(fetches.poll(7), Some(Err(_))));
         assert!(!fetches.arrived());
+    }
+
+    /// A server on this machine that answers one request: its origin,
+    /// and the bytes it read and wrote, once it did.
+    fn serve_once() -> (String, std::thread::JoinHandle<u64>) {
+        use std::io::{Read, Write};
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let origin = format!("http://{}", listener.local_addr().unwrap());
+        let server = std::thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            let (mut asked, mut buffer) = (Vec::new(), [0; 1024]);
+            while !asked.ends_with(b"\r\n\r\n") {
+                let read = stream.read(&mut buffer).unwrap();
+                asked.extend_from_slice(&buffer[..read]);
+            }
+            let answer = b"HTTP/1.1 200 OK\r\ncontent-length: 5\r\nconnection: close\r\n\r\nhello";
+            stream.write_all(answer).unwrap();
+            (asked.len() + answer.len()) as u64
+        });
+        (origin, server)
+    }
+
+    #[test]
+    fn the_bytes_an_apps_request_carries_are_counted_once_it_is_answered() {
+        let (origin, server) = serve_once();
+        let network = Network::new(&[], true, Arc::new(|| {}));
+        let mut fetches = Fetches::new(network.clone(), std::slice::from_ref(&origin));
+        let id = fetches.fetch(get(&format!("{origin}/a"))).unwrap();
+        let answer = loop {
+            if let Some(answer) = fetches.poll(id) {
+                break answer;
+            }
+            std::thread::sleep(Duration::from_millis(5));
+        };
+        assert_eq!(answer.unwrap().body, b"hello");
+        assert_eq!(
+            fetches.take_carried(),
+            server.join().unwrap(),
+            "what the server read and wrote"
+        );
+        assert_eq!(fetches.take_carried(), 0, "taken");
+        assert_eq!(network.take_carried(), 0, "not the embedder's");
+    }
+
+    #[test]
+    fn the_bytes_the_embedders_own_request_carries_are_counted() {
+        let (origin, server) = serve_once();
+        let network = Network::new(&[], true, Arc::new(|| {}));
+        assert_eq!(network.clone().get(&format!("{origin}/index"), 64).unwrap(), b"hello");
+        assert_eq!(network.take_carried(), server.join().unwrap(), "by any of its clones");
+        assert_eq!(network.take_carried(), 0, "taken");
     }
 
     #[test]

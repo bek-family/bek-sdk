@@ -525,6 +525,14 @@ impl App {
     pub fn take_logs(&mut self) -> Vec<String> {
         std::mem::take(&mut self.store.data_mut().requests.logs)
     }
+
+    /// The bytes its `fetch` sent and received since it was last asked,
+    /// over their connections: TLS's own with them, not TCP's and IP's
+    /// headers; a request's once it is answered.
+    #[must_use]
+    pub fn take_carried(&self) -> u64 {
+        self.store.data().fetches.take_carried()
+    }
 }
 
 /// The phone's world and WASI 0.2, which components from languages with a
