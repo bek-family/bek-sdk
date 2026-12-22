@@ -394,6 +394,47 @@ interface system {
     /// passphrase no longer kept.
     wifi-forget: func(name: string);
 
+    /// A network the phone keeps, to join again.
+    record saved-network {
+        name: string,
+        /// Whether it asks for a passphrase.
+        secured: bool,
+        /// Whether the phone joins it of itself when it hears it.
+        auto-connect: bool,
+        /// Whether it does not say its name, and is asked for by it.
+        hidden: bool,
+    }
+
+    /// The networks the phone keeps, by their names.
+    wifi-saved: func() -> list<saved-network>;
+    /// A network kept joined of itself when heard, or not.
+    set-wifi-auto-connect: func(name: string, on: bool);
+    /// A network that does not say its name joined by it, with its
+    /// passphrase, "" for an open one; the phone keeps it, as hidden.
+    wifi-join-hidden: func(name: string, passphrase: string);
+
+    /// The network the phone is joined to, as its radio has it.
+    record network-details {
+        name: string,
+        /// The radio's standard, as people name it: "Wi-Fi 6", "Wi-Fi 5",
+        /// "Wi-Fi 4".
+        technology: string,
+        frequency-mhz: u32,
+        /// "WPA2-Personal", "WPA3-Personal", "Open".
+        security: string,
+        signal-dbm: s16,
+        /// How fast the link sends, in megabits a second.
+        link-mbps: u32,
+        /// The address the network gave the phone, and the phone's radio's
+        /// own.
+        address: string,
+        hardware-address: string,
+    }
+
+    /// None while the phone is joined to no network, or until measure
+    /// looked at the one it is.
+    wifi-details: func() -> option<network-details>;
+
     /// The version of the system the phone's repository has, when it is
     /// newer than the phone's; none until the repository was looked at.
     system-update: func() -> option<string>;
@@ -550,8 +591,9 @@ interface system {
         parts: list<tuple<stored, u64>>,
     }
 
-    /// The phone measures its storage and its apps again; get-storage and
-    /// get-apps say what it found after the app's next update.
+    /// The phone measures its storage and its apps again, and looks at
+    /// the Wi-Fi network it is joined to; get-storage, get-apps and
+    /// wifi-details say what it found after the app's next update.
     measure: func();
     /// None until the phone measured it.
     get-storage: func() -> option<storage>;
@@ -598,6 +640,21 @@ interface system {
     /// An app from the store uninstalled, once the person says yes on the
     /// phone's own sheet.
     uninstall-app: func(name: string);
+
+    /// How much the phone sent and received, in bytes, over mobile data
+    /// and over Wi-Fi: today, and this month.
+    record data-usage {
+        mobile-today: u64,
+        wifi-today: u64,
+        mobile-month: u64,
+        wifi-month: u64,
+    }
+
+    get-data-usage: func() -> data-usage;
+    /// The networks' settings as they were new, once the person says yes on
+    /// the phone's own sheet: every Wi-Fi network kept forgotten, Wi-Fi
+    /// and mobile data on, Bluetooth and airplane mode off.
+    reset-networks: func();
 }
 
 /// The phone's store, for its Store app: what the phone's repository

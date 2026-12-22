@@ -64,6 +64,43 @@ pub struct System {
     pub storage: Option<StorageUse>,
     /// The apps on the phone, for Settings' Apps.
     pub apps: Vec<AppInfo>,
+    /// The Wi-Fi networks the phone keeps, and the one it is joined to, as
+    /// it was looked at last.
+    pub wifi_saved: Vec<WifiSaved>,
+    pub wifi_details: Option<WifiDetails>,
+    /// What went over mobile data and Wi-Fi, today and this month.
+    pub data_usage: DataUsage,
+}
+
+/// A Wi-Fi network the phone keeps.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct WifiSaved {
+    pub name: String,
+    pub secured: bool,
+    pub auto_connect: bool,
+    pub hidden: bool,
+}
+
+/// The Wi-Fi network the phone is joined to, as its radio has it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct WifiDetails {
+    pub name: String,
+    pub technology: String,
+    pub frequency_mhz: u32,
+    pub security: String,
+    pub signal_dbm: i16,
+    pub link_mbps: u32,
+    pub address: String,
+    pub hardware_address: String,
+}
+
+/// What went over mobile data and Wi-Fi, in bytes.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct DataUsage {
+    pub mobile_today: u64,
+    pub wifi_today: u64,
+    pub mobile_month: u64,
+    pub wifi_month: u64,
 }
 
 /// The status bar's battery (Notifications & status bar, Battery
@@ -266,6 +303,18 @@ pub enum SystemAsk {
     ClearAppData(String),
     /// The app named uninstalled, once the person says yes.
     UninstallApp(String),
+    /// A network that does not say its name joined by it.
+    WifiJoinHidden {
+        name: String,
+        passphrase: String,
+    },
+    /// A kept network joined of itself when heard, or not.
+    WifiAutoConnect {
+        name: String,
+        on: bool,
+    },
+    /// The networks' settings as they were new, once the person says yes.
+    ResetNetworks,
 }
 
 /// The most asks an app may leave untaken, and the longest name and
@@ -301,6 +350,9 @@ impl Default for System {
             battery_health: None,
             storage: None,
             apps: Vec::new(),
+            wifi_saved: Vec::new(),
+            wifi_details: None,
+            data_usage: DataUsage::default(),
         }
     }
 }
@@ -518,6 +570,63 @@ impl Host for AppState {
         if name.len() <= MAX_NAME {
             self.ask_system(SystemAsk::WifiForget(name));
         }
+        Ok(())
+    }
+
+    fn wifi_saved(&mut self) -> wasmtime::Result<Vec<system::SavedNetwork>> {
+        if !self.may("system") {
+            return Ok(Vec::new());
+        }
+        let saved = self.context.system.wifi_saved.iter().cloned();
+        Ok(saved
+            .map(|WifiSaved { name, secured, auto_connect, hidden }| system::SavedNetwork {
+                name,
+                secured,
+                auto_connect,
+                hidden,
+            })
+            .collect())
+    }
+
+    fn set_wifi_auto_connect(&mut self, name: String, on: bool) -> wasmtime::Result<()> {
+        if name.len() <= MAX_NAME {
+            self.ask_system(SystemAsk::WifiAutoConnect { name, on });
+        }
+        Ok(())
+    }
+
+    fn wifi_join_hidden(&mut self, name: String, passphrase: String) -> wasmtime::Result<()> {
+        if !name.is_empty() && name.len() <= MAX_NAME && passphrase.len() <= MAX_PASSPHRASE {
+            self.ask_system(SystemAsk::WifiJoinHidden { name, passphrase });
+        }
+        Ok(())
+    }
+
+    fn wifi_details(&mut self) -> wasmtime::Result<Option<system::NetworkDetails>> {
+        if !self.may("system") {
+            return Ok(None);
+        }
+        let details = self.context.system.wifi_details.clone();
+        Ok(details.map(|details| system::NetworkDetails {
+            name: details.name,
+            technology: details.technology,
+            frequency_mhz: details.frequency_mhz,
+            security: details.security,
+            signal_dbm: details.signal_dbm,
+            link_mbps: details.link_mbps,
+            address: details.address,
+            hardware_address: details.hardware_address,
+        }))
+    }
+
+    fn get_data_usage(&mut self) -> wasmtime::Result<system::DataUsage> {
+        let DataUsage { mobile_today, wifi_today, mobile_month, wifi_month } =
+            if self.may("system") { self.context.system.data_usage } else { DataUsage::default() };
+        Ok(system::DataUsage { mobile_today, wifi_today, mobile_month, wifi_month })
+    }
+
+    fn reset_networks(&mut self) -> wasmtime::Result<()> {
+        self.ask_system(SystemAsk::ResetNetworks);
         Ok(())
     }
 

@@ -51,6 +51,7 @@ pub use system::{
     HOLD_DELAYS, KEYBOARDS, MobileNetwork, Options, Power, SCREEN_TIMEOUTS, StorageUse, Stored,
     Switch, Switches, System, SystemAsk, WifiNetwork,
 };
+pub use system::{DataUsage, WifiDetails, WifiSaved};
 pub use wasmtime::Engine;
 pub use web::{DownloadState, Look, WebAsk, WebDownload, WebTab};
 
