@@ -273,6 +273,7 @@ pub struct AppInfo {
     pub denied: Vec<String>,
     pub notifications: bool,
     pub floating: bool,
+    pub badges: bool,
     pub running: bool,
 }
 
@@ -931,6 +932,7 @@ impl Host for AppState {
                 denied: app.denied,
                 notifications: app.notifications,
                 floating: app.floating,
+                badges: app.badges,
                 running: app.running,
             })
             .collect())
@@ -943,6 +945,11 @@ impl Host for AppState {
 
     fn set_app_floating(&mut self, name: String, on: bool) -> wasmtime::Result<()> {
         self.change_app(&name, |app| app.floating = on);
+        Ok(())
+    }
+
+    fn set_app_badges(&mut self, name: String, on: bool) -> wasmtime::Result<()> {
+        self.change_app(&name, |app| app.badges = on);
         Ok(())
     }
 

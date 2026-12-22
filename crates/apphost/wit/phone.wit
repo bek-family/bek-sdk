@@ -689,6 +689,9 @@ interface system {
         /// the screen.
         notifications: bool,
         floating: bool,
+        /// Whether its icon on the home screen shows how many of its
+        /// notifications there are.
+        badges: bool,
         /// Whether it is open now.
         running: bool,
     }
@@ -699,6 +702,8 @@ interface system {
     set-app-notifications: func(name: string, on: bool);
     /// An app's notifications come over the top of the screen or not.
     set-app-floating: func(name: string, on: bool);
+    /// The app's icon made to show how many notifications it has, or not.
+    set-app-badges: func(name: string, on: bool);
     /// A need of an app's given back or taken away; it has it again, or
     /// not, from when it starts next.
     set-app-need: func(name: string, need: string, allowed: bool);
