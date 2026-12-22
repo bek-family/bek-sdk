@@ -516,6 +516,7 @@ impl System {
 
 impl Options {
     /// One of the options changed to `value`.
+    #[allow(clippy::too_many_lines, reason = "an arm for each option")]
     fn set(&mut self, which: Setting, value: &str) -> Result<(), String> {
         match which {
             Setting::RingVolume => self.ring_volume = percent(value, 0)?,
