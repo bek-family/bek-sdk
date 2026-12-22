@@ -166,6 +166,8 @@ pub struct Options {
     pub power_ends_call: bool,
     /// The date and time set by the network and the internet.
     pub auto_time: bool,
+    /// What the phone is called; empty for its model's name.
+    pub device_name: String,
     /// Of `KEYBOARDS`, one at least, each once.
     pub keyboards: Vec<String>,
     /// One of `NETWORK_MODES`.
@@ -205,6 +207,7 @@ pub struct Options {
 }
 
 impl Default for Options {
+    #[allow(clippy::too_many_lines, reason = "a line for each option")]
     fn default() -> Self {
         Self {
             ring_volume: 80,
@@ -222,6 +225,7 @@ impl Default for Options {
             hold_delay: "short".to_owned(),
             power_ends_call: false,
             auto_time: true,
+            device_name: String::new(),
             keyboards: KEYBOARDS.iter().map(|each| (*each).to_owned()).collect(),
             network_mode: NETWORK_MODES[0].to_owned(),
             data_roaming: false,
@@ -516,6 +520,7 @@ impl System {
             Setting::HoldDelay => self.options.hold_delay.clone(),
             Setting::PowerEndsCall => self.options.power_ends_call.to_string(),
             Setting::AutoTime => self.options.auto_time.to_string(),
+            Setting::DeviceName => self.options.device_name.clone(),
             Setting::Keyboards => self.options.keyboards.join(","),
             Setting::NetworkMode => self.options.network_mode.clone(),
             Setting::DataRoaming => self.options.data_roaming.to_string(),
@@ -584,6 +589,7 @@ impl Options {
             Setting::HoldDelay => self.hold_delay = one_of(value, &HOLD_DELAYS)?,
             Setting::PowerEndsCall => self.power_ends_call = flag(value)?,
             Setting::AutoTime => self.auto_time = flag(value)?,
+            Setting::DeviceName => self.device_name = device_name(value)?,
             Setting::Keyboards => self.keyboards = keyboards(value)?,
             Setting::NetworkMode => self.network_mode = one_of(value, &NETWORK_MODES)?,
             Setting::DataRoaming => self.data_roaming = flag(value)?,
@@ -664,6 +670,16 @@ fn flag(value: &str) -> Result<bool, String> {
         "false" => Ok(false),
         _ => Err(format!("{value:?} is not true or false")),
     }
+}
+
+/// A phone's name, its spaces around it taken away: 32 characters at most,
+/// none of them a control character.
+fn device_name(value: &str) -> Result<String, String> {
+    let name = value.trim();
+    if name.chars().count() > 32 || name.chars().any(char::is_control) {
+        return Err(format!("{value:?} is not a name of 32 characters at most"));
+    }
+    Ok(name.to_owned())
 }
 
 /// A whole number from `least` to `most`.
@@ -1187,6 +1203,9 @@ mod tests {
         assert!(system.set(Setting::PowerTwice, "torch").is_ok());
         assert!(system.set(Setting::TextSize, "130").is_ok());
         assert!(system.set(Setting::TextSize, "200").is_err());
+        assert!(system.set(Setting::DeviceName, " Bek X3 ").is_ok());
+        assert_eq!(system.get(Setting::DeviceName), "Bek X3");
+        assert!(system.set(Setting::DeviceName, "a\tb").is_err());
         assert!(system.set(Setting::PowerTwice, "wallet").is_err());
     }
 

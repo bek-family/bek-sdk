@@ -338,6 +338,9 @@ interface system {
         /// The date and time set by the network and the internet's time
         /// servers: "true" or "false"; off, the person sets them.
         auto-time,
+        /// What the phone is called, 32 characters at most; empty, its
+        /// model's name.
+        device-name,
         /// What the power key pressed twice, quickly, does: "none",
         /// "camera" (opens it) or "torch" (turns it on or off).
         power-twice,
