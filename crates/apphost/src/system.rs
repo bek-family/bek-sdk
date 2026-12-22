@@ -70,6 +70,8 @@ pub struct System {
     pub wifi_details: Option<WifiDetails>,
     /// What went over mobile data and Wi-Fi, today and this month.
     pub data_usage: DataUsage,
+    /// The access point set; none for the SIM's own.
+    pub access_point: Option<AccessPoint>,
 }
 
 /// A Wi-Fi network the phone keeps.
@@ -112,6 +114,13 @@ pub const HOLD_DELAYS: [&str; 3] = ["short", "medium", "long"];
 /// The on-screen keyboard's layouts: Uzbek in Latin, in the new Latin
 /// alphabet (ö, ğ, ş, ç) and in Cyrillic, Russian and English.
 pub const KEYBOARDS: [&str; 5] = ["uz", "uz-new", "uz-cyrl", "ru", "en"];
+/// The kinds of mobile network the modem may use: 4G and those before it,
+/// 3G and 2G, or 2G only.
+pub const NETWORK_MODES: [&str; 3] = ["4g", "3g", "2g"];
+/// How an access point's name and password are given.
+pub const AUTHS: [&str; 4] = ["none", "pap", "chap", "pap-chap"];
+/// The longest an access point's fields may be.
+const MAX_POINT: usize = 100;
 
 /// The settings of Sound & vibration, of the status bar, of the
 /// navigation bar and the home screen, of the touch, of the keyboard and of
@@ -138,6 +147,9 @@ pub struct Options {
     pub power_ends_call: bool,
     /// Of `KEYBOARDS`, one at least, each once.
     pub keyboards: Vec<String>,
+    /// One of `NETWORK_MODES`.
+    pub network_mode: String,
+    pub data_roaming: bool,
 }
 
 impl Default for Options {
@@ -158,6 +170,8 @@ impl Default for Options {
             hold_delay: "short".to_owned(),
             power_ends_call: false,
             keyboards: KEYBOARDS.iter().map(|each| (*each).to_owned()).collect(),
+            network_mode: NETWORK_MODES[0].to_owned(),
+            data_roaming: false,
         }
     }
 }
@@ -235,6 +249,18 @@ pub struct MobileNetwork {
     pub operator: String,
     pub strength: u8,
     pub kind: String,
+    pub roaming: bool,
+}
+
+/// The access point mobile data goes to, as the person set it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct AccessPoint {
+    pub name: String,
+    pub apn: String,
+    pub username: String,
+    pub password: String,
+    /// One of `AUTHS`.
+    pub auth: String,
 }
 
 /// The phone's battery: how full, and whether it is on a charger.
@@ -353,6 +379,7 @@ impl Default for System {
             wifi_saved: Vec::new(),
             wifi_details: None,
             data_usage: DataUsage::default(),
+            access_point: None,
         }
     }
 }
@@ -383,6 +410,8 @@ impl System {
             Setting::HoldDelay => self.options.hold_delay.clone(),
             Setting::PowerEndsCall => self.options.power_ends_call.to_string(),
             Setting::Keyboards => self.options.keyboards.join(","),
+            Setting::NetworkMode => self.options.network_mode.clone(),
+            Setting::DataRoaming => self.options.data_roaming.to_string(),
         }
     }
 
@@ -427,6 +456,8 @@ impl Options {
             Setting::HoldDelay => self.hold_delay = one_of(value, &HOLD_DELAYS)?,
             Setting::PowerEndsCall => self.power_ends_call = flag(value)?,
             Setting::Keyboards => self.keyboards = keyboards(value)?,
+            Setting::NetworkMode => self.network_mode = one_of(value, &NETWORK_MODES)?,
+            Setting::DataRoaming => self.data_roaming = flag(value)?,
             _ => return Err(format!("{which:?} is not an option")),
         }
         Ok(())
@@ -438,6 +469,17 @@ fn one_of(value: &str, values: &[&str]) -> Result<String, String> {
         .contains(&value)
         .then(|| value.to_owned())
         .ok_or_else(|| format!("{value:?} is not one of {values:?}"))
+}
+
+impl AccessPoint {
+    /// Whether it may be set: a name the network knows, fields of no more
+    /// than `MAX_POINT` bytes, and one of `AUTHS`.
+    fn is_good(&self) -> bool {
+        let fields = [&self.name, &self.apn, &self.username, &self.password];
+        !self.apn.trim().is_empty()
+            && fields.iter().all(|field| field.len() <= MAX_POINT)
+            && AUTHS.contains(&self.auth.as_str())
+    }
 }
 
 /// The keyboards in `value`, by commas: of `KEYBOARDS`, one at least, each
@@ -625,6 +667,34 @@ impl Host for AppState {
         Ok(system::DataUsage { mobile_today, wifi_today, mobile_month, wifi_month })
     }
 
+    fn get_access_point(&mut self) -> wasmtime::Result<Option<system::AccessPoint>> {
+        if !self.may("system") {
+            return Ok(None);
+        }
+        let point = self.context.system.access_point.clone();
+        Ok(point.map(|AccessPoint { name, apn, username, password, auth }| system::AccessPoint {
+            name,
+            apn,
+            username,
+            password,
+            auth,
+        }))
+    }
+
+    fn set_access_point(&mut self, point: Option<system::AccessPoint>) -> wasmtime::Result<()> {
+        if !self.may("system") {
+            return Ok(());
+        }
+        let point = point.map(|system::AccessPoint { name, apn, username, password, auth }| {
+            AccessPoint { name, apn, username, password, auth }
+        });
+        if point.as_ref().is_none_or(AccessPoint::is_good) {
+            self.context.system.access_point = point;
+            self.requests.system_changed = true;
+        }
+        Ok(())
+    }
+
     fn reset_networks(&mut self) -> wasmtime::Result<()> {
         self.ask_system(SystemAsk::ResetNetworks);
         Ok(())
@@ -654,10 +724,8 @@ impl Host for AppState {
 
     fn get_mobile_network(&mut self) -> wasmtime::Result<Option<system::MobileNetwork>> {
         let network = self.context.system.mobile_network.clone();
-        Ok(network.map(|MobileNetwork { operator, strength, kind }| system::MobileNetwork {
-            operator,
-            strength,
-            kind,
+        Ok(network.map(|MobileNetwork { operator, strength, kind, roaming }| {
+            system::MobileNetwork { operator, strength, kind, roaming }
         }))
     }
 
@@ -874,6 +942,25 @@ mod tests {
         assert!(system.set(Setting::Keyboards, "en,en").is_err());
         assert!(system.set(Setting::Keyboards, "en,de").is_err());
         assert_eq!(system.get(Setting::Keyboards), "en,ru");
+    }
+
+    #[test]
+    fn an_access_point_needs_its_networks_name_and_a_way_of_giving_a_password() {
+        let point = AccessPoint {
+            name: "Uzmobile".to_owned(),
+            apn: "internet.example".to_owned(),
+            username: String::new(),
+            password: String::new(),
+            auth: "none".to_owned(),
+        };
+        assert!(point.is_good());
+        assert!(!AccessPoint { apn: " ".to_owned(), ..point.clone() }.is_good());
+        assert!(!AccessPoint { auth: "md5".to_owned(), ..point.clone() }.is_good());
+        let mut system = System::default();
+        assert_eq!(system.get(Setting::NetworkMode), "4g");
+        assert!(system.set(Setting::NetworkMode, "3g").is_ok());
+        assert!(system.set(Setting::NetworkMode, "5g").is_err());
+        assert!(system.set(Setting::DataRoaming, "true").is_ok());
     }
 
     #[test]

@@ -46,12 +46,12 @@ pub use store::{
     Activity, Banner, DeviceKind, Listed, Shelf, Stage, StoreAsk, StoreJob, StorePage,
     StorePicture, StoreShown, StoreView,
 };
+pub use system::{AUTHS, AccessPoint, DataUsage, NETWORK_MODES, WifiDetails, WifiSaved};
 pub use system::{
     AnimationSpeed, AppInfo, BATTERY_STYLES, Battery, BatteryHealth, Charger, Charging,
     HOLD_DELAYS, KEYBOARDS, MobileNetwork, Options, Power, SCREEN_TIMEOUTS, StorageUse, Stored,
     Switch, Switches, System, SystemAsk, WifiNetwork,
 };
-pub use system::{DataUsage, WifiDetails, WifiSaved};
 pub use wasmtime::Engine;
 pub use web::{DownloadState, Look, WebAsk, WebDownload, WebTab};
 

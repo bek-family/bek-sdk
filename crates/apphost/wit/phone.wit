@@ -335,6 +335,11 @@ interface system {
         hold-delay,
         /// The power key ends a call: "true" or "false".
         power-ends-call,
+        /// The kinds of mobile network the modem may use: "4g" (4G, 3G and
+        /// 2G), "3g" (3G and 2G) or "2g" (2G only).
+        network-mode,
+        /// Mobile data goes on while the phone roams: "true" or "false".
+        data-roaming,
         /// The on-screen keyboard's layouts the globe key goes round, in
         /// order, by commas, of "uz", "uz-new" (the new Latin alphabet:
         /// ö, ğ, ş, ç), "uz-cyrl", "ru" and "en"; one at least.
@@ -483,7 +488,28 @@ interface system {
         strength: u8,
         /// What kind of network it is: "4G", "3G" or "2G".
         kind: string,
+        /// Whether it is another than the SIM's own: the phone roams.
+        roaming: bool,
     }
+
+    /// The access point mobile data goes to (APN), as the person set it.
+    record access-point {
+        /// What the person calls it.
+        name: string,
+        /// Its name as the network knows it: "internet.uzmobile.uz".
+        apn: string,
+        username: string,
+        password: string,
+        /// How the name and password are given: "none", "pap", "chap" or
+        /// "pap-chap".
+        auth: string,
+    }
+
+    /// The access point set; none while mobile data goes to the SIM's own.
+    get-access-point: func() -> option<access-point>;
+    /// The access point set, or none for the SIM's own; mobile data goes
+    /// there from its next connection, made again at once.
+    set-access-point: func(point: option<access-point>);
 
     /// None without a modem, or while it is on no network.
     get-mobile-network: func() -> option<mobile-network>;
