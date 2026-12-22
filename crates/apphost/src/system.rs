@@ -46,6 +46,8 @@ pub struct System {
     pub switches: Switches,
     /// The mobile network the phone is on, and its battery.
     pub mobile_network: Option<MobileNetwork>,
+    /// The networks about, scanned for, and the one chosen by hand.
+    pub network_choice: NetworkChoice,
     pub battery: Option<Battery>,
     /// How long the screen stays lit untouched, in seconds; 0 for ever.
     pub screen_timeout: u32,
@@ -393,6 +395,26 @@ impl Switches {
     }
 }
 
+/// A network the modem heard as it scanned: its code, its name, its best
+/// kind ("4G"), and whether the phone is on it ("current"), may use it
+/// ("available"), may not ("forbidden"), or the modem does not say.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct FoundNetwork {
+    pub code: String,
+    pub name: String,
+    pub kind: String,
+    pub status: String,
+}
+
+/// The networks about, as Choose network shows them: whether a scan is
+/// under way, what the last found, and the one chosen by hand.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct NetworkChoice {
+    pub scanning: bool,
+    pub found: Option<Vec<FoundNetwork>>,
+    pub chosen: Option<String>,
+}
+
 /// The mobile network the phone is on: its operator, its bars and its kind.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct MobileNetwork {
@@ -493,6 +515,10 @@ pub enum SystemAsk {
     ResetNetworks,
     /// The phone's clock set, in its time zone.
     SetTime(LocalTime),
+    /// The networks about scanned for.
+    ScanNetworks,
+    /// The network of a code chosen; empty, any the modem finds.
+    ChooseNetwork(String),
 }
 
 /// The most asks an app may leave untaken, and the longest name and
@@ -519,6 +545,7 @@ impl Default for System {
             system_update_status: String::new(),
             switches: Switches::default(),
             mobile_network: None,
+            network_choice: NetworkChoice::default(),
             battery: None,
             screen_timeout: 60,
             refresh_rates: Vec::new(),
@@ -972,6 +999,40 @@ impl Host for AppState {
         Ok(network.map(|MobileNetwork { operator, strength, kind, roaming }| {
             system::MobileNetwork { operator, strength, kind, roaming }
         }))
+    }
+
+    fn get_network_choice(&mut self) -> wasmtime::Result<system::NetworkChoice> {
+        let choice = if self.may("system") {
+            self.context.system.network_choice.clone()
+        } else {
+            NetworkChoice::default()
+        };
+        let found = choice.found.map(|found| {
+            found
+                .into_iter()
+                .map(|FoundNetwork { code, name, kind, status }| system::FoundNetwork {
+                    code,
+                    name,
+                    kind,
+                    status,
+                })
+                .collect()
+        });
+        Ok(system::NetworkChoice { scanning: choice.scanning, found, chosen: choice.chosen })
+    }
+
+    fn scan_networks(&mut self) -> wasmtime::Result<()> {
+        self.ask_system(SystemAsk::ScanNetworks);
+        Ok(())
+    }
+
+    fn choose_network(&mut self, code: String) -> wasmtime::Result<()> {
+        let fits = code.is_empty()
+            || ((5..=6).contains(&code.len()) && code.bytes().all(|digit| digit.is_ascii_digit()));
+        if fits {
+            self.ask_system(SystemAsk::ChooseNetwork(code));
+        }
+        Ok(())
     }
 
     fn get_battery(&mut self) -> wasmtime::Result<Option<system::Battery>> {

@@ -53,9 +53,9 @@ pub use system::{
 };
 pub use system::{
     AnimationSpeed, AppInfo, BATTERY_STYLES, Battery, BatteryHealth, Charger, Charging,
-    HOLD_DELAYS, KEYBOARDS, LocalTime, MEMORY_EXTENSIONS, MemoryUse, MobileNetwork, Options, Power,
-    SCREEN_TIMEOUTS, StorageUse, Stored, Switch, Switches, System, SystemAsk, Wellbeing,
-    WifiNetwork,
+    FoundNetwork, HOLD_DELAYS, KEYBOARDS, LocalTime, MEMORY_EXTENSIONS, MemoryUse, MobileNetwork,
+    NetworkChoice, Options, Power, SCREEN_TIMEOUTS, StorageUse, Stored, Switch, Switches, System,
+    SystemAsk, Wellbeing, WifiNetwork,
 };
 pub use wasmtime::Engine;
 pub use web::{DownloadState, Look, WebAsk, WebDownload, WebTab};
