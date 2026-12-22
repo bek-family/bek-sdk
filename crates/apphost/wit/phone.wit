@@ -341,6 +341,9 @@ interface system {
         /// What the phone is called, 32 characters at most; empty, its
         /// model's name.
         device-name,
+        /// The memory extension, compressed memory the phone swaps to, in
+        /// gigabytes: "0" (none), "2", "3" or "4".
+        memory-extension,
         /// What the power key pressed twice, quickly, does: "none",
         /// "camera" (opens it) or "torch" (turns it on or off).
         power-twice,
@@ -697,6 +700,18 @@ interface system {
     measure: func();
     /// None until the phone measured it.
     get-storage: func() -> option<storage>;
+
+    /// The memory extension as it is used now.
+    record memory-use {
+        /// In bytes: how much it may hold, what it holds, and the memory
+        /// that takes, compressed.
+        size: u64,
+        stored: u64,
+        compressed: u64,
+    }
+
+    /// None while there is no memory extension.
+    get-memory-use: func() -> option<memory-use>;
 
     /// An app on the phone, as Settings' Apps shows it.
     record app-info {

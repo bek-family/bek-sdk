@@ -64,6 +64,8 @@ pub struct System {
     pub local_time: LocalTime,
     /// The storage as it was measured last; none until it was.
     pub storage: Option<StorageUse>,
+    /// The memory extension as it is used now; none while there is none.
+    pub memory_use: Option<MemoryUse>,
     /// The apps on the phone, for Settings' Apps.
     pub apps: Vec<AppInfo>,
     /// The Wi-Fi networks the phone keeps, and the one it is joined to, as
@@ -123,6 +125,8 @@ pub const NETWORK_MODES: [&str; 3] = ["4g", "3g", "2g"];
 pub const LOCK_NOTIFICATIONS: [&str; 3] = ["all", "hidden", "none"];
 /// How large apps' pages are drawn (Display, Display size).
 pub const DISPLAY_SIZES: [&str; 4] = ["small", "default", "large", "largest"];
+/// How large the memory extension may be, in gigabytes; 0 for none.
+pub const MEMORY_EXTENSIONS: [u8; 4] = [0, 2, 3, 4];
 /// How large apps' text may be drawn, in percent (Display, Text size).
 pub const TEXT_SIZES: (u8, u8) = (80, 150);
 /// How rich the screen's colours are (Display, Colour scheme).
@@ -168,6 +172,8 @@ pub struct Options {
     pub auto_time: bool,
     /// What the phone is called; empty for its model's name.
     pub device_name: String,
+    /// One of `MEMORY_EXTENSIONS`.
+    pub memory_extension: u8,
     /// Of `KEYBOARDS`, one at least, each once.
     pub keyboards: Vec<String>,
     /// One of `NETWORK_MODES`.
@@ -226,6 +232,7 @@ impl Default for Options {
             power_ends_call: false,
             auto_time: true,
             device_name: String::new(),
+            memory_extension: 0,
             keyboards: KEYBOARDS.iter().map(|each| (*each).to_owned()).collect(),
             network_mode: NETWORK_MODES[0].to_owned(),
             data_roaming: false,
@@ -277,6 +284,15 @@ impl LocalTime {
             && self.hour < 24
             && self.minute < 60
     }
+}
+
+/// The memory extension as it is used: in bytes, how much it may hold, what
+/// it holds, and the memory that takes, compressed.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct MemoryUse {
+    pub size: u64,
+    pub stored: u64,
+    pub compressed: u64,
 }
 
 /// The battery's health, as its fuel gauge tells it.
@@ -484,6 +500,7 @@ impl Default for System {
             battery_health: None,
             local_time: LocalTime::default(),
             storage: None,
+            memory_use: None,
             apps: Vec::new(),
             wifi_saved: Vec::new(),
             wifi_details: None,
@@ -521,6 +538,7 @@ impl System {
             Setting::PowerEndsCall => self.options.power_ends_call.to_string(),
             Setting::AutoTime => self.options.auto_time.to_string(),
             Setting::DeviceName => self.options.device_name.clone(),
+            Setting::MemoryExtension => self.options.memory_extension.to_string(),
             Setting::Keyboards => self.options.keyboards.join(","),
             Setting::NetworkMode => self.options.network_mode.clone(),
             Setting::DataRoaming => self.options.data_roaming.to_string(),
@@ -590,6 +608,13 @@ impl Options {
             Setting::PowerEndsCall => self.power_ends_call = flag(value)?,
             Setting::AutoTime => self.auto_time = flag(value)?,
             Setting::DeviceName => self.device_name = device_name(value)?,
+            Setting::MemoryExtension => {
+                self.memory_extension = value
+                    .parse()
+                    .ok()
+                    .filter(|size| MEMORY_EXTENSIONS.contains(size))
+                    .ok_or_else(|| format!("{value:?} is not a memory extension's size"))?;
+            }
             Setting::Keyboards => self.keyboards = keyboards(value)?,
             Setting::NetworkMode => self.network_mode = one_of(value, &NETWORK_MODES)?,
             Setting::DataRoaming => self.data_roaming = flag(value)?,
@@ -992,6 +1017,15 @@ impl Host for AppState {
         Ok(storage.map(|StorageUse { total, free, parts }| system::Storage { total, free, parts }))
     }
 
+    fn get_memory_use(&mut self) -> wasmtime::Result<Option<system::MemoryUse>> {
+        let used = self.context.system.memory_use.filter(|_| self.may("system"));
+        Ok(used.map(|MemoryUse { size, stored, compressed }| system::MemoryUse {
+            size,
+            stored,
+            compressed,
+        }))
+    }
+
     fn get_apps(&mut self) -> wasmtime::Result<Vec<system::AppInfo>> {
         if !self.may("system") {
             return Ok(Vec::new());
@@ -1206,6 +1240,8 @@ mod tests {
         assert!(system.set(Setting::DeviceName, " Bek X3 ").is_ok());
         assert_eq!(system.get(Setting::DeviceName), "Bek X3");
         assert!(system.set(Setting::DeviceName, "a\tb").is_err());
+        assert!(system.set(Setting::MemoryExtension, "3").is_ok());
+        assert!(system.set(Setting::MemoryExtension, "5").is_err());
         assert!(system.set(Setting::PowerTwice, "wallet").is_err());
     }
 
