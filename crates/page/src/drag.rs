@@ -256,16 +256,20 @@ mod tests {
     #[test]
     fn a_strip_is_told_where_along_it_the_finger_goes_and_when_it_is_lifted() {
         let mut document = Document::new();
-        let markup = "<div id='list'><p>One</p><p>Two</p></div><div id='strip'><b>A</b></div>";
-        document.set_markup(dom::ROOT, markup).unwrap().unwrap();
-        let sheet = "body { margin: 0; } #list { height: 60px; overflow-y: auto; } \
-                     p { height: 40px; margin: 0; } \
+        let rows = "<p>One</p><p>Two</p><p>Three</p><p>Four</p><p>Five</p>";
+        let markup = format!("{rows}<div id='strip'><b>A</b></div>");
+        document.set_markup(dom::ROOT, &markup).unwrap().unwrap();
+        let sheet = "body { margin: 0; } p { height: 40px; margin: 0; } \
                      #strip { position: fixed; right: 0; top: 0; width: 20px; height: 100px; }";
         document.add_stylesheet(sheet).unwrap();
         let strip = document.element_by_id("strip").unwrap();
         document.listen(strip, "point").unwrap();
-        draw(&mut document, viewport(), &mut Canvas::new(200, 100), &mut Fonts::new(), &images());
-        let (mut drag, fonts) = (Drag::default(), &mut Fonts::new());
+        let (canvas, fonts) = (&mut Canvas::new(200, 100), &mut Fonts::new());
+        draw(&mut document, viewport(), canvas, fonts, &images());
+        // The page scrolled under it: the strip stays where it is.
+        crate::scroll_at(&mut document, viewport(), (50.0, 50.0), (0.0, 60.0));
+        draw(&mut document, viewport(), canvas, fonts, &images());
+        let mut drag = Drag::default();
         // Put down on its letter, and moved down as a scroll would be.
         assert!(drag.moved(&mut document, viewport(), fonts, (190.0, 30.0), (0.0, 20.0)));
         drag.moved(&mut document, viewport(), fonts, (190.0, 80.0), (0.0, 50.0));
@@ -274,7 +278,11 @@ mod tests {
         let said: Vec<&str> = events.iter().map(|event| event.value.as_str()).collect();
         assert_eq!(said, ["0.300", "0.800", "up"]);
         assert!(events.iter().all(|event| event.kind == "point"));
-        assert_eq!(document.scroll.get(&document.element_by_id("list").unwrap()), None);
+        assert_eq!(
+            document.scroll.get(&dom::ROOT),
+            Some(&(0.0, 60.0)),
+            "the page not scrolled by it"
+        );
     }
 
     #[test]
