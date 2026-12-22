@@ -78,6 +78,10 @@ pub struct System {
     pub wifi_details: Option<WifiDetails>,
     /// What went over mobile data and Wi-Fi, today and this month.
     pub data_usage: DataUsage,
+    /// What each app sent and received this month, and each app's share of
+    /// the battery since it was last full, the most first.
+    pub app_data_usage: Vec<AppDataUsage>,
+    pub app_battery_usage: Vec<AppBatteryUsage>,
     /// The access point set; none for the SIM's own.
     pub access_point: Option<AccessPoint>,
 }
@@ -111,6 +115,23 @@ pub struct DataUsage {
     pub wifi_today: u64,
     pub mobile_month: u64,
     pub wifi_month: u64,
+}
+
+/// What an app sent and received this month, in bytes, over mobile data
+/// and over Wi-Fi; the phone's own under an empty name.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct AppDataUsage {
+    pub name: String,
+    pub mobile: u64,
+    pub wifi: u64,
+}
+
+/// An app's share of what the battery gave since it was last full, in
+/// hundredths of a percent; the phone's own under an empty name.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct AppBatteryUsage {
+    pub name: String,
+    pub share: u16,
 }
 
 /// The status bar's battery (Notifications & status bar, Battery
@@ -561,6 +582,8 @@ impl Default for System {
             wifi_saved: Vec::new(),
             wifi_details: None,
             data_usage: DataUsage::default(),
+            app_data_usage: Vec::new(),
+            app_battery_usage: Vec::new(),
             access_point: None,
         }
     }
@@ -937,6 +960,25 @@ impl Host for AppState {
         let DataUsage { mobile_today, wifi_today, mobile_month, wifi_month } =
             if self.may("system") { self.context.system.data_usage } else { DataUsage::default() };
         Ok(system::DataUsage { mobile_today, wifi_today, mobile_month, wifi_month })
+    }
+
+    fn get_app_data_usage(&mut self) -> wasmtime::Result<Vec<system::AppDataUsage>> {
+        if !self.may("system") {
+            return Ok(Vec::new());
+        }
+        let apps = self.context.system.app_data_usage.iter().cloned();
+        let each =
+            |AppDataUsage { name, mobile, wifi }| system::AppDataUsage { name, mobile, wifi };
+        Ok(apps.map(each).collect())
+    }
+
+    fn get_app_battery_usage(&mut self) -> wasmtime::Result<Vec<system::AppBatteryUsage>> {
+        if !self.may("system") {
+            return Ok(Vec::new());
+        }
+        let apps = self.context.system.app_battery_usage.iter().cloned();
+        let each = |AppBatteryUsage { name, share }| system::AppBatteryUsage { name, share };
+        Ok(apps.map(each).collect())
     }
 
     fn get_access_point(&mut self) -> wasmtime::Result<Option<system::AccessPoint>> {

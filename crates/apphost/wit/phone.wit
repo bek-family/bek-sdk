@@ -825,6 +825,32 @@ interface system {
     }
 
     get-data-usage: func() -> data-usage;
+
+    /// What an app sent and received this month, in bytes, over mobile
+    /// data and over Wi-Fi, as its connections carried it; the phone's own
+    /// (its store's downloads, its updates, the time) under an empty name.
+    record app-data-usage {
+        name: string,
+        mobile: u64,
+        wifi: u64,
+    }
+
+    /// The apps by what they sent and received this month, the most first.
+    get-app-data-usage: func() -> list<app-data-usage>;
+
+    /// An app's share of what the battery gave since it was last full, off
+    /// the charger, as the phone measures it: the time the processor ran
+    /// the app, and the time the screen was lit with it in front, a second
+    /// of each alike; the phone's own (its home and lock screens, its
+    /// system) under an empty name.
+    record app-battery-usage {
+        name: string,
+        /// In hundredths of a percent, 0 to 10000.
+        share: u16,
+    }
+
+    /// The apps by their shares of the battery, the most first.
+    get-app-battery-usage: func() -> list<app-battery-usage>;
     /// The networks' settings as they were new, once the person says yes on
     /// the phone's own sheet: every Wi-Fi network kept forgotten, Wi-Fi
     /// and mobile data on, Bluetooth and airplane mode off.
