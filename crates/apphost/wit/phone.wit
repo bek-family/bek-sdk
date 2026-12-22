@@ -335,6 +335,9 @@ interface system {
         hold-delay,
         /// The power key ends a call: "true" or "false".
         power-ends-call,
+        /// The date and time set by the network and the internet's time
+        /// servers: "true" or "false"; off, the person sets them.
+        auto-time,
         /// What the power key pressed twice, quickly, does: "none",
         /// "camera" (opens it) or "torch" (turns it on or off).
         power-twice,
@@ -639,6 +642,24 @@ interface system {
     /// None on a phone without a battery, or whose gauge says nothing of
     /// it.
     get-battery-health: func() -> option<battery-health>;
+
+    /// A moment as the phone's clock says it, in its time zone.
+    record local-time {
+        year: u16,
+        /// 1 to 12, and 1 to 31.
+        month: u8,
+        day: u8,
+        /// 0 to 23, and 0 to 59.
+        hour: u8,
+        minute: u8,
+    }
+
+    /// The phone's time now, in its time zone.
+    get-local-time: func() -> local-time;
+    /// The phone's clock set to `time`, in its time zone: while the date
+    /// and time are not set automatically ("auto-time"); a time that is
+    /// none (the 30th of February) is not taken.
+    set-local-time: func(time: local-time);
 
     /// What the phone's storage holds, by kind.
     enum stored {

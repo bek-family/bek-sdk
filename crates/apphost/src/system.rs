@@ -60,6 +60,8 @@ pub struct System {
     pub options: Options,
     /// The battery's health; none without a battery's gauge.
     pub battery_health: Option<BatteryHealth>,
+    /// The phone's time, in its time zone, as the shell last told it.
+    pub local_time: LocalTime,
     /// The storage as it was measured last; none until it was.
     pub storage: Option<StorageUse>,
     /// The apps on the phone, for Settings' Apps.
@@ -160,6 +162,8 @@ pub struct Options {
     /// One of `HOLD_DELAYS`.
     pub hold_delay: String,
     pub power_ends_call: bool,
+    /// The date and time set by the network and the internet.
+    pub auto_time: bool,
     /// Of `KEYBOARDS`, one at least, each once.
     pub keyboards: Vec<String>,
     /// One of `NETWORK_MODES`.
@@ -213,6 +217,7 @@ impl Default for Options {
             awake_charging: false,
             hold_delay: "short".to_owned(),
             power_ends_call: false,
+            auto_time: true,
             keyboards: KEYBOARDS.iter().map(|each| (*each).to_owned()).collect(),
             network_mode: NETWORK_MODES[0].to_owned(),
             data_roaming: false,
@@ -236,6 +241,32 @@ impl Default for Options {
             quiet_until: 7,
             power_twice: POWER_TWICE[0].to_owned(),
         }
+    }
+}
+
+/// A moment as the phone's clock says it, in its time zone.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct LocalTime {
+    pub year: u16,
+    /// 1 to 12, and 1 to 31.
+    pub month: u8,
+    pub day: u8,
+    /// 0 to 23, and 0 to 59.
+    pub hour: u8,
+    pub minute: u8,
+}
+
+impl LocalTime {
+    /// Whether each part is within its bounds, in this century: the day
+    /// may still be past its month's end, which the shell's calendar
+    /// tells.
+    #[must_use]
+    pub fn fits(self) -> bool {
+        (2000..2100).contains(&self.year)
+            && (1..=12).contains(&self.month)
+            && (1..=31).contains(&self.day)
+            && self.hour < 24
+            && self.minute < 60
     }
 }
 
@@ -405,6 +436,8 @@ pub enum SystemAsk {
     },
     /// The networks' settings as they were new, once the person says yes.
     ResetNetworks,
+    /// The phone's clock set, in its time zone.
+    SetTime(LocalTime),
 }
 
 /// The most asks an app may leave untaken, and the longest name and
@@ -438,6 +471,7 @@ impl Default for System {
             power: Power::default(),
             options: Options::default(),
             battery_health: None,
+            local_time: LocalTime::default(),
             storage: None,
             apps: Vec::new(),
             wifi_saved: Vec::new(),
@@ -474,6 +508,7 @@ impl System {
             Setting::AwakeCharging => self.options.awake_charging.to_string(),
             Setting::HoldDelay => self.options.hold_delay.clone(),
             Setting::PowerEndsCall => self.options.power_ends_call.to_string(),
+            Setting::AutoTime => self.options.auto_time.to_string(),
             Setting::Keyboards => self.options.keyboards.join(","),
             Setting::NetworkMode => self.options.network_mode.clone(),
             Setting::DataRoaming => self.options.data_roaming.to_string(),
@@ -540,6 +575,7 @@ impl Options {
             Setting::AwakeCharging => self.awake_charging = flag(value)?,
             Setting::HoldDelay => self.hold_delay = one_of(value, &HOLD_DELAYS)?,
             Setting::PowerEndsCall => self.power_ends_call = flag(value)?,
+            Setting::AutoTime => self.auto_time = flag(value)?,
             Setting::Keyboards => self.keyboards = keyboards(value)?,
             Setting::NetworkMode => self.network_mode = one_of(value, &NETWORK_MODES)?,
             Setting::DataRoaming => self.data_roaming = flag(value)?,
@@ -973,6 +1009,20 @@ impl Host for AppState {
         Ok(())
     }
 
+    fn get_local_time(&mut self) -> wasmtime::Result<system::LocalTime> {
+        let LocalTime { year, month, day, hour, minute } = self.context.system.local_time;
+        Ok(system::LocalTime { year, month, day, hour, minute })
+    }
+
+    fn set_local_time(&mut self, time: system::LocalTime) -> wasmtime::Result<()> {
+        let system::LocalTime { year, month, day, hour, minute } = time;
+        let time = LocalTime { year, month, day, hour, minute };
+        if time.fits() {
+            self.ask_system(SystemAsk::SetTime(time));
+        }
+        Ok(())
+    }
+
     fn stop_app(&mut self, name: String) -> wasmtime::Result<()> {
         if self.knows_app(&name) {
             self.ask_system(SystemAsk::StopApp(name));
@@ -1028,6 +1078,16 @@ const NOT_SYSTEM: &str = "the app's manifest does not need system";
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_time_set_by_hand_fits_its_bounds() {
+        let time = LocalTime { year: 2026, month: 12, day: 22, hour: 17, minute: 5 };
+        assert!(time.fits());
+        assert!(!LocalTime { month: 13, ..time }.fits());
+        assert!(!LocalTime { hour: 24, ..time }.fits());
+        assert!(!LocalTime { year: 1999, ..time }.fits());
+        assert!(!LocalTime::default().fits());
+    }
 
     #[test]
     fn a_setting_takes_only_its_values() {
