@@ -55,6 +55,116 @@ pub struct System {
     pub refresh_rate: u32,
     /// Battery saver, and the battery as it charges.
     pub power: Power,
+    /// Sound & vibration's, the status bar's, the navigation's, the
+    /// touch's, the keyboard's and the clock's settings.
+    pub options: Options,
+    /// The battery's health; none without a battery's gauge.
+    pub battery_health: Option<BatteryHealth>,
+    /// The storage as it was measured last; none until it was.
+    pub storage: Option<StorageUse>,
+    /// The apps on the phone, for Settings' Apps.
+    pub apps: Vec<AppInfo>,
+}
+
+/// The status bar's battery (Notifications & status bar, Battery
+/// indicator): no number, its percent in the icon, or after it.
+pub const BATTERY_STYLES: [&str; 3] = ["graphical", "inside", "beside"];
+/// How long a finger is held for a press and hold (Accessibility, Touch &
+/// hold delay).
+pub const HOLD_DELAYS: [&str; 3] = ["short", "medium", "long"];
+/// The on-screen keyboard's layouts: Uzbek in Latin and in Cyrillic,
+/// Russian and English.
+pub const KEYBOARDS: [&str; 4] = ["uz", "uz-cyrl", "ru", "en"];
+
+/// The settings of Sound & vibration, of the status bar, of the
+/// navigation bar and the home screen, of the touch, of the keyboard and of
+/// the clock.
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[allow(clippy::struct_excessive_bools, reason = "each is a switch of Settings'")]
+pub struct Options {
+    /// In percent, each.
+    pub ring_volume: u8,
+    pub notification_volume: u8,
+    pub alarm_volume: u8,
+    pub vibrate_calls: bool,
+    pub vibrate_silent: bool,
+    pub haptics: bool,
+    /// One of `BATTERY_STYLES`.
+    pub battery_style: String,
+    pub connection_speed: bool,
+    pub clock_24: bool,
+    pub mirror_buttons: bool,
+    pub double_tap_sleep: bool,
+    pub awake_charging: bool,
+    /// One of `HOLD_DELAYS`.
+    pub hold_delay: String,
+    pub power_ends_call: bool,
+    /// Of `KEYBOARDS`, one at least, each once.
+    pub keyboards: Vec<String>,
+}
+
+impl Default for Options {
+    fn default() -> Self {
+        Self {
+            ring_volume: 80,
+            notification_volume: 60,
+            alarm_volume: 100,
+            vibrate_calls: true,
+            vibrate_silent: false,
+            haptics: true,
+            battery_style: "inside".to_owned(),
+            connection_speed: true,
+            clock_24: true,
+            mirror_buttons: false,
+            double_tap_sleep: false,
+            awake_charging: false,
+            hold_delay: "short".to_owned(),
+            power_ends_call: false,
+            keyboards: KEYBOARDS.iter().map(|each| (*each).to_owned()).collect(),
+        }
+    }
+}
+
+/// The battery's health, as its fuel gauge tells it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct BatteryHealth {
+    pub design_mah: u32,
+    pub full_mah: u32,
+    pub technology: String,
+    pub millivolts: u32,
+    /// In tenths of a degree Celsius.
+    pub temperature: Option<i16>,
+}
+
+/// What of the storage a kind takes (Settings, About phone, Storage).
+pub use crate::bindings::bek::phone::system::Stored;
+
+/// The phone's storage: all of it, what is free, and what each kind takes,
+/// in bytes.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct StorageUse {
+    pub total: u64,
+    pub free: u64,
+    pub parts: Vec<(Stored, u64)>,
+}
+
+/// An app on the phone, as Settings' Apps shows it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[allow(clippy::struct_excessive_bools, reason = "each is a switch of the app's page")]
+pub struct AppInfo {
+    pub name: String,
+    pub title: String,
+    pub version: String,
+    pub from_store: bool,
+    /// In bytes: its program, and what it keeps.
+    pub size: u64,
+    pub data: u64,
+    pub needs: Vec<String>,
+    /// Of `needs`, those the person took away.
+    pub denied: Vec<String>,
+    pub notifications: bool,
+    pub floating: bool,
+    pub running: bool,
 }
 
 /// The phone's switches, each none on a phone without what it turns on.
@@ -65,6 +175,7 @@ pub struct Switches {
     pub bluetooth: Option<bool>,
     pub airplane: Option<bool>,
     pub silent: Option<bool>,
+    pub rotate: Option<bool>,
 }
 
 impl Switches {
@@ -76,6 +187,7 @@ impl Switches {
             Switch::Bluetooth => &mut self.bluetooth,
             Switch::Airplane => &mut self.airplane,
             Switch::Silent => &mut self.silent,
+            Switch::Rotate => &mut self.rotate,
         }
     }
 }
@@ -146,6 +258,14 @@ pub enum SystemAsk {
     CheckUpdate,
     InstallUpdate,
     FactoryReset,
+    /// The storage and the apps measured again.
+    Measure,
+    /// The app named closed.
+    StopApp(String),
+    /// What the app named keeps erased, once the person says yes.
+    ClearAppData(String),
+    /// The app named uninstalled, once the person says yes.
+    UninstallApp(String),
 }
 
 /// The most asks an app may leave untaken, and the longest name and
@@ -177,6 +297,10 @@ impl Default for System {
             refresh_rates: Vec::new(),
             refresh_rate: 60,
             power: Power::default(),
+            options: Options::default(),
+            battery_health: None,
+            storage: None,
+            apps: Vec::new(),
         }
     }
 }
@@ -192,6 +316,21 @@ impl System {
             Setting::Quiet => self.quiet.to_string(),
             Setting::Language => self.language.clone(),
             Setting::TimeZone => self.time_zone.clone(),
+            Setting::RingVolume => self.options.ring_volume.to_string(),
+            Setting::NotificationVolume => self.options.notification_volume.to_string(),
+            Setting::AlarmVolume => self.options.alarm_volume.to_string(),
+            Setting::VibrateCalls => self.options.vibrate_calls.to_string(),
+            Setting::VibrateSilent => self.options.vibrate_silent.to_string(),
+            Setting::Haptics => self.options.haptics.to_string(),
+            Setting::BatteryStyle => self.options.battery_style.clone(),
+            Setting::ConnectionSpeed => self.options.connection_speed.to_string(),
+            Setting::Clock24 => self.options.clock_24.to_string(),
+            Setting::MirrorButtons => self.options.mirror_buttons.to_string(),
+            Setting::DoubleTapSleep => self.options.double_tap_sleep.to_string(),
+            Setting::AwakeCharging => self.options.awake_charging.to_string(),
+            Setting::HoldDelay => self.options.hold_delay.clone(),
+            Setting::PowerEndsCall => self.options.power_ends_call.to_string(),
+            Setting::Keyboards => self.options.keyboards.join(","),
         }
     }
 
@@ -211,9 +350,56 @@ impl System {
             Setting::Language => return Err(format!("{value:?} is not one of {LANGUAGES:?}")),
             Setting::TimeZone if is_zone(value) => value.clone_into(&mut self.time_zone),
             Setting::TimeZone => return Err(format!("{value:?} is not a time zone's name")),
+            _ => self.options.set(which, value)?,
         }
         Ok(())
     }
+}
+
+impl Options {
+    /// One of the options changed to `value`.
+    fn set(&mut self, which: Setting, value: &str) -> Result<(), String> {
+        match which {
+            Setting::RingVolume => self.ring_volume = percent(value, 0)?,
+            Setting::NotificationVolume => self.notification_volume = percent(value, 0)?,
+            Setting::AlarmVolume => self.alarm_volume = percent(value, 0)?,
+            Setting::VibrateCalls => self.vibrate_calls = flag(value)?,
+            Setting::VibrateSilent => self.vibrate_silent = flag(value)?,
+            Setting::Haptics => self.haptics = flag(value)?,
+            Setting::BatteryStyle => self.battery_style = one_of(value, &BATTERY_STYLES)?,
+            Setting::ConnectionSpeed => self.connection_speed = flag(value)?,
+            Setting::Clock24 => self.clock_24 = flag(value)?,
+            Setting::MirrorButtons => self.mirror_buttons = flag(value)?,
+            Setting::DoubleTapSleep => self.double_tap_sleep = flag(value)?,
+            Setting::AwakeCharging => self.awake_charging = flag(value)?,
+            Setting::HoldDelay => self.hold_delay = one_of(value, &HOLD_DELAYS)?,
+            Setting::PowerEndsCall => self.power_ends_call = flag(value)?,
+            Setting::Keyboards => self.keyboards = keyboards(value)?,
+            _ => return Err(format!("{which:?} is not an option")),
+        }
+        Ok(())
+    }
+}
+
+fn one_of(value: &str, values: &[&str]) -> Result<String, String> {
+    values
+        .contains(&value)
+        .then(|| value.to_owned())
+        .ok_or_else(|| format!("{value:?} is not one of {values:?}"))
+}
+
+/// The keyboards in `value`, by commas: of `KEYBOARDS`, one at least, each
+/// once.
+fn keyboards(value: &str) -> Result<Vec<String>, String> {
+    let mut chosen: Vec<String> = Vec::new();
+    for each in value.split(',') {
+        let each = one_of(each.trim(), &KEYBOARDS)?;
+        if chosen.contains(&each) {
+            return Err(format!("{each:?} is twice in {value:?}"));
+        }
+        chosen.push(each);
+    }
+    Ok(chosen)
 }
 
 fn flag(value: &str) -> Result<bool, String> {
@@ -417,12 +603,121 @@ impl Host for AppState {
             system::Charging { charger, milliwatts, minutes_to_full, temperature }
         }))
     }
+
+    fn get_battery_health(&mut self) -> wasmtime::Result<Option<system::BatteryHealth>> {
+        let health = self.context.system.battery_health.clone();
+        Ok(health.map(|health| system::BatteryHealth {
+            design_mah: health.design_mah,
+            full_mah: health.full_mah,
+            technology: health.technology,
+            millivolts: health.millivolts,
+            temperature: health.temperature,
+        }))
+    }
+
+    fn measure(&mut self) -> wasmtime::Result<()> {
+        self.ask_system(SystemAsk::Measure);
+        Ok(())
+    }
+
+    fn get_storage(&mut self) -> wasmtime::Result<Option<system::Storage>> {
+        if !self.may("system") {
+            return Ok(None);
+        }
+        let storage = self.context.system.storage.clone();
+        Ok(storage.map(|StorageUse { total, free, parts }| system::Storage { total, free, parts }))
+    }
+
+    fn get_apps(&mut self) -> wasmtime::Result<Vec<system::AppInfo>> {
+        if !self.may("system") {
+            return Ok(Vec::new());
+        }
+        let apps = self.context.system.apps.iter().cloned();
+        Ok(apps
+            .map(|app| system::AppInfo {
+                name: app.name,
+                title: app.title,
+                version: app.version,
+                from_store: app.from_store,
+                size: app.size,
+                data: app.data,
+                needs: app.needs,
+                denied: app.denied,
+                notifications: app.notifications,
+                floating: app.floating,
+                running: app.running,
+            })
+            .collect())
+    }
+
+    fn set_app_notifications(&mut self, name: String, on: bool) -> wasmtime::Result<()> {
+        self.change_app(&name, |app| app.notifications = on);
+        Ok(())
+    }
+
+    fn set_app_floating(&mut self, name: String, on: bool) -> wasmtime::Result<()> {
+        self.change_app(&name, |app| app.floating = on);
+        Ok(())
+    }
+
+    fn set_app_need(&mut self, name: String, need: String, allowed: bool) -> wasmtime::Result<()> {
+        self.change_app(&name, |app| {
+            if !app.needs.contains(&need) {
+                return;
+            }
+            app.denied.retain(|denied| *denied != need);
+            if !allowed {
+                app.denied.push(need);
+            }
+        });
+        Ok(())
+    }
+
+    fn stop_app(&mut self, name: String) -> wasmtime::Result<()> {
+        if self.knows_app(&name) {
+            self.ask_system(SystemAsk::StopApp(name));
+        }
+        Ok(())
+    }
+
+    fn clear_app_data(&mut self, name: String) -> wasmtime::Result<()> {
+        if self.knows_app(&name) {
+            self.ask_system(SystemAsk::ClearAppData(name));
+        }
+        Ok(())
+    }
+
+    fn uninstall_app(&mut self, name: String) -> wasmtime::Result<()> {
+        let from_store =
+            self.context.system.apps.iter().any(|app| app.name == name && app.from_store);
+        if from_store {
+            self.ask_system(SystemAsk::UninstallApp(name));
+        }
+        Ok(())
+    }
 }
 
 impl AppState {
     fn ask_system(&mut self, ask: SystemAsk) {
         if self.may("system") && self.requests.system.len() < MAX_ASKS {
             self.requests.system.push(ask);
+        }
+    }
+
+    /// Whether the phone has an app named `name`.
+    fn knows_app(&self, name: &str) -> bool {
+        self.context.system.apps.iter().any(|app| app.name == name)
+    }
+
+    /// The app named `name` changed by `change`, for the phone to take, if
+    /// this app may change its settings and the phone has it.
+    fn change_app(&mut self, name: &str, change: impl FnOnce(&mut AppInfo)) {
+        if !self.may("system") {
+            return;
+        }
+        if let Some(app) = self.context.system.apps.iter_mut().find(|app| app.name == name) {
+            change(app);
+            self.requests.system_changed = true;
         }
     }
 }
@@ -445,6 +740,31 @@ mod tests {
         assert!(system.set(Setting::Volume, "101").is_err());
         assert!(system.set(Setting::Language, "uz").is_ok());
         assert!(system.set(Setting::Language, "de").is_err());
+    }
+
+    #[test]
+    fn an_option_takes_only_its_values() {
+        let mut system = System::default();
+        assert!(system.set(Setting::RingVolume, "0").is_ok());
+        assert!(system.set(Setting::AlarmVolume, "101").is_err());
+        assert!(system.set(Setting::BatteryStyle, "beside").is_ok());
+        assert!(system.set(Setting::BatteryStyle, "round").is_err());
+        assert_eq!(system.get(Setting::BatteryStyle), "beside");
+        assert!(system.set(Setting::HoldDelay, "long").is_ok());
+        assert!(system.set(Setting::Haptics, "false").is_ok());
+        assert_eq!(system.get(Setting::Haptics), "false");
+    }
+
+    #[test]
+    fn the_keyboards_are_one_at_least_each_once_in_their_order() {
+        let mut system = System::default();
+        assert_eq!(system.get(Setting::Keyboards), "uz,uz-cyrl,ru,en");
+        assert!(system.set(Setting::Keyboards, "en,ru").is_ok());
+        assert_eq!(system.get(Setting::Keyboards), "en,ru");
+        assert!(system.set(Setting::Keyboards, "").is_err());
+        assert!(system.set(Setting::Keyboards, "en,en").is_err());
+        assert!(system.set(Setting::Keyboards, "en,de").is_err());
+        assert_eq!(system.get(Setting::Keyboards), "en,ru");
     }
 
     #[test]

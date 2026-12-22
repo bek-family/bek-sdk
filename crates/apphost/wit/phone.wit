@@ -279,9 +279,12 @@ interface video {
 
 /// The phone's own settings, for its Settings app: the theme, the
 /// screen's brightness, the sound, Do Not Disturb, the language and the
-/// time zone; whether a screen-lock PIN is set, and the phone's own pad to
-/// set it; and what the phone is. Only for an app whose manifest needs
-/// system; another reads the phone's defaults, and changes nothing.
+/// time zone, and the rest of Settings' switches and choices; whether a
+/// screen-lock PIN is set, and the phone's own pad to set it; what the
+/// phone is, its battery's health and its storage; and its apps, each with
+/// its notifications and needs. Only for an app whose manifest needs
+/// system; another reads the phone's defaults, sees no apps, and changes
+/// nothing.
 interface system {
     /// A setting of the phone's.
     enum setting {
@@ -297,6 +300,44 @@ interface system {
         language,
         /// The time zone, as IANA names it: "Asia/Tashkent".
         time-zone,
+        /// A call's ringtone's volume, in percent: "0" to "100".
+        ring-volume,
+        /// A notification's chime's volume, in percent: "0" to "100".
+        notification-volume,
+        /// The alarm's volume, in percent: "0" to "100".
+        alarm-volume,
+        /// The phone buzzes as a call rings: "true" or "false".
+        vibrate-calls,
+        /// Muted, the phone still buzzes for calls and notifications:
+        /// "true" or "false".
+        vibrate-silent,
+        /// A touch felt: the phone ticks under a press and a key: "true" or
+        /// "false".
+        haptics,
+        /// The status bar's battery: "graphical" (no number), "inside" (its
+        /// percent in the icon) or "beside" (its percent after it).
+        battery-style,
+        /// The status bar says how fast the internet goes: "true" or
+        /// "false".
+        connection-speed,
+        /// The time in 24 hours: "true"; or in 12, with AM and PM: "false".
+        clock-24,
+        /// The navigation bar's Back and Recents change places: "true" or
+        /// "false".
+        mirror-buttons,
+        /// A double tap on an empty spot of the home screen turns the
+        /// screen off: "true" or "false".
+        double-tap-sleep,
+        /// The screen stays lit while the phone charges: "true" or "false".
+        awake-charging,
+        /// How long a finger is held for a press and hold: "short",
+        /// "medium" or "long".
+        hold-delay,
+        /// The power key ends a call: "true" or "false".
+        power-ends-call,
+        /// The on-screen keyboard's layouts the globe key goes round, in
+        /// order, by commas: "uz,uz-cyrl,ru,en"; one at least.
+        keyboards,
     }
 
     /// A setting as it is now.
@@ -382,6 +423,8 @@ interface system {
         airplane,
         /// Mute: calls and notifications make no sound.
         silent,
+        /// The app in front turns with the phone: auto-rotate.
+        rotate,
     }
 
     /// Whether a switch is on; none when the phone has no such thing (no
@@ -462,6 +505,98 @@ interface system {
 
     /// None while the phone is not on a charger, or has no battery.
     get-charging: func() -> option<charging>;
+
+    /// The battery's health, as its fuel gauge tells it.
+    record battery-health {
+        /// What it held new, as it was made: in mAh.
+        design-mah: u32,
+        /// What it holds full now, in mAh.
+        full-mah: u32,
+        /// Its chemistry: "Li-ion", "Li-poly".
+        technology: string,
+        /// Its voltage now, in millivolts.
+        millivolts: u32,
+        /// Its temperature, in tenths of a degree Celsius; none when the
+        /// gauge does not say.
+        temperature: option<s16>,
+    }
+
+    /// None on a phone without a battery, or whose gauge says nothing of
+    /// it.
+    get-battery-health: func() -> option<battery-health>;
+
+    /// What the phone's storage holds, by kind.
+    enum stored {
+        /// The apps installed, and what they keep.
+        apps,
+        /// The shared files' pictures, songs, videos and documents.
+        images,
+        audio,
+        video,
+        documents,
+        /// Shared files of another kind.
+        other,
+        /// The system itself.
+        system,
+    }
+
+    /// The phone's storage, as it was measured last.
+    record storage {
+        /// In bytes: all it can hold, and what of it is free.
+        total: u64,
+        free: u64,
+        /// How much each kind takes, in bytes, the largest first.
+        parts: list<tuple<stored, u64>>,
+    }
+
+    /// The phone measures its storage and its apps again; get-storage and
+    /// get-apps say what it found after the app's next update.
+    measure: func();
+    /// None until the phone measured it.
+    get-storage: func() -> option<storage>;
+
+    /// An app on the phone, as Settings' Apps shows it.
+    record app-info {
+        /// What it is named by: its files, its icon.
+        name: string,
+        /// Its title, in the phone's language.
+        title: string,
+        version: string,
+        /// Whether it came from the store, and may be uninstalled; the
+        /// system's may not.
+        from-store: bool,
+        /// In bytes: its program, and what it keeps; 0 until measured.
+        size: u64,
+        data: u64,
+        /// What its manifest needs ("camera", "files", "notify"…), and of
+        /// those what the person took away from it.
+        needs: list<string>,
+        denied: list<string>,
+        /// Whether its notifications are shown, and come over the top of
+        /// the screen.
+        notifications: bool,
+        floating: bool,
+        /// Whether it is open now.
+        running: bool,
+    }
+
+    /// The apps on the phone, by their titles.
+    get-apps: func() -> list<app-info>;
+    /// An app's notifications shown or not.
+    set-app-notifications: func(name: string, on: bool);
+    /// An app's notifications come over the top of the screen or not.
+    set-app-floating: func(name: string, on: bool);
+    /// A need of an app's given back or taken away; it has it again, or
+    /// not, from when it starts next.
+    set-app-need: func(name: string, need: string, allowed: bool);
+    /// An app closed, if it is open.
+    stop-app: func(name: string);
+    /// What an app keeps erased, once the person says yes on the phone's
+    /// own sheet.
+    clear-app-data: func(name: string);
+    /// An app from the store uninstalled, once the person says yes on the
+    /// phone's own sheet.
+    uninstall-app: func(name: string);
 }
 
 /// The phone's store, for its Store app: what the phone's repository
