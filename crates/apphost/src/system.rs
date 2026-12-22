@@ -125,6 +125,8 @@ pub const DISPLAY_SIZES: [&str; 4] = ["small", "default", "large", "largest"];
 pub const COLOUR_SCHEMES: [&str; 3] = ["original", "vivid", "saturated"];
 /// The screen's white (Display, Colour scheme).
 pub const COLOUR_TEMPERATURES: [&str; 3] = ["default", "warm", "cool"];
+/// Whose calls ring in Do Not Disturb.
+pub const QUIET_CALLS: [&str; 3] = ["none", "contacts", "everyone"];
 /// What colour correction makes of the screen's colours (Accessibility).
 pub const CORRECTION_MODES: [&str; 4] =
     ["deuteranomaly", "protanomaly", "tritanomaly", "grayscale"];
@@ -179,6 +181,15 @@ pub struct Options {
     pub colour_correction: bool,
     pub correction_mode: String,
     pub colour_inversion: bool,
+    /// Do Not Disturb only while locked; whose calls ring in it, one of
+    /// `QUIET_CALLS`; whether a call again within 15 minutes rings; and on
+    /// and off by the hours, from one until the other, 0 to 23.
+    pub quiet_locked: bool,
+    pub quiet_calls: String,
+    pub quiet_repeated: bool,
+    pub quiet_schedule: bool,
+    pub quiet_from: u8,
+    pub quiet_until: u8,
 }
 
 impl Default for Options {
@@ -213,6 +224,12 @@ impl Default for Options {
             colour_correction: false,
             correction_mode: CORRECTION_MODES[0].to_owned(),
             colour_inversion: false,
+            quiet_locked: false,
+            quiet_calls: QUIET_CALLS[0].to_owned(),
+            quiet_repeated: false,
+            quiet_schedule: false,
+            quiet_from: 23,
+            quiet_until: 7,
         }
     }
 }
@@ -428,6 +445,7 @@ impl Default for System {
 impl System {
     /// A setting as text.
     #[must_use]
+    #[allow(clippy::too_many_lines, reason = "an arm for each setting")]
     pub fn get(&self, which: Setting) -> String {
         match which {
             Setting::Dark => self.dark.to_string(),
@@ -465,6 +483,12 @@ impl System {
             Setting::ColourCorrection => self.options.colour_correction.to_string(),
             Setting::CorrectionMode => self.options.correction_mode.clone(),
             Setting::ColourInversion => self.options.colour_inversion.to_string(),
+            Setting::QuietLocked => self.options.quiet_locked.to_string(),
+            Setting::QuietCalls => self.options.quiet_calls.clone(),
+            Setting::QuietRepeated => self.options.quiet_repeated.to_string(),
+            Setting::QuietSchedule => self.options.quiet_schedule.to_string(),
+            Setting::QuietFrom => self.options.quiet_from.to_string(),
+            Setting::QuietUntil => self.options.quiet_until.to_string(),
         }
     }
 
@@ -527,6 +551,12 @@ impl Options {
             Setting::ColourCorrection => self.colour_correction = flag(value)?,
             Setting::CorrectionMode => self.correction_mode = one_of(value, &CORRECTION_MODES)?,
             Setting::ColourInversion => self.colour_inversion = flag(value)?,
+            Setting::QuietLocked => self.quiet_locked = flag(value)?,
+            Setting::QuietCalls => self.quiet_calls = one_of(value, &QUIET_CALLS)?,
+            Setting::QuietRepeated => self.quiet_repeated = flag(value)?,
+            Setting::QuietSchedule => self.quiet_schedule = flag(value)?,
+            Setting::QuietFrom => self.quiet_from = hour(value)?,
+            Setting::QuietUntil => self.quiet_until = hour(value)?,
             _ => return Err(format!("{which:?} is not an option")),
         }
         Ok(())
@@ -1050,6 +1080,9 @@ mod tests {
         assert!(system.set(Setting::ColourTemperature, "hot").is_err());
         assert!(system.set(Setting::CorrectionMode, "grayscale").is_ok());
         assert!(system.set(Setting::ColourInversion, "true").is_ok());
+        assert!(system.set(Setting::QuietCalls, "contacts").is_ok());
+        assert!(system.set(Setting::QuietCalls, "friends").is_err());
+        assert!(system.set(Setting::QuietUntil, "6").is_ok());
     }
 
     #[test]

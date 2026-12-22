@@ -366,6 +366,19 @@ interface system {
         /// The screen's colours inverted, light dark and dark light: "true"
         /// or "false".
         colour-inversion,
+        /// Do Not Disturb only while the phone is locked: "true" or "false".
+        quiet-locked,
+        /// Whose calls ring in Do Not Disturb: "none", "contacts" or
+        /// "everyone".
+        quiet-calls,
+        /// A second call from the same number within 15 minutes rings in Do
+        /// Not Disturb: "true" or "false".
+        quiet-repeated,
+        /// Do Not Disturb on and off by the hours: "true" or "false"; from
+        /// the hour "quiet-from" until "quiet-until", "0" to "23".
+        quiet-schedule,
+        quiet-from,
+        quiet-until,
         /// The kinds of mobile network the modem may use: "4g" (4G, 3G and
         /// 2G), "3g" (3G and 2G) or "2g" (2G only).
         network-mode,
