@@ -357,6 +357,9 @@ interface system {
         /// How large apps' pages are drawn: "small", "default", "large" or
         /// "largest".
         display-size,
+        /// How large apps' text is drawn, its boxes as they are, in percent:
+        /// "80" to "150".
+        text-size,
         /// How rich the screen's colours are: "original" (as the panel
         /// shows them), "vivid" (a little richer) or "saturated" (richer
         /// still).

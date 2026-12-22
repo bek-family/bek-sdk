@@ -123,6 +123,8 @@ pub const NETWORK_MODES: [&str; 3] = ["4g", "3g", "2g"];
 pub const LOCK_NOTIFICATIONS: [&str; 3] = ["all", "hidden", "none"];
 /// How large apps' pages are drawn (Display, Display size).
 pub const DISPLAY_SIZES: [&str; 4] = ["small", "default", "large", "largest"];
+/// How large apps' text may be drawn, in percent (Display, Text size).
+pub const TEXT_SIZES: (u8, u8) = (80, 150);
 /// How rich the screen's colours are (Display, Colour scheme).
 pub const COLOUR_SCHEMES: [&str; 3] = ["original", "vivid", "saturated"];
 /// The screen's white (Display, Colour scheme).
@@ -180,6 +182,8 @@ pub struct Options {
     pub dark_until: u8,
     /// One of `DISPLAY_SIZES`.
     pub display_size: String,
+    /// In percent, `TEXT_SIZES`' first to its last.
+    pub text_size: u8,
     /// One of `COLOUR_SCHEMES`, and of `COLOUR_TEMPERATURES`.
     pub colour_scheme: String,
     pub colour_temperature: String,
@@ -228,6 +232,7 @@ impl Default for Options {
             dark_from: 21,
             dark_until: 7,
             display_size: DISPLAY_SIZES[1].to_owned(),
+            text_size: 100,
             colour_scheme: COLOUR_SCHEMES[0].to_owned(),
             colour_temperature: COLOUR_TEMPERATURES[0].to_owned(),
             colour_correction: false,
@@ -517,6 +522,7 @@ impl System {
             Setting::ReadingMode => self.options.reading_mode.to_string(),
             Setting::ReadingWarmth => self.options.reading_warmth.to_string(),
             Setting::DisplaySize => self.options.display_size.clone(),
+            Setting::TextSize => self.options.text_size.to_string(),
             Setting::LockNotifications => self.options.lock_notifications.clone(),
             Setting::DarkSchedule => self.options.dark_schedule.to_string(),
             Setting::DarkFrom => self.options.dark_from.to_string(),
@@ -584,6 +590,7 @@ impl Options {
             Setting::ReadingMode => self.reading_mode = flag(value)?,
             Setting::ReadingWarmth => self.reading_warmth = percent(value, 10)?,
             Setting::DisplaySize => self.display_size = one_of(value, &DISPLAY_SIZES)?,
+            Setting::TextSize => self.text_size = within(value, TEXT_SIZES)?,
             Setting::LockNotifications => {
                 self.lock_notifications = one_of(value, &LOCK_NOTIFICATIONS)?;
             }
@@ -657,6 +664,15 @@ fn flag(value: &str) -> Result<bool, String> {
         "false" => Ok(false),
         _ => Err(format!("{value:?} is not true or false")),
     }
+}
+
+/// A whole number from `least` to `most`.
+fn within(value: &str, (least, most): (u8, u8)) -> Result<u8, String> {
+    value
+        .parse::<u8>()
+        .ok()
+        .filter(|number| (least..=most).contains(number))
+        .ok_or_else(|| format!("{value:?} is not a number from {least} to {most}"))
 }
 
 fn percent(value: &str, least: u8) -> Result<u8, String> {
@@ -1169,6 +1185,8 @@ mod tests {
         assert!(system.set(Setting::QuietCalls, "friends").is_err());
         assert!(system.set(Setting::QuietUntil, "6").is_ok());
         assert!(system.set(Setting::PowerTwice, "torch").is_ok());
+        assert!(system.set(Setting::TextSize, "130").is_ok());
+        assert!(system.set(Setting::TextSize, "200").is_err());
         assert!(system.set(Setting::PowerTwice, "wallet").is_err());
     }
 
