@@ -62,6 +62,8 @@ pub struct System {
     pub battery_health: Option<BatteryHealth>,
     /// The phone's time, in its time zone, as the shell last told it.
     pub local_time: LocalTime,
+    /// How the phone was used, for Digital Wellbeing.
+    pub wellbeing: Wellbeing,
     /// The storage as it was measured last; none until it was.
     pub storage: Option<StorageUse>,
     /// The memory extension as it is used now; none while there is none.
@@ -304,6 +306,23 @@ pub struct MemoryUse {
     pub compressed: u64,
 }
 
+/// How the phone was used, as the shell measured it, each day by its
+/// time zone's date.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Wellbeing {
+    /// The whole minutes an app was in front while the screen was on and
+    /// unlocked, on each of the last seven days: the oldest first, today's
+    /// last.
+    pub days: Vec<u32>,
+    /// How many times the phone was unlocked today, and how many
+    /// notifications its apps posted.
+    pub unlocks: u32,
+    pub notifications: u32,
+    /// Each app in front today, by its name, and its whole minutes there,
+    /// the longest first.
+    pub apps: Vec<(String, u32)>,
+}
+
 /// The battery's health, as its fuel gauge tells it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct BatteryHealth {
@@ -508,6 +527,7 @@ impl Default for System {
             options: Options::default(),
             battery_health: None,
             local_time: LocalTime::default(),
+            wellbeing: Wellbeing::default(),
             storage: None,
             memory_use: None,
             apps: Vec::new(),
@@ -1099,7 +1119,9 @@ impl Host for AppState {
     }
 
     fn get_local_time(&mut self) -> wasmtime::Result<system::LocalTime> {
-        let LocalTime { year, month, day, hour, minute } = self.context.system.local_time;
+        let told =
+            if self.may("system") { self.context.system.local_time } else { LocalTime::default() };
+        let LocalTime { year, month, day, hour, minute } = told;
         Ok(system::LocalTime { year, month, day, hour, minute })
     }
 
@@ -1110,6 +1132,15 @@ impl Host for AppState {
             self.ask_system(SystemAsk::SetTime(time));
         }
         Ok(())
+    }
+
+    fn get_wellbeing(&mut self) -> wasmtime::Result<system::Wellbeing> {
+        let Wellbeing { days, unlocks, notifications, apps } = if self.may("system") {
+            self.context.system.wellbeing.clone()
+        } else {
+            Wellbeing::default()
+        };
+        Ok(system::Wellbeing { days, unlocks, notifications, apps })
     }
 
     fn stop_app(&mut self, name: String) -> wasmtime::Result<()> {

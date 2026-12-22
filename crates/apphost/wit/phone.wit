@@ -674,6 +674,24 @@ interface system {
     /// none (the 30th of February) is not taken.
     set-local-time: func(time: local-time);
 
+    /// How the phone was used, as it measured it, for Settings' Digital
+    /// Wellbeing, each day by its time zone's date.
+    record wellbeing {
+        /// How long an app was in front while the screen was on and
+        /// unlocked, in whole minutes, on each of the last seven days: the
+        /// oldest first, today's last.
+        days: list<u32>,
+        /// How many times the phone was unlocked today, and how many
+        /// notifications its apps posted.
+        unlocks: u32,
+        notifications: u32,
+        /// Each app in front today, by its name, and its whole minutes
+        /// there, the longest first.
+        apps: list<tuple<string, u32>>,
+    }
+
+    get-wellbeing: func() -> wellbeing;
+
     /// What the phone's storage holds, by kind.
     enum stored {
         /// The apps installed, and what they keep.
