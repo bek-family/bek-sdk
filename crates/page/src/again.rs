@@ -31,6 +31,9 @@ const END: f32 = 1.0e7;
 #[derive(Default)]
 pub struct Drawn {
     last: Option<Last>,
+    /// How large the text was drawn as the page was last laid out: drawn
+    /// otherwise now, it is laid out again.
+    text: Option<f32>,
     /// Whether another keeps the page as it was drawn, the canvas only what
     /// is drawn now ([`Drawn::kept_elsewhere`]).
     elsewhere: bool,
@@ -75,7 +78,23 @@ impl Drawn {
     /// moved by it alone, as each [`Change`] says.
     #[must_use]
     pub fn kept_elsewhere() -> Self {
-        Self { last: None, elsewhere: true }
+        Self { elsewhere: true, ..Self::default() }
+    }
+
+    /// The page laid out, again if its text is drawn larger or smaller
+    /// than when it last was, which its tree does not show.
+    fn lay_out(
+        &mut self,
+        document: &mut Document,
+        viewport: Viewport,
+        fonts: &mut Fonts,
+        images: &Images,
+    ) {
+        let text = fonts.text_scale();
+        if self.text.replace(text).is_some_and(|was| (was - text).abs() > f32::EPSILON) {
+            document.fonts_changed();
+        }
+        lay_out(document, viewport, fonts, images);
     }
 
     /// The page drawn on `canvas`, over `ground`, which the rest of the
@@ -90,7 +109,7 @@ impl Drawn {
         editor: Option<(&mut Editor, Instant)>,
         ground: Color,
     ) -> Change {
-        lay_out(document, viewport, fonts, images);
+        self.lay_out(document, viewport, fonts, images);
         let items = listed(document, viewport.factor());
         let (text, pictures) = (fonts.text_scale(), images.replaced());
         let look = Look { viewport, text, ground, pictures };
@@ -403,6 +422,25 @@ mod tests {
             let (most, many) = off(&kept, &mut document, viewport);
             assert!(many <= FEW, "after {dy}: {many} pixels {most} off");
         }
+    }
+
+    #[test]
+    fn a_larger_text_lays_the_page_out_again() {
+        let mut document = Document::new();
+        document.set_markup(dom::ROOT, "<p id='said'>Some words</p>").unwrap().unwrap();
+        document.add_stylesheet("body { margin: 0; } p { margin: 0; font-size: 20px; }").unwrap();
+        let said = document.element_by_id("said").unwrap();
+        let mut canvas = Canvas::new(200, 300);
+        let viewport = Viewport::new(canvas.bounds(), false);
+        let (mut fonts, images, mut drawn) = (Fonts::new(), Images::default(), Drawn::default());
+        let mut tall = |fonts: &mut Fonts| {
+            drawn.draw(&mut document, viewport, (&mut canvas, fonts, &images), None, GROUND);
+            document.last_layout().and_then(|layout| layout.rect_of(said)).unwrap().h
+        };
+        let before = tall(&mut fonts);
+        fonts.set_text_scale(1.5);
+        let after = tall(&mut fonts);
+        assert!(after > before * 1.4, "{before} then {after}");
     }
 
     #[test]
