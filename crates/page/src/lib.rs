@@ -296,6 +296,13 @@ fn lay_out(document: &mut Document, viewport: Viewport, fonts: &mut Fonts, image
     let measure = Measure::new(fonts);
     document.layout(&viewport.env(), &measure, &|handle| images.size(handle));
     start_at_ends(document);
+    // The keyboard let go of a control hidden with it in it, as a
+    // browser's: a page that hides the form it was typed in.
+    if let Some(focused) = document.focused
+        && document.last_layout().is_some_and(|layout| layout.rect_of(focused).is_none())
+    {
+        document.user_blur(focused);
+    }
     let seen = viewport.env().height;
     if scroll_to(document, "data-scroll-top", None)
         | scroll_to(document, "data-scroll-middle", Some(seen))
@@ -460,6 +467,24 @@ mod tests {
         draw(&mut document, viewport(), canvas, fonts, images);
         let end = document.max_scroll(list).1;
         assert_eq!(document.scroll.get(&list), Some(&(0.0, end)), "no further than its end");
+    }
+
+    #[test]
+    fn a_control_hidden_with_the_keyboard_in_it_lets_it_go() {
+        let mut document = Document::new();
+        let markup = "<section id='form'><input id='field' type='text'></section>";
+        document.set_markup(dom::ROOT, markup).unwrap().unwrap();
+        document.add_stylesheet(".hidden { display: none; }").unwrap();
+        let (form, field) =
+            (document.element_by_id("form").unwrap(), document.element_by_id("field").unwrap());
+        let (fonts, images) = (&mut Fonts::new(), &Images::default());
+        let canvas = &mut Canvas::new(240, 340);
+        document.user_focus(field);
+        draw(&mut document, viewport(), canvas, fonts, images);
+        assert_eq!(document.focused, Some(field), "shown, it keeps it");
+        document.set_attribute(form, "class", "hidden").unwrap();
+        draw(&mut document, viewport(), canvas, fonts, images);
+        assert_eq!(document.focused, None);
     }
 
     #[test]
