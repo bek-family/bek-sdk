@@ -115,22 +115,15 @@ impl Ripple {
     }
 
     /// Drawn as it is at `now` over the page already on `canvas`, within
-    /// the page and the control's box.
+    /// the page and the control's box (a card's row's: the card's width).
     pub fn draw(&self, document: &Document, viewport: Viewport, canvas: &mut Canvas, now: Instant) {
         if !self.showing(now) {
             return;
         }
         let (along, fade) = self.progress(now);
-        let Some(rect) = crate::on_screen(document, self.control, viewport) else {
+        let Some((rect, within)) = area(document, self.control, viewport) else {
             return;
         };
-        let corners = document.computed(self.control).map_or([0.0; 4], |style| {
-            // The page's corners, as large as the screen draws them.
-            let scale = viewport.factor();
-            let (w, h) = (rect.width / scale, rect.height / scale);
-            let boxed = bek_dom::layout::Rect { x: 0.0, y: 0.0, w, h };
-            paint::radii(style, &boxed).map(|radius| radius * scale)
-        });
         let farthest = [(rect.x, rect.y), (rect.right(), rect.y), (rect.x, rect.bottom())]
             .into_iter()
             .chain([(rect.right(), rect.bottom())])
@@ -140,15 +133,63 @@ impl Ripple {
         let ink = if viewport.dark { ON_DARK } else { ON_LIGHT };
         let ink = ink.with_alpha((f32::from(ink.alpha) * fade).round() as u8);
         let circle = Rect::centered(self.from.0, self.from.1, spread * 2.0);
-        let page = (viewport.rect, Corners::default());
-        canvas.ink(ink, &[page, (rect, Corners(corners)), (circle, Corners::all(spread))]);
+        let mut shapes = vec![(viewport.rect, Corners::default())];
+        shapes.extend(within);
+        shapes.push((circle, Corners::all(spread)));
+        canvas.ink(ink, &shapes);
     }
 }
 
-/// The element that takes a tap on `under`: it, or the nearest one around
-/// it that listens for clicks or is a control (a button, a link, a check
-/// box, a choice); none when a field is reached first, or the page itself.
+/// Where a ripple on `control` spreads, on the screen, and the shapes it is
+/// within. A square control that fills a rounded card's width but its sides
+/// (a card's row, its hairline within the sides) ripples the card's width,
+/// within the card's corners, as a phone's list does; another, its own box
+/// within its own corners.
+fn area(
+    document: &Document,
+    control: NodeId,
+    viewport: Viewport,
+) -> Option<(Rect, Vec<(Rect, Corners)>)> {
+    let rect = crate::on_screen(document, control, viewport)?;
+    let corners = corners_of(document, control, rect, viewport);
+    let own = (rect, Corners(corners));
+    let card = document.parent(control).filter(|card| *card != ROOT).and_then(|card| {
+        let around = crate::on_screen(document, card, viewport)?;
+        let rounded = corners_of(document, card, around, viewport);
+        let (left, right) = (rect.x - around.x, around.right() - rect.right());
+        let inset = left > 0.5 && (left - right).abs() < 1.0 && left <= viewport.factor() * 24.0;
+        let fills = corners.iter().all(|radius| *radius == 0.0) && rounded.iter().any(|r| *r > 0.0);
+        (inset && fills).then_some((around, rounded))
+    });
+    match card {
+        Some((around, rounded)) => {
+            let wide = Rect::new(around.x, rect.y, around.width, rect.height);
+            Some((wide, vec![(wide, Corners::default()), (around, Corners(rounded))]))
+        }
+        None => Some((rect, vec![own])),
+    }
+}
+
+/// The corners of `id`'s box, on the screen at `rect`, as large as the
+/// screen draws them.
+fn corners_of(document: &Document, id: NodeId, rect: Rect, viewport: Viewport) -> [f32; 4] {
+    document.computed(id).map_or([0.0; 4], |style| {
+        let scale = viewport.factor();
+        let (w, h) = (rect.width / scale, rect.height / scale);
+        let boxed = bek_dom::layout::Rect { x: 0.0, y: 0.0, w, h };
+        paint::radii(style, &boxed).map(|radius| radius * scale)
+    })
+}
+
+/// The element that takes a tap on `under`: the row of a switch, which is
+/// its label; or it, or the nearest one around it that listens for clicks
+/// or is a control (a button, a link, a check box, a choice); none when a
+/// field is reached first, or the page itself.
 fn control_of(document: &Document, under: NodeId) -> Option<NodeId> {
+    // A row of a switch is its label: it ripples, the switch and all.
+    if let Some((row, _)) = crate::row_switch(document, under) {
+        return Some(row);
+    }
     let mut at = Some(under);
     while let Some(id) = at.filter(|id| *id != ROOT) {
         let element = document.node(id).and_then(Node::element);
@@ -211,6 +252,32 @@ mod tests {
         assert!(middle.red < 0xFF, "darker where the finger was: {middle:?}");
         assert_eq!(canvas.pixel(1, 1), Some(Color::WHITE), "the rounded corner is not");
         assert!(ripple.showing(now + LASTS / 2) && !ripple.showing(now + LASTS));
+    }
+
+    #[test]
+    fn a_cards_row_ripples_the_cards_width_within_its_corners() {
+        let mut document = Document::new();
+        let markup = "<section id='card'><div id='row'>Row</div></section>";
+        document.set_markup(ROOT, markup).unwrap().unwrap();
+        let sheet = "body { margin: 0; background: #ffffff; } \
+                     section { display: block; margin: 0; padding: 0 14px; \
+                               border-radius: 18px; background: #ffffff; } \
+                     div { display: block; height: 60px; }";
+        document.add_stylesheet(sheet).unwrap();
+        let row = document.element_by_id("row").unwrap();
+        document.listen(row, "click").unwrap();
+        let mut canvas = drawn(&mut document);
+        let now = Instant::now();
+        let mut ripple =
+            Ripple::of_finger(&mut document, viewport(), &mut Fonts::new(), (100.0, 30.0), now)
+                .expect("the row takes it");
+        assert_eq!(Some(ripple.control), Some(row));
+        ripple.lift(now + SPREADS);
+        ripple.draw(&document, viewport(), &mut canvas, now + SPREADS);
+        let darker = |x, y| canvas.pixel(x, y).unwrap().red < 0xFF;
+        assert!(darker(4, 30), "out to the card's side, past the row's");
+        assert!(darker(196, 30), "and to its other side");
+        assert!(!darker(1, 1), "not out of the card's rounded corner");
     }
 
     #[test]

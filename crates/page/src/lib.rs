@@ -140,6 +140,11 @@ pub fn tap(document: &mut Document, viewport: Viewport, fonts: &mut Fonts, at: (
         return false;
     };
     if !slide::slide(document, element, x, true) {
+        // A row of a switch taps its switch, wherever it is tapped.
+        let element = match row_switch(document, element) {
+            Some((_, switch)) => switch,
+            None => element,
+        };
         let told = drag::listening(document, element, "click");
         let place = told.and_then(|told| on_screen(document, told, viewport));
         let (left, top) = place.map_or(at, |place| (place.x, place.y));
@@ -147,6 +152,40 @@ pub fn tap(document: &mut Document, viewport: Viewport, fonts: &mut Fonts, at: (
         document.click(element, (at.0 - left) / scale, (at.1 - top) / scale);
     }
     true
+}
+
+/// The row a tap on `element` is on and the switch it is for, when the row
+/// holds one switch and takes no tap of its own (a Bek UI `x-row` of a
+/// setting): the row is its switch's label, as a phone's settings have it,
+/// and ripples as one. None on a field or a choice, on what listens for
+/// taps itself, or on a row of no switch or of several.
+pub(crate) fn row_switch(document: &Document, element: NodeId) -> Option<(NodeId, NodeId)> {
+    let mut at = Some(element);
+    while let Some(id) = at {
+        if drag::listens(document, id, "click") {
+            return None;
+        }
+        let tag = document.node(id).and_then(bek_dom::Node::element);
+        if let Some(tag) = tag {
+            if tag.is_field() || tag.is_select() || tag.is_radio() {
+                return None;
+            }
+            if tag.tag == "x-row" {
+                let inputs = document.query_all(id, "input").into_iter();
+                let is_switch = |input: &NodeId| {
+                    let input = document.node(*input).and_then(bek_dom::Node::element);
+                    input.is_some_and(bek_dom::Element::is_checkbox)
+                };
+                let switches: Vec<NodeId> = inputs.filter(is_switch).collect();
+                return match switches.as_slice() {
+                    [switch] => Some((id, *switch)),
+                    _ => None,
+                };
+            }
+        }
+        at = document.parent(id);
+    }
+    None
 }
 
 /// A finger held on a place on the screen: the nearest of what is under it
@@ -329,6 +368,28 @@ mod tests {
 
     fn viewport() -> Viewport {
         Viewport::new(Rect::new(10.0, 20.0, 200.0, 300.0), false)
+    }
+
+    #[test]
+    fn a_row_of_a_switch_is_its_label_and_a_row_that_listens_is_not() {
+        let mut document = Document::new();
+        let markup = "<x-row id='row'><b id='name'>Wi-Fi</b><input id='switch' type='checkbox' switch></x-row>\
+                      <x-row id='link'><b id='other'>More</b><input type='checkbox'></x-row>";
+        document.set_markup(dom::ROOT, markup).unwrap().unwrap();
+        let sheet = "body { margin: 0; } x-row { display: flex; height: 50px; } \
+                     b { width: 120px; } input { width: 40px; height: 20px; }";
+        document.add_stylesheet(sheet).unwrap();
+        let [row, name, switch, link, other] = ["row", "name", "switch", "link", "other"]
+            .map(|id| document.element_by_id(id).unwrap());
+        document.listen(link, "click").unwrap();
+        assert_eq!(row_switch(&document, name), Some((row, switch)));
+        assert_eq!(row_switch(&document, switch), Some((row, switch)));
+        assert_eq!(row_switch(&document, other), None, "the row takes its tap itself");
+        let viewport = Viewport::new(Rect::new(0.0, 0.0, 200.0, 100.0), false);
+        let mut fonts = Fonts::new();
+        draw(&mut document, viewport, &mut Canvas::new(200, 100), &mut fonts, &Images::default());
+        assert!(tap(&mut document, viewport, &mut fonts, (20.0, 25.0)));
+        assert_eq!(document.value(switch), "true", "a tap on its name turns it on");
     }
 
     #[test]
