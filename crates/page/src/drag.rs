@@ -4,7 +4,9 @@
 //! finger goes after, as a phone's pages scroll;
 //! sideways over an element that listens for swipes (a row to swipe away,
 //! a photo to swipe to the next one), it moves that element with it, and
-//! swipes it when lifted far enough along.
+//! swipes it when lifted far enough along. Over one that listens for where
+//! a finger is along it (`point`: a list's letters at its edge), any way it
+//! goes it says so, from its top to its foot, and `up` once it is lifted.
 
 use bek_dom::{Document, NodeId};
 use render::Fonts;
@@ -46,6 +48,8 @@ pub enum Drag {
     Swiping { element: NodeId, moved: f32 },
     /// Sliding the slider `element`, last to `x` in the page's pixels.
     Sliding { element: NodeId, x: f32 },
+    /// Telling `element` where along it the finger is.
+    Pointing { element: NodeId },
 }
 
 impl Drag {
@@ -75,6 +79,14 @@ impl Drag {
                 *x = viewport.to_page(at.0, at.1).0;
                 crate::slide::slide(document, *element, *x, false)
             }
+            Drag::Pointing { element } => {
+                let Some(rect) = crate::on_screen(document, *element, viewport) else {
+                    return false;
+                };
+                let along = ((at.1 - rect.y) / rect.height.max(1.0)).clamp(0.0, 1.0);
+                document.dispatch("point", *element, &format!("{along:.3}"), 0.0, 0.0);
+                true
+            }
             Drag::Swiping { element, moved } => {
                 // In the page's pixels, as the element's width is.
                 *moved += by.0 / viewport.factor();
@@ -91,6 +103,10 @@ impl Drag {
         let (element, moved) = match std::mem::take(self) {
             Drag::Swiping { element, moved } => (element, moved),
             Drag::Sliding { element, x } => return crate::slide::slide(document, element, x, true),
+            Drag::Pointing { element } => {
+                document.dispatch("point", element, "up", 0.0, 0.0);
+                return true;
+            }
             Drag::Begun | Drag::Scrolling { .. } => return false,
         };
         document.shift = None;
@@ -104,9 +120,10 @@ impl Drag {
     }
 }
 
-/// What a finger's first move, by `by` to `at`, makes it do: swipe the
-/// element it was put down on, or one around it, that listens for swipes
-/// when it went more sideways than up or down; else scroll.
+/// What a finger's first move, by `by` to `at`, makes it do: tell the
+/// element it was put down on, or one around it, that listens for it where
+/// the finger is along it; swipe one that listens for swipes when it went
+/// more sideways than up or down; else scroll.
 fn begun(
     document: &mut Document,
     viewport: Viewport,
@@ -117,6 +134,9 @@ fn begun(
     let from = (at.0 - by.0, at.1 - by.1);
     let under = crate::element_at(document, viewport, fonts, from);
     let page_x = viewport.to_page(from.0, from.1).0;
+    if let Some(element) = under.and_then(|under| listening(document, under, "point")) {
+        return Drag::Pointing { element };
+    }
     if let Some(element) =
         under.filter(|&id| crate::slide::value_at(document, id, page_x).is_some())
     {
@@ -231,6 +251,30 @@ mod tests {
         assert_eq!((events[0].kind.as_str(), events[0].value.as_str()), ("change", "50"));
         assert!(crate::tap(&mut document, viewport(), fonts, (0.0, 10.0)));
         assert_eq!(document.value(slider), "8", "a tap sets it too");
+    }
+
+    #[test]
+    fn a_strip_is_told_where_along_it_the_finger_goes_and_when_it_is_lifted() {
+        let mut document = Document::new();
+        let markup = "<div id='list'><p>One</p><p>Two</p></div><div id='strip'><b>A</b></div>";
+        document.set_markup(dom::ROOT, markup).unwrap().unwrap();
+        let sheet = "body { margin: 0; } #list { height: 60px; overflow-y: auto; } \
+                     p { height: 40px; margin: 0; } \
+                     #strip { position: fixed; right: 0; top: 0; width: 20px; height: 100px; }";
+        document.add_stylesheet(sheet).unwrap();
+        let strip = document.element_by_id("strip").unwrap();
+        document.listen(strip, "point").unwrap();
+        draw(&mut document, viewport(), &mut Canvas::new(200, 100), &mut Fonts::new(), &images());
+        let (mut drag, fonts) = (Drag::default(), &mut Fonts::new());
+        // Put down on its letter, and moved down as a scroll would be.
+        assert!(drag.moved(&mut document, viewport(), fonts, (190.0, 30.0), (0.0, 20.0)));
+        drag.moved(&mut document, viewport(), fonts, (190.0, 80.0), (0.0, 50.0));
+        assert!(drag.released(&mut document));
+        let events = document.take_events();
+        let said: Vec<&str> = events.iter().map(|event| event.value.as_str()).collect();
+        assert_eq!(said, ["0.300", "0.800", "up"]);
+        assert!(events.iter().all(|event| event.kind == "point"));
+        assert_eq!(document.scroll.get(&document.element_by_id("list").unwrap()), None);
     }
 
     #[test]

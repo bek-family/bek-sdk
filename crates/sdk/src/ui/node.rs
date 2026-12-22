@@ -157,6 +157,22 @@ impl<M> Node<M> {
         self.on("swipe", move |way| make(if way == "left" { Swipe::Left } else { Swipe::Right }))
     }
 
+    /// A finger put on it and moved, any way, sends what `make` makes of
+    /// where along it the finger is, from its top (0) to its foot (1); and
+    /// of none once it is lifted. A list's letters at its edge.
+    #[must_use]
+    pub fn on_point(self, make: impl Fn(Option<f32>) -> M + 'static) -> Self {
+        self.on("point", move |along| make(along.parse().ok()))
+    }
+
+    /// Seen at the top of what scrolls it, as it shows next: a list moved to
+    /// its first contact of a letter. Asked again with another `ask` each
+    /// time, as it is done once for each.
+    #[must_use]
+    pub fn scroll_to_top(self, ask: u32) -> Self {
+        self.attr("data-scroll-top", ask.to_string())
+    }
+
     fn get(&self, name: &str) -> Option<&str> {
         self.attrs.iter().find(|(set, _)| set == name).map(|(_, value)| value.as_str())
     }

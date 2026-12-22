@@ -251,6 +251,46 @@ fn lay_out(document: &mut Document, viewport: Viewport, fonts: &mut Fonts, image
     let measure = Measure::new(fonts);
     document.layout(&viewport.env(), &measure, &|handle| images.size(handle));
     start_at_ends(document);
+    if scroll_to_tops(document) {
+        document.layout(&viewport.env(), &measure, &|handle| images.size(handle));
+    }
+}
+
+/// The elements an app asked to see at the top of what scrolls them
+/// (`data-scroll-top`, a list's first contact of a letter), put there: the
+/// nearest container around each that scrolls up and down, else the page.
+/// Once: the attribute is taken away, and an app that asks again gives it
+/// anew. Whether there were any.
+fn scroll_to_tops(document: &mut Document) -> bool {
+    let asked = document.query_all(dom::ROOT, "[data-scroll-top]");
+    for &element in &asked {
+        let _ = document.remove_attribute(element, "data-scroll-top");
+        let Some(layout) = document.last_layout() else {
+            break;
+        };
+        let Some(target) = layout.rect_of(element) else {
+            continue;
+        };
+        let mut around = document.parent(element);
+        let container = loop {
+            match around {
+                Some(id) if id != dom::ROOT && document.max_scroll(id).1 <= 0.0 => {
+                    around = document.parent(id);
+                }
+                Some(id) => break id,
+                None => break dom::ROOT,
+            }
+        };
+        let top = if container == dom::ROOT {
+            0.0
+        } else {
+            layout.rect_of(container).map_or(0.0, |rect| rect.y)
+        };
+        let left = document.scroll.get(&container).map_or(0.0, |scroll| scroll.0);
+        let most = document.max_scroll(container).1;
+        document.scroll.insert(container, (left, (target.y - top).clamp(0.0, most)));
+    }
+    !asked.is_empty()
 }
 
 /// The scroll containers that begin at their end (`data-scroll="end"`, a
@@ -312,6 +352,41 @@ mod tests {
         assert_eq!(on_screen(&document, go, viewport), Some(expected), "twice its box");
         let fonts = &mut Fonts::new();
         assert_eq!(element_at(&mut document, viewport, fonts, (300.0, 240.0)), Some(go));
+    }
+
+    #[test]
+    fn an_element_asked_for_is_scrolled_to_the_top_of_its_list_once() {
+        let mut document = Document::new();
+        let rows = (0..20).fold(String::new(), |mut rows, row| {
+            let _ = write!(rows, "<p id='r{row}'>{row}</p>");
+            rows
+        });
+        let markup = format!("<h1>Title</h1><div id='list'>{rows}</div>");
+        document.set_markup(dom::ROOT, &markup).unwrap().unwrap();
+        let sheet = "body { margin: 0; } h1 { height: 50px; margin: 0; } \
+                     #list { height: 100px; overflow-y: auto; } p { height: 20px; margin: 0; }";
+        document.add_stylesheet(sheet).unwrap();
+        let list = document.element_by_id("list").unwrap();
+        let (fonts, images) = (&mut Fonts::new(), &Images::default());
+        let canvas = &mut Canvas::new(240, 340);
+        let row = document.element_by_id("r7").unwrap();
+        document.set_attribute(row, "data-scroll-top", "1").unwrap();
+        draw(&mut document, viewport(), canvas, fonts, images);
+        assert_eq!(document.scroll.get(&list), Some(&(0.0, 140.0)), "7 rows of 20 down");
+        assert!(
+            document
+                .node(row)
+                .and_then(|row| row.element())
+                .is_some_and(|row| row.attr("data-scroll-top").is_none())
+        );
+        scroll_at(&mut document, viewport(), (60.0, 100.0), (0.0, -100.0));
+        draw(&mut document, viewport(), canvas, fonts, images);
+        assert_eq!(document.scroll.get(&list), Some(&(0.0, 40.0)), "not again unless asked");
+        let nineteenth = document.element_by_id("r19").unwrap();
+        document.set_attribute(nineteenth, "data-scroll-top", "2").unwrap();
+        draw(&mut document, viewport(), canvas, fonts, images);
+        let end = document.max_scroll(list).1;
+        assert_eq!(document.scroll.get(&list), Some(&(0.0, end)), "no further than its end");
     }
 
     #[test]
