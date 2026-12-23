@@ -271,6 +271,9 @@ visibility
 visibility_off
 qr_code
 
+# NFC's toggle, and a tag that was read.
+nfc
+
 # Safety & emergency: its row and SOS, and what is medical.
 emergency
 sos

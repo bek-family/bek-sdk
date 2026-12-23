@@ -191,6 +191,9 @@ pub const NOTIFICATION_TONES: [&str; 8] =
 pub const ALARM_TONES: [&str; 7] = ["beeps", "dawn", "bells", "pulse", "lark", "march", "none"];
 /// What the power key pressed twice does.
 pub const POWER_TWICE: [&str; 3] = ["none", "camera", "torch"];
+/// Of which cards read the phone says that it read them: all, or those with
+/// something on them for it.
+pub const NFC_REMINDERS: [&str; 2] = ["all", "readable"];
 /// What a shortcut of the lock screen's does: nothing, the torch turned,
 /// or an app opened.
 pub const LOCK_SHORTCUTS: [&str; 6] = ["none", "torch", "camera", "calculator", "clock", "notes"];
@@ -312,6 +315,8 @@ pub struct Options {
     pub sos_number: String,
     pub sos_message: bool,
     pub medical_shown: bool,
+    /// One of `NFC_REMINDERS`.
+    pub nfc_reminders: String,
     /// One of `POWER_TWICE`.
     pub power_twice: String,
 }
@@ -384,6 +389,7 @@ impl Default for Options {
             sos_message: true,
             medical_shown: true,
             power_twice: POWER_TWICE[0].to_owned(),
+            nfc_reminders: NFC_REMINDERS[0].to_owned(),
         }
     }
 }
@@ -503,6 +509,7 @@ pub struct Switches {
     pub airplane: Option<bool>,
     pub silent: Option<bool>,
     pub rotate: Option<bool>,
+    pub nfc: Option<bool>,
 }
 
 impl Switches {
@@ -515,6 +522,7 @@ impl Switches {
             Switch::Airplane => &mut self.airplane,
             Switch::Silent => &mut self.silent,
             Switch::Rotate => &mut self.rotate,
+            Switch::Nfc => &mut self.nfc,
         }
     }
 }
@@ -984,6 +992,7 @@ impl System {
             Setting::SosMessage => self.options.sos_message.to_string(),
             Setting::MedicalShown => self.options.medical_shown.to_string(),
             Setting::PowerTwice => self.options.power_twice.clone(),
+            Setting::NfcReminders => self.options.nfc_reminders.clone(),
         }
     }
 
@@ -1098,6 +1107,7 @@ impl Options {
             Setting::SosMessage => self.sos_message = flag(value)?,
             Setting::MedicalShown => self.medical_shown = flag(value)?,
             Setting::PowerTwice => self.power_twice = one_of(value, &POWER_TWICE)?,
+            Setting::NfcReminders => self.nfc_reminders = one_of(value, &NFC_REMINDERS)?,
             _ => return Err(format!("{which:?} is not an option")),
         }
         Ok(())

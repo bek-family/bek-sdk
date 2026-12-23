@@ -459,6 +459,9 @@ interface system {
         /// whoever has the locked phone, from its Emergency call: "true" or
         /// "false".
         medical-shown,
+        /// Of which cards held to its back the phone says that it read them:
+        /// "all", or "readable", those with something on them for it.
+        nfc-reminders,
         /// The kinds of mobile network the modem may use: "4g" (4G, 3G and
         /// 2G), "3g" (3G and 2G) or "2g" (2G only).
         network-mode,
@@ -618,10 +621,12 @@ interface system {
         silent,
         /// The app in front turns with the phone: auto-rotate.
         rotate,
+        /// NFC: a tag held to the phone's back is read.
+        nfc,
     }
 
     /// Whether a switch is on; none when the phone has no such thing (no
-    /// modem for mobile data, no Bluetooth chip).
+    /// modem for mobile data, no Bluetooth or NFC chip).
     get-switch: func(which: switch) -> option<bool>;
     /// A switch turned on or off, if the phone has it.
     set-switch: func(which: switch, on: bool);
