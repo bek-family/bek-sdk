@@ -65,6 +65,8 @@ pub struct System {
     /// the one it shows at.
     pub refresh_rates: Vec<u32>,
     pub refresh_rate: u32,
+    /// What wakes it beside its keys.
+    pub wakers: Wakers,
     /// Battery saver, and the battery as it charges.
     pub power: Power,
     /// Sound & vibration's, the status bar's, the navigation's, the
@@ -241,6 +243,9 @@ pub struct Options {
     pub clock_24: bool,
     pub mirror_buttons: bool,
     pub double_tap_sleep: bool,
+    pub double_tap_wake: bool,
+    pub raise_to_wake: bool,
+    pub volume_camera: bool,
     pub awake_charging: bool,
     /// One of `HOLD_DELAYS`.
     pub hold_delay: String,
@@ -333,6 +338,9 @@ impl Default for Options {
             clock_24: true,
             mirror_buttons: false,
             double_tap_sleep: false,
+            double_tap_wake: false,
+            raise_to_wake: false,
+            volume_camera: false,
             awake_charging: false,
             hold_delay: "short".to_owned(),
             power_ends_call: false,
@@ -836,6 +844,14 @@ const MAX_ASKS: usize = 8;
 const MAX_NAME: usize = 32;
 const MAX_PASSPHRASE: usize = 63;
 
+/// What wakes the phone beside its keys: a double tap on its dark screen,
+/// and being picked up.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Wakers {
+    pub double_tap: bool,
+    pub raised: bool,
+}
+
 impl Default for System {
     #[allow(clippy::too_many_lines, reason = "a line for each of its fields")]
     fn default() -> Self {
@@ -862,6 +878,7 @@ impl Default for System {
             screen_timeout: 60,
             refresh_rates: Vec::new(),
             refresh_rate: 60,
+            wakers: Wakers::default(),
             power: Power::default(),
             options: Options::default(),
             battery_health: None,
@@ -918,6 +935,9 @@ impl System {
             Setting::Clock24 => self.options.clock_24.to_string(),
             Setting::MirrorButtons => self.options.mirror_buttons.to_string(),
             Setting::DoubleTapSleep => self.options.double_tap_sleep.to_string(),
+            Setting::DoubleTapWake => self.options.double_tap_wake.to_string(),
+            Setting::RaiseToWake => self.options.raise_to_wake.to_string(),
+            Setting::VolumeCamera => self.options.volume_camera.to_string(),
             Setting::AwakeCharging => self.options.awake_charging.to_string(),
             Setting::HoldDelay => self.options.hold_delay.clone(),
             Setting::PowerEndsCall => self.options.power_ends_call.to_string(),
@@ -1011,6 +1031,9 @@ impl Options {
             Setting::Clock24 => self.clock_24 = flag(value)?,
             Setting::MirrorButtons => self.mirror_buttons = flag(value)?,
             Setting::DoubleTapSleep => self.double_tap_sleep = flag(value)?,
+            Setting::DoubleTapWake => self.double_tap_wake = flag(value)?,
+            Setting::RaiseToWake => self.raise_to_wake = flag(value)?,
+            Setting::VolumeCamera => self.volume_camera = flag(value)?,
             Setting::AwakeCharging => self.awake_charging = flag(value)?,
             Setting::HoldDelay => self.hold_delay = one_of(value, &HOLD_DELAYS)?,
             Setting::PowerEndsCall => self.power_ends_call = flag(value)?,
@@ -1570,6 +1593,11 @@ impl Host for AppState {
             self.requests.system_changed = true;
         }
         Ok(())
+    }
+
+    fn get_wakers(&mut self) -> wasmtime::Result<system::Wakers> {
+        let Wakers { double_tap, raised } = self.context.system.wakers;
+        Ok(system::Wakers { double_tap, raised })
     }
 
     fn get_battery_saver(&mut self) -> wasmtime::Result<bool> {

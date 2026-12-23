@@ -359,6 +359,14 @@ interface system {
         /// A double tap on an empty spot of the home screen turns the
         /// screen off: "true" or "false".
         double-tap-sleep,
+        /// A double tap on the dark screen lights the lock screen, and one
+        /// on an empty spot of that turns it off: "true" or "false".
+        double-tap-wake,
+        /// The phone picked up lights its lock screen: "true" or "false".
+        raise-to-wake,
+        /// The volume-down key pressed twice, quickly, opens the camera while
+        /// the phone is locked: "true" or "false".
+        volume-camera,
         /// The screen stays lit while the phone charges: "true" or "false".
         awake-charging,
         /// How long a finger is held for a press and hold: "short",
@@ -583,6 +591,18 @@ interface system {
     /// phone restarts into its recovery, which erases it, and starts as
     /// new.
     factory-reset: func();
+
+    /// What wakes the phone beside its keys, as far as it has what tells it.
+    record wakers {
+        /// Its touch screen can wait for a double tap while it is dark, for
+        /// "double-tap-wake".
+        double-tap: bool,
+        /// Its sensors tell that it is picked up, for "raise-to-wake".
+        raised: bool,
+    }
+
+    /// What can wake this phone.
+    get-wakers: func() -> wakers;
 
     /// A switch of the phone's, as Settings and the control center turn it
     /// on and off.
