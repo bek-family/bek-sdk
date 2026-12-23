@@ -270,3 +270,8 @@ battery_saver
 visibility
 visibility_off
 qr_code
+
+# Safety & emergency: its row and SOS, and what is medical.
+emergency
+sos
+medical_information

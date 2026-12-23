@@ -440,6 +440,17 @@ interface system {
         hotspot-limit-does,
         /// How many the hotspot takes: "1" to "6", or "0" for any.
         hotspot-most,
+        /// Emergency SOS: the power key pressed five times, quickly, calls
+        /// "sos-number" once a countdown that can be stopped is over: "true"
+        /// or "false"; the number, 3 to 15 digits; and whether the emergency
+        /// contacts are sent a message then too: "true" or "false".
+        sos,
+        sos-number,
+        sos-message,
+        /// The medical information and the emergency contacts shown to
+        /// whoever has the locked phone, from its Emergency call: "true" or
+        /// "false".
+        medical-shown,
         /// The kinds of mobile network the modem may use: "4g" (4G, 3G and
         /// 2G), "3g" (3G and 2G) or "2g" (2G only).
         network-mode,
@@ -704,6 +715,32 @@ interface system {
     get-default-apps: func() -> list<default-app>;
     /// A kind handed to the app named from now on, if it is one that could.
     set-default-app: func(kind: string, app: string);
+
+    /// What those who help the person in an emergency are to know of them,
+    /// each "" for nothing said.
+    record medical {
+        name: string,
+        /// "O+", "O-", "A+", "A-", "B+", "B-", "AB+" or "AB-".
+        blood: string,
+        allergies: string,
+        medicines: string,
+        /// Illnesses, and whatever else is to be known.
+        notes: string,
+    }
+
+    get-medical: func() -> medical;
+    /// Kept so; why not, in words, when it does not fit.
+    set-medical: func(medical: medical) -> result<_, string>;
+
+    /// One of the person's own to call, and to tell, in an emergency.
+    record emergency-contact {
+        name: string,
+        number: string,
+    }
+
+    get-emergency-contacts: func() -> list<emergency-contact>;
+    /// These, in the place of those kept: ten at most, each number once.
+    set-emergency-contacts: func(contacts: list<emergency-contact>);
 
     /// None without a modem, or while it is on no network.
     get-mobile-network: func() -> option<mobile-network>;

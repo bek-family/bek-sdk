@@ -12,6 +12,7 @@ pub use crate::bindings::bek::phone::system::LockKind;
 pub use crate::bindings::bek::phone::system::Switch;
 /// How the phone asks for names (Private DNS), and how that goes.
 pub use crate::bindings::bek::phone::system::{DnsMode, DnsStanding};
+use crate::emergency::{self, EmergencyContact, Medical};
 use crate::state::AppState;
 
 /// The languages the phone speaks.
@@ -83,6 +84,9 @@ pub struct System {
     pub apps: Vec<AppInfo>,
     /// The kinds they open for each other, and the one that opens each.
     pub default_apps: Vec<DefaultApp>,
+    /// What is kept for an emergency.
+    pub medical: Medical,
+    pub emergency_contacts: Vec<EmergencyContact>,
     /// The Wi-Fi networks the phone keeps, and the one it is joined to, as
     /// it was looked at last.
     pub wifi_saved: Vec<WifiSaved>,
@@ -293,6 +297,13 @@ pub struct Options {
     pub hotspot_limit_size: u32,
     pub hotspot_limit_does: String,
     pub hotspot_most: u8,
+    /// The power key pressed five times calls `sos_number`, and tells the
+    /// emergency contacts; and whether what is medical shows on the locked
+    /// phone.
+    pub sos: bool,
+    pub sos_number: String,
+    pub sos_message: bool,
+    pub medical_shown: bool,
     /// One of `POWER_TWICE`.
     pub power_twice: String,
 }
@@ -357,6 +368,10 @@ impl Default for Options {
             hotspot_limit_size: 50,
             hotspot_limit_does: HOTSPOT_LIMIT_DOES[0].to_owned(),
             hotspot_most: 0,
+            sos: false,
+            sos_number: "112".to_owned(),
+            sos_message: true,
+            medical_shown: true,
             power_twice: POWER_TWICE[0].to_owned(),
         }
     }
@@ -776,6 +791,10 @@ pub enum SystemAsk {
         kind: String,
         app: String,
     },
+    /// What those who help the person are to know, and whom to call and
+    /// tell, kept so.
+    SetMedical(Medical),
+    SetEmergencyContacts(Vec<EmergencyContact>),
     /// The networks about scanned for.
     ScanNetworks,
     /// The network of a code chosen; empty, any the modem finds.
@@ -852,6 +871,8 @@ impl Default for System {
             memory_use: None,
             apps: Vec::new(),
             default_apps: Vec::new(),
+            medical: Medical::default(),
+            emergency_contacts: Vec::new(),
             wifi_saved: Vec::new(),
             wifi_details: None,
             data_usage: DataUsage::default(),
@@ -932,6 +953,10 @@ impl System {
             Setting::HotspotLimitSize => self.options.hotspot_limit_size.to_string(),
             Setting::HotspotLimitDoes => self.options.hotspot_limit_does.clone(),
             Setting::HotspotMost => self.options.hotspot_most.to_string(),
+            Setting::Sos => self.options.sos.to_string(),
+            Setting::SosNumber => self.options.sos_number.clone(),
+            Setting::SosMessage => self.options.sos_message.to_string(),
+            Setting::MedicalShown => self.options.medical_shown.to_string(),
             Setting::PowerTwice => self.options.power_twice.clone(),
         }
     }
@@ -1039,11 +1064,21 @@ impl Options {
                 self.hotspot_limit_does = one_of(value, &HOTSPOT_LIMIT_DOES)?;
             }
             Setting::HotspotMost => self.hotspot_most = within(value, (0, HOTSPOT_MOST))?,
+            Setting::Sos => self.sos = flag(value)?,
+            Setting::SosNumber => self.sos_number = emergency::number_of(value)?,
+            Setting::SosMessage => self.sos_message = flag(value)?,
+            Setting::MedicalShown => self.medical_shown = flag(value)?,
             Setting::PowerTwice => self.power_twice = one_of(value, &POWER_TWICE)?,
             _ => return Err(format!("{which:?} is not an option")),
         }
         Ok(())
     }
+}
+
+/// What is medical, as an app is given it.
+fn told(medical: Medical) -> system::Medical {
+    let Medical { name, blood, allergies, medicines, notes } = medical;
+    system::Medical { name, blood, allergies, medicines, notes }
 }
 
 /// An hour of the day, 0 to 23.
@@ -1456,6 +1491,40 @@ impl Host for AppState {
         Ok(())
     }
 
+    fn get_medical(&mut self) -> wasmtime::Result<system::Medical> {
+        if !self.may("system") {
+            return Ok(told(Medical::default()));
+        }
+        Ok(told(self.context.system.medical.clone()))
+    }
+
+    fn set_medical(&mut self, medical: system::Medical) -> wasmtime::Result<Result<(), String>> {
+        let system::Medical { name, blood, allergies, medicines, notes } = medical;
+        let medical = Medical { name, blood, allergies, medicines, notes };
+        Ok(medical.checked().map(|medical| self.ask_system(SystemAsk::SetMedical(medical))))
+    }
+
+    fn get_emergency_contacts(&mut self) -> wasmtime::Result<Vec<system::EmergencyContact>> {
+        if !self.may("system") {
+            return Ok(Vec::new());
+        }
+        let all = self.context.system.emergency_contacts.iter().cloned();
+        Ok(all
+            .map(|EmergencyContact { name, number }| system::EmergencyContact { name, number })
+            .collect())
+    }
+
+    fn set_emergency_contacts(
+        &mut self,
+        contacts: Vec<system::EmergencyContact>,
+    ) -> wasmtime::Result<()> {
+        let contacts = contacts
+            .into_iter()
+            .map(|system::EmergencyContact { name, number }| EmergencyContact { name, number });
+        self.ask_system(SystemAsk::SetEmergencyContacts(emergency::kept(contacts)));
+        Ok(())
+    }
+
     fn scan_networks(&mut self) -> wasmtime::Result<()> {
         self.ask_system(SystemAsk::ScanNetworks);
         Ok(())
@@ -1789,6 +1858,10 @@ mod tests {
             (Setting::HotspotLimitSize, "1500", "0"),
             (Setting::HotspotLimitDoes, "tell", "none"),
             (Setting::HotspotMost, "6", "7"),
+            (Setting::Sos, "true", "on"),
+            (Setting::SosNumber, "103", "help"),
+            (Setting::SosMessage, "false", "no"),
+            (Setting::MedicalShown, "false", ""),
             (Setting::HotspotIdleOff, "true", "yes"),
         ] {
             assert!(system.set(which, bad).is_err());
