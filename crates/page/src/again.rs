@@ -67,6 +67,8 @@ struct Last {
 struct Look {
     viewport: Viewport,
     text: f32,
+    /// Its text black or white with an outline.
+    contrast: bool,
     ground: Color,
     pictures: u64,
 }
@@ -112,7 +114,8 @@ impl Drawn {
         self.lay_out(document, viewport, fonts, images);
         let items = listed(document, viewport.factor());
         let (text, pictures) = (fonts.text_scale(), images.replaced());
-        let look = Look { viewport, text, ground, pictures };
+        let contrast = fonts.high_contrast();
+        let look = Look { viewport, text, contrast, ground, pictures };
         let field = editor.as_ref().and_then(|(editor, _)| editor.field());
         let kept = self.last.take();
         let kept = kept.filter(|kept| canvas.stamp() == Some(kept.stamp) && kept.look == look);
@@ -441,6 +444,22 @@ mod tests {
         fonts.set_text_scale(1.5);
         let after = tall(&mut fonts);
         assert!(after > before * 1.4, "{before} then {after}");
+    }
+
+    #[test]
+    fn its_text_in_high_contrast_draws_the_page_whole_again() {
+        let mut document = document();
+        let mut canvas = Canvas::new(200, 300);
+        let viewport = Viewport::new(canvas.bounds(), false);
+        let (mut fonts, images, mut drawn) = (Fonts::new(), Images::default(), Drawn::default());
+        let mut draw = |fonts: &mut Fonts| {
+            drawn.draw(&mut document, viewport, (&mut canvas, fonts, &images), None, GROUND)
+        };
+        draw(&mut fonts);
+        assert_eq!(draw(&mut fonts), Change::default());
+        fonts.set_high_contrast(true);
+        assert_ne!(draw(&mut fonts), Change::default());
+        assert_eq!(draw(&mut fonts), Change::default());
     }
 
     #[test]

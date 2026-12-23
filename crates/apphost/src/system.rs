@@ -229,6 +229,22 @@ pub const QUIET_CALLS: [&str; 3] = ["none", "contacts", "everyone"];
 /// What colour correction makes of the screen's colours (Accessibility).
 pub const CORRECTION_MODES: [&str; 4] =
     ["deuteranomaly", "protanomaly", "tritanomaly", "grayscale"];
+/// How long what goes by itself stays at the least (Accessibility, Time to
+/// take action): as long as each does, or so many seconds.
+pub const ACTION_TIMES: [&str; 5] = ["default", "10", "30", "60", "120"];
+/// What colour the screen lights in as a notification comes (Accessibility,
+/// Flash for notifications).
+pub const FLASH_COLOURS: [&str; 6] = ["yellow", "orange", "red", "pink", "blue", "green"];
+/// What both volume keys held turn on or off (Accessibility, Volume keys
+/// shortcut).
+pub const VOLUME_SHORTCUTS: [&str; 6] = [
+    "none",
+    "magnification",
+    "colour-inversion",
+    "colour-correction",
+    "high-contrast-text",
+    "one-handed",
+];
 /// How an access point's name and password are given.
 pub const AUTHS: [&str; 4] = ["none", "pap", "chap", "pap-chap"];
 /// The longest an access point's fields may be.
@@ -310,6 +326,25 @@ pub struct Options {
     pub colour_correction: bool,
     pub correction_mode: String,
     pub colour_inversion: bool,
+    /// Three quick taps make the screen larger; its text in black and white
+    /// with an outline; and nothing on it moves by itself.
+    pub magnification: bool,
+    pub high_contrast_text: bool,
+    pub remove_animations: bool,
+    /// How long what goes by itself stays, one of `ACTION_TIMES`.
+    pub action_time: String,
+    /// As a notification comes, the camera's light flashes, and the screen
+    /// lights in one of `FLASH_COLOURS`.
+    pub flash_camera: bool,
+    pub flash_screen: bool,
+    pub flash_colour: String,
+    /// What both volume keys held turn on or off, one of
+    /// `VOLUME_SHORTCUTS`; and whether they do on the lock screen too.
+    pub volume_shortcut: String,
+    pub volume_shortcut_locked: bool,
+    /// The buttons that lie over everything.
+    pub accessibility_menu: bool,
+    pub quick_ball: bool,
     /// Do Not Disturb only while locked; whose calls ring in it, one of
     /// `QUIET_CALLS`; whether a call again within 15 minutes rings; and on
     /// and off by the hours, from one until the other, 0 to 23.
@@ -417,6 +452,17 @@ impl Default for Options {
             colour_correction: false,
             correction_mode: CORRECTION_MODES[0].to_owned(),
             colour_inversion: false,
+            magnification: false,
+            high_contrast_text: false,
+            remove_animations: false,
+            action_time: ACTION_TIMES[0].to_owned(),
+            flash_camera: false,
+            flash_screen: false,
+            flash_colour: FLASH_COLOURS[0].to_owned(),
+            volume_shortcut: VOLUME_SHORTCUTS[0].to_owned(),
+            volume_shortcut_locked: false,
+            accessibility_menu: false,
+            quick_ball: false,
             quiet_locked: false,
             quiet_calls: QUIET_CALLS[0].to_owned(),
             quiet_repeated: false,
@@ -1042,6 +1088,17 @@ impl System {
             Setting::ColourCorrection => self.options.colour_correction.to_string(),
             Setting::CorrectionMode => self.options.correction_mode.clone(),
             Setting::ColourInversion => self.options.colour_inversion.to_string(),
+            Setting::Magnification => self.options.magnification.to_string(),
+            Setting::HighContrastText => self.options.high_contrast_text.to_string(),
+            Setting::RemoveAnimations => self.options.remove_animations.to_string(),
+            Setting::ActionTime => self.options.action_time.clone(),
+            Setting::FlashCamera => self.options.flash_camera.to_string(),
+            Setting::FlashScreen => self.options.flash_screen.to_string(),
+            Setting::FlashColour => self.options.flash_colour.clone(),
+            Setting::VolumeShortcut => self.options.volume_shortcut.clone(),
+            Setting::VolumeShortcutLocked => self.options.volume_shortcut_locked.to_string(),
+            Setting::AccessibilityMenu => self.options.accessibility_menu.to_string(),
+            Setting::QuickBall => self.options.quick_ball.to_string(),
             Setting::QuietLocked => self.options.quiet_locked.to_string(),
             Setting::QuietCalls => self.options.quiet_calls.clone(),
             Setting::QuietRepeated => self.options.quiet_repeated.to_string(),
@@ -1165,6 +1222,17 @@ impl Options {
             Setting::ColourCorrection => self.colour_correction = flag(value)?,
             Setting::CorrectionMode => self.correction_mode = one_of(value, &CORRECTION_MODES)?,
             Setting::ColourInversion => self.colour_inversion = flag(value)?,
+            Setting::Magnification => self.magnification = flag(value)?,
+            Setting::HighContrastText => self.high_contrast_text = flag(value)?,
+            Setting::RemoveAnimations => self.remove_animations = flag(value)?,
+            Setting::ActionTime => self.action_time = one_of(value, &ACTION_TIMES)?,
+            Setting::FlashCamera => self.flash_camera = flag(value)?,
+            Setting::FlashScreen => self.flash_screen = flag(value)?,
+            Setting::FlashColour => self.flash_colour = one_of(value, &FLASH_COLOURS)?,
+            Setting::VolumeShortcut => self.volume_shortcut = one_of(value, &VOLUME_SHORTCUTS)?,
+            Setting::VolumeShortcutLocked => self.volume_shortcut_locked = flag(value)?,
+            Setting::AccessibilityMenu => self.accessibility_menu = flag(value)?,
+            Setting::QuickBall => self.quick_ball = flag(value)?,
             Setting::QuietLocked => self.quiet_locked = flag(value)?,
             Setting::QuietCalls => self.quiet_calls = one_of(value, &QUIET_CALLS)?,
             Setting::QuietRepeated => self.quiet_repeated = flag(value)?,
@@ -2261,6 +2329,39 @@ mod tests {
             assert!(system.set(which, wrong).is_err(), "{which:?}");
             assert!(system.set(which, other).is_ok(), "{which:?}");
             assert_eq!(system.get(which), other, "{which:?}");
+        }
+    }
+
+    #[test]
+    fn what_helps_who_sees_hears_or_moves_less_well_is_off_until_it_is_chosen() {
+        let mut system = System::default();
+        let switches = [
+            Setting::Magnification,
+            Setting::HighContrastText,
+            Setting::RemoveAnimations,
+            Setting::FlashCamera,
+            Setting::FlashScreen,
+            Setting::VolumeShortcutLocked,
+            Setting::AccessibilityMenu,
+            Setting::QuickBall,
+        ];
+        for switch in switches {
+            assert_eq!(system.get(switch), "false");
+            assert!(system.set(switch, "true").is_ok());
+            assert_eq!(system.get(switch), "true");
+        }
+        let choices: [(Setting, &[&str]); 3] = [
+            (Setting::ActionTime, &ACTION_TIMES),
+            (Setting::FlashColour, &FLASH_COLOURS),
+            (Setting::VolumeShortcut, &VOLUME_SHORTCUTS),
+        ];
+        for (choice, values) in choices {
+            assert_eq!(system.get(choice), values[0]);
+            for value in values {
+                assert!(system.set(choice, value).is_ok());
+                assert_eq!(system.get(choice), *value);
+            }
+            assert!(system.set(choice, "talkback").is_err());
         }
     }
 

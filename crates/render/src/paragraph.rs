@@ -9,6 +9,7 @@ use cosmic_text::{
     Metrics, Shaping, Wrap,
 };
 
+use crate::contrast::Contrast;
 use crate::text::{FILLED_ICONS, ICONS, weight_of};
 use crate::{Align, Canvas, Color, FontWeight, Fonts, Rect};
 
@@ -209,26 +210,35 @@ impl Paragraph {
 impl Canvas {
     /// A paragraph, its top-left at `origin`.
     pub fn paragraph(&mut self, fonts: &mut Fonts, paragraph: &Paragraph, origin: (f32, f32)) {
-        let color_of =
-            |span: usize| paragraph.styles.get(span).map_or(Color::BLACK, |style| style.color);
+        let look_of = |span: usize| {
+            let style = paragraph.styles.get(span);
+            style.map_or((Color::BLACK, Face::Text), |style| (style.color, style.face))
+        };
         for run in paragraph.buffer.layout_runs() {
-            self.glyphs(fonts, &run, origin, color_of);
-            self.decorations(&run, &paragraph.styles, origin);
+            let contrast = self.glyphs(fonts, &run, origin, look_of);
+            self.decorations(&run, &paragraph.styles, origin, contrast);
         }
     }
 
     /// Underlines and lines through, under and across the glyphs of spans
-    /// that ask for them.
-    fn decorations(&mut self, run: &LayoutRun<'_>, styles: &[SpanStyle], (left, top): (f32, f32)) {
+    /// that ask for them, in the color those were drawn in.
+    fn decorations(
+        &mut self,
+        run: &LayoutRun<'_>,
+        styles: &[SpanStyle],
+        (left, top): (f32, f32),
+        contrast: Option<Contrast>,
+    ) {
         for glyph in run.glyphs {
             let Some(style) = styles.get(glyph.metadata) else {
                 continue;
             };
             let thickness = (style.size / 16.0).max(1.0);
             let baseline = top + run.line_y;
+            let color = contrast.map_or(style.color, |contrast| contrast.letters(style.color));
             let mut line = |y: f32| {
                 let rect = Rect::new(left + glyph.x, y, glyph.w, thickness);
-                self.fill(rect, 0.0, style.color);
+                self.fill(rect, 0.0, color);
             };
             if style.underline {
                 line(baseline + style.size * 0.1);

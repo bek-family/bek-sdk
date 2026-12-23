@@ -470,6 +470,37 @@ interface system {
         /// The screen's colours inverted, light dark and dark light: "true"
         /// or "false".
         colour-inversion,
+        /// Three quick taps make all of the screen larger, about the place
+        /// tapped, and as it was again: "true" or "false".
+        magnification,
+        /// All text in black or white, whichever is read better where it
+        /// is, with a thin outline of the other: "true" or "false".
+        high-contrast-text,
+        /// Nothing on the screen moves by itself: "true" or "false".
+        remove-animations,
+        /// How long what goes by itself (a notification over an app, the
+        /// volume's panel) stays at the least: "default", as long as each
+        /// does; or so many seconds, "10", "30", "60" or "120".
+        action-time,
+        /// The camera's light flashes as a notification comes or the phone
+        /// rings: "true" or "false".
+        flash-camera,
+        /// The screen lights then: "true" or "false"; in "yellow",
+        /// "orange", "red", "pink", "blue" or "green".
+        flash-screen,
+        flash-colour,
+        /// What both volume keys held for three seconds turn on or off:
+        /// "none", "magnification", "colour-inversion", "colour-correction",
+        /// "high-contrast-text" or "one-handed"; and whether they do on the
+        /// lock screen too, "true" or "false".
+        volume-shortcut,
+        volume-shortcut-locked,
+        /// A button over everything that opens large ones, for the volume,
+        /// the brightness, the lock and more: "true" or "false".
+        accessibility-menu,
+        /// A small ball at the screen's side that opens five shortcuts:
+        /// "true" or "false".
+        quick-ball,
         /// Do Not Disturb only while the phone is locked: "true" or "false".
         quiet-locked,
         /// Whose calls ring in Do Not Disturb: "none", "contacts" or

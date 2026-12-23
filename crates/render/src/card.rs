@@ -11,14 +11,14 @@ use crate::{Canvas, Corners, Rect, bands};
 /// How much of 256 a part of 1 is.
 const WHOLE: u32 = 256;
 /// How many pixels are worked out at once.
-const AT_ONCE: usize = 8;
+pub(crate) const AT_ONCE: usize = 8;
 
 /// Where a pixel of the canvas falls in a picture: the pixel before it, and
 /// how much of the next it takes, of 256.
 #[derive(Clone, Copy)]
-struct Place {
-    first: usize,
-    part: u32,
+pub(crate) struct Place {
+    pub first: usize,
+    pub part: u32,
 }
 
 /// A picture, opaque, seen through a rounded box: one of the screens
@@ -247,7 +247,7 @@ impl<'a> Shown<'a> {
 /// Where the canvas's pixel `at` falls in a picture of `count` pixels that
 /// begins at `start` and is `step` of its pixels a pixel of the canvas: in
 /// the one before, all of the next, rather than after `last`.
-fn place(at: usize, start: f32, step: f32, count: u32, last: usize) -> Place {
+pub(crate) fn place(at: usize, start: f32, step: f32, count: u32, last: usize) -> Place {
     let place = ((at as f32 + 0.5 - start) * step - 0.5).clamp(0.0, count as f32 - 1.0);
     let first = (place as usize).min(last);
     Place { first, part: ((place - first as f32) * WHOLE as f32) as u32 }
@@ -279,7 +279,7 @@ fn around(one: Rect, other: Rect) -> Range<(usize, usize)> {
 }
 
 /// Two rows mixed, `part` of 256 the second.
-fn mix_rows(mixed: &mut [u8], above: &[u8], below: &[u8], part: u32) {
+pub(crate) fn mix_rows(mixed: &mut [u8], above: &[u8], below: &[u8], part: u32) {
     let (below_part, above_part) = (part as u16, (WHOLE - part) as u16);
     for (mixed, (above, below)) in mixed.iter_mut().zip(above.iter().zip(below)) {
         *mixed = ((u16::from(*above) * above_part + u16::from(*below) * below_part) >> 8) as u8;
@@ -289,7 +289,7 @@ fn mix_rows(mixed: &mut [u8], above: &[u8], below: &[u8], part: u32) {
 /// The pixel of a row at a place between two, worked out two channels at a
 /// time.
 #[inline]
-fn taken(row: &[[u8; 4]], place: Place) -> [u8; 4] {
+pub(crate) fn taken(row: &[[u8; 4]], place: Place) -> [u8; 4] {
     const PAIR: u32 = 0x00FF_00FF;
     let two = row.get(place.first..place.first + 2);
     let [first, next] = two.map_or([row[place.first]; 2], |two| [two[0], two[1]]);
@@ -303,7 +303,7 @@ fn taken(row: &[[u8; 4]], place: Place) -> [u8; 4] {
 /// As `taken`, of several places: each step of the work done for all of them
 /// before the next, as the processor does several alike at once.
 #[inline]
-fn taken_at_once(row: &[[u8; 4]], places: &[Place; AT_ONCE]) -> [[u8; 4]; AT_ONCE] {
+pub(crate) fn taken_at_once(row: &[[u8; 4]], places: &[Place; AT_ONCE]) -> [[u8; 4]; AT_ONCE] {
     const PAIR: u32 = 0x00FF_00FF;
     let two = places.map(|place| {
         let two = row.get(place.first..place.first + 2);

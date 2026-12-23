@@ -51,6 +51,7 @@ pub use store::{
     StorePicture, StoreShown, StoreView,
 };
 pub use system::PhoneLook;
+pub use system::{ACTION_TIMES, FLASH_COLOURS, VOLUME_SHORTCUTS};
 pub use system::{ALARM_TONES, LockKind, NOTIFICATION_TONES, RINGTONES, ToneKind};
 pub use system::{
     AUTHS, AccessPoint, BUTTON_HOLDS, COLOUR_SCHEMES, COLOUR_TEMPERATURES, CORRECTION_MODES,

@@ -34,6 +34,8 @@ pub struct Ripple {
     from: (f32, f32),
     began: Instant,
     ends: Ends,
+    /// Whether it is all there at once, and gone at once.
+    still: bool,
 }
 
 /// What ends a ripple: its own time, as a tap's; or the finger, lifted
@@ -56,7 +58,7 @@ impl Ripple {
         now: Instant,
     ) -> Option<Self> {
         let control = control_at(document, viewport, fonts, at)?;
-        Some(Self { control, from: at, began: now, ends: Ends::ByItself })
+        Some(Self { control, from: at, began: now, ends: Ends::ByItself, still: false })
     }
 
     /// The ripple of a finger put down at `at` on the screen, until
@@ -72,6 +74,13 @@ impl Ripple {
         Some(Self { ends: Ends::Lifted(None), ..ripple })
     }
 
+    /// The same for who has nothing move: all of the control inked while
+    /// the finger is on it, and none of it after.
+    #[must_use]
+    pub fn at_once(self) -> Self {
+        Self { still: true, ..self }
+    }
+
     /// The finger lifted at `now`, or taken to scroll: it fades.
     pub fn lift(&mut self, now: Instant) {
         if self.ends == Ends::Lifted(None) {
@@ -84,7 +93,10 @@ impl Ripple {
     pub fn showing(&self, now: Instant) -> bool {
         match self.ends {
             Ends::ByItself => now < self.began + LASTS,
-            Ends::Lifted(lifted) => lifted.is_none_or(|lifted| now < lifted + FADES),
+            Ends::Lifted(lifted) => {
+                let fades = if self.still { Duration::ZERO } else { FADES };
+                lifted.is_none_or(|lifted| now < lifted + fades)
+            }
         }
     }
 
@@ -97,6 +109,9 @@ impl Ripple {
 
     /// How far it has spread at `now`, and how much of its ink it has.
     fn progress(&self, now: Instant) -> (f32, f32) {
+        if self.still {
+            return (1.0, 1.0);
+        }
         let part = |since: Instant, took: Duration| {
             (now.saturating_duration_since(since).as_secs_f32() / took.as_secs_f32()).min(1.0)
         };
@@ -317,6 +332,25 @@ mod tests {
         assert!(canvas.pixel(30, 30).unwrap().red < 0xFF, "over all of the button");
         ripple.lift(later);
         assert!(ripple.showing(later + FADES / 2) && !ripple.showing(later + FADES));
+    }
+
+    #[test]
+    fn for_who_has_nothing_move_it_is_all_there_at_once_and_gone_at_once() {
+        let (mut document, now) = (page(), Instant::now());
+        let bare = drawn(&mut document);
+        let fonts = &mut Fonts::new();
+        let ripple = Ripple::of_finger(&mut document, viewport(), fonts, (100.0, 30.0), now);
+        let mut ripple = ripple.expect("the button's").at_once();
+        let mut shown = |at: Instant, ripple: &Ripple| {
+            let mut canvas = drawn(&mut document);
+            ripple.draw(&document, viewport(), &mut canvas, at);
+            canvas.rgba().to_vec()
+        };
+        let first = shown(now, &ripple);
+        assert_ne!(first, bare.rgba());
+        assert_eq!(first, shown(now + SPREADS, &ripple));
+        ripple.lift(now + SPREADS);
+        assert!(!ripple.showing(now + SPREADS));
     }
 
     #[test]

@@ -11,7 +11,8 @@ use cosmic_text::{
 };
 
 use crate::blend::{Mask, blend_mask};
-use crate::{Canvas, Color, icons};
+use crate::contrast::Contrast;
+use crate::{Canvas, Color, Face, icons};
 
 const INTER_REGULAR: &[u8] = include_bytes!("../fonts/Inter-Regular.ttf");
 const INTER_MEDIUM: &[u8] = include_bytes!("../fonts/Inter-Medium.ttf");
@@ -60,6 +61,8 @@ pub struct Fonts {
     /// How much larger a page's text is drawn than its CSS says, as a
     /// phone's font size setting makes it: 1 for as it says. Icons stay.
     pub(crate) text_scale: f32,
+    /// Whether all text is black or white with an outline of the other.
+    high_contrast: bool,
     /// The paragraphs laid out lately, by what they are of.
     pub(crate) kept: HashMap<crate::paragraph::Key, Arc<crate::Paragraph>>,
     /// The lines shaped lately: a screen's are the same frame after frame,
@@ -106,6 +109,7 @@ impl Fonts {
             system,
             glyphs: SwashCache::new(),
             text_scale: 1.0,
+            high_contrast: false,
             kept: HashMap::new(),
             lines: HashMap::new(),
         }
@@ -121,6 +125,19 @@ impl Fonts {
     #[must_use]
     pub fn text_scale(&self) -> f32 {
         self.text_scale
+    }
+
+    /// All text, whatever its colour, drawn in black or white, whichever is
+    /// made out better on what it is over, with a thin outline of the
+    /// other; icons as they are.
+    pub fn set_high_contrast(&mut self, on: bool) {
+        self.high_contrast = on;
+    }
+
+    /// Whether text is drawn so.
+    #[must_use]
+    pub fn high_contrast(&self) -> bool {
+        self.high_contrast
     }
 
     /// How wide `text` is in `style`, in pixels.
@@ -192,18 +209,54 @@ impl Canvas {
                 Align::Right => x - run.line_w,
             };
             let top = baseline - run.line_y;
-            self.glyphs(fonts, &run, (left, top), |_| style.color);
+            self.glyphs(fonts, &run, (left, top), |_| (style.color, Face::Text));
         }
     }
 
     /// A laid-out line's glyphs, the line's buffer's top-left at `origin`,
-    /// each in the color `color_of` gives its span.
+    /// each in the color and the face `look_of` gives its span. What its
+    /// text was drawn in instead, when that is black or white.
     pub(crate) fn glyphs(
         &mut self,
         fonts: &mut Fonts,
         run: &LayoutRun<'_>,
         origin: (f32, f32),
-        color_of: impl Fn(usize) -> Color,
+        look_of: impl Fn(usize) -> (Color, Face),
+    ) -> Option<Contrast> {
+        let first = run.glyphs.iter().map(|glyph| look_of(glyph.metadata));
+        let first = first.filter(|(_, face)| *face == Face::Text).map(|(color, _)| color).next();
+        let contrast = first
+            .filter(|_| fonts.high_contrast)
+            .map(|color| Contrast::of(self, run, origin, color));
+        if let Some(contrast) = contrast {
+            // Around all of them first: no letter's is over the one beside it.
+            self.each_glyph(fonts, run, origin, |canvas, mask, (left, top), span| {
+                let (own, face) = look_of(span);
+                if face == Face::Text {
+                    let (color, places) = contrast.outline(own);
+                    for (dx, dy) in places {
+                        blend_mask(canvas, mask, left + dx, top + dy, color);
+                    }
+                }
+            });
+        }
+        self.each_glyph(fonts, run, origin, |canvas, mask, (left, top), span| {
+            let (own, face) = look_of(span);
+            let contrast = contrast.filter(|_| face == Face::Text);
+            let color = contrast.map_or(own, |contrast| contrast.letters(own));
+            blend_mask(canvas, mask, left, top, color);
+        });
+        contrast
+    }
+
+    /// `draw` done with each glyph of a line as it is laid over the canvas:
+    /// its mask, where that is, and the span it is of.
+    fn each_glyph(
+        &mut self,
+        fonts: &mut Fonts,
+        run: &LayoutRun<'_>,
+        origin: (f32, f32),
+        mut draw: impl FnMut(&mut Self, &Mask<'_>, (i32, i32), usize),
     ) {
         for glyph in run.glyphs {
             let physical = glyph.physical(origin, 1.0);
@@ -217,7 +270,7 @@ impl Canvas {
             let mask = Mask { data: &image.data, width: placement.width, height: placement.height };
             let left = physical.x + placement.left;
             let top = run.line_y as i32 + physical.y - placement.top;
-            blend_mask(self, &mask, left, top, color_of(glyph.metadata));
+            draw(self, &mask, (left, top), glyph.metadata);
         }
     }
 }
