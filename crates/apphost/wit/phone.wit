@@ -356,6 +356,26 @@ interface system {
         /// The navigation bar's Back and Recents change places: "true" or
         /// "false".
         mirror-buttons,
+        /// How the person goes about the phone: "buttons" (Back, Home and
+        /// Recents at the screen's foot) or "gestures" (swipes from its
+        /// edges).
+        navigation,
+        /// With gestures, no thin line at the screen's foot: "true" or
+        /// "false".
+        hide-indicator,
+        /// The buttons do nothing while the status bar is hidden, until one
+        /// is tapped twice: "true" or "false".
+        rest-buttons,
+        /// What Recents, Home and Back do when they are held: "none",
+        /// "last-app" (the app before this one), "screenshot", "torch"
+        /// (turned on or off), "open-apps" (Recents), "close-app" (the one
+        /// shown) or "screen-off".
+        hold-recents,
+        hold-home,
+        hold-back,
+        /// One-handed mode may be come into, the screen brought down to
+        /// where a thumb reaches: "true" or "false".
+        one-handed,
         /// A double tap on an empty spot of the home screen turns the
         /// screen off: "true" or "false".
         double-tap-sleep,

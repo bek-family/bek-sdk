@@ -194,6 +194,12 @@ pub const POWER_TWICE: [&str; 3] = ["none", "camera", "torch"];
 /// Of which cards read the phone says that it read them: all, or those with
 /// something on them for it.
 pub const NFC_REMINDERS: [&str; 2] = ["all", "readable"];
+/// How the person goes about the phone: by the buttons at the screen's foot,
+/// or by swipes from its edges.
+pub const NAVIGATIONS: [&str; 2] = ["buttons", "gestures"];
+/// What a button at the screen's foot does when it is held.
+pub const BUTTON_HOLDS: [&str; 7] =
+    ["none", "last-app", "screenshot", "torch", "open-apps", "close-app", "screen-off"];
 /// What a shortcut of the lock screen's does: nothing, the torch turned,
 /// or an app opened.
 pub const LOCK_SHORTCUTS: [&str; 6] = ["none", "torch", "camera", "calculator", "clock", "notes"];
@@ -319,6 +325,16 @@ pub struct Options {
     pub nfc_reminders: String,
     /// One of `POWER_TWICE`.
     pub power_twice: String,
+    /// One of `NAVIGATIONS`; with gestures, no line at the screen's foot.
+    pub navigation: String,
+    pub hide_indicator: bool,
+    /// The buttons at rest while the status bar is hidden; and what each does
+    /// when it is held, one of `BUTTON_HOLDS`.
+    pub rest_buttons: bool,
+    pub hold_recents: String,
+    pub hold_home: String,
+    pub hold_back: String,
+    pub one_handed: bool,
 }
 
 impl Default for Options {
@@ -390,6 +406,13 @@ impl Default for Options {
             medical_shown: true,
             power_twice: POWER_TWICE[0].to_owned(),
             nfc_reminders: NFC_REMINDERS[0].to_owned(),
+            navigation: NAVIGATIONS[0].to_owned(),
+            hide_indicator: false,
+            rest_buttons: false,
+            hold_recents: BUTTON_HOLDS[0].to_owned(),
+            hold_home: BUTTON_HOLDS[0].to_owned(),
+            hold_back: BUTTON_HOLDS[0].to_owned(),
+            one_handed: false,
         }
     }
 }
@@ -993,6 +1016,13 @@ impl System {
             Setting::MedicalShown => self.options.medical_shown.to_string(),
             Setting::PowerTwice => self.options.power_twice.clone(),
             Setting::NfcReminders => self.options.nfc_reminders.clone(),
+            Setting::Navigation => self.options.navigation.clone(),
+            Setting::HideIndicator => self.options.hide_indicator.to_string(),
+            Setting::RestButtons => self.options.rest_buttons.to_string(),
+            Setting::HoldRecents => self.options.hold_recents.clone(),
+            Setting::HoldHome => self.options.hold_home.clone(),
+            Setting::HoldBack => self.options.hold_back.clone(),
+            Setting::OneHanded => self.options.one_handed.to_string(),
         }
     }
 
@@ -1108,6 +1138,13 @@ impl Options {
             Setting::MedicalShown => self.medical_shown = flag(value)?,
             Setting::PowerTwice => self.power_twice = one_of(value, &POWER_TWICE)?,
             Setting::NfcReminders => self.nfc_reminders = one_of(value, &NFC_REMINDERS)?,
+            Setting::Navigation => self.navigation = one_of(value, &NAVIGATIONS)?,
+            Setting::HideIndicator => self.hide_indicator = flag(value)?,
+            Setting::RestButtons => self.rest_buttons = flag(value)?,
+            Setting::HoldRecents => self.hold_recents = one_of(value, &BUTTON_HOLDS)?,
+            Setting::HoldHome => self.hold_home = one_of(value, &BUTTON_HOLDS)?,
+            Setting::HoldBack => self.hold_back = one_of(value, &BUTTON_HOLDS)?,
+            Setting::OneHanded => self.one_handed = flag(value)?,
             _ => return Err(format!("{which:?} is not an option")),
         }
         Ok(())
@@ -2107,6 +2144,36 @@ mod tests {
         assert!(system.set(Setting::LockRight, "camera").is_ok());
         assert!(system.set(Setting::LockLeft, "compass").is_err());
         assert!(system.set(Setting::PowerTwice, "wallet").is_err());
+    }
+
+    #[test]
+    fn the_phone_is_gone_about_by_its_buttons_until_the_person_chooses_gestures() {
+        let mut system = System::default();
+        assert_eq!(system.get(Setting::Navigation), "buttons");
+        assert!(system.set(Setting::Navigation, "gestures").is_ok());
+        assert!(system.set(Setting::Navigation, "trackball").is_err());
+        assert_eq!(system.get(Setting::Navigation), "gestures");
+        assert!(system.set(Setting::HideIndicator, "true").is_ok());
+        assert_eq!(system.get(Setting::HideIndicator), "true");
+        assert_eq!(system.get(Setting::OneHanded), "false");
+        assert!(system.set(Setting::OneHanded, "true").is_ok());
+    }
+
+    #[test]
+    fn each_button_held_does_what_was_chosen_for_it() {
+        let mut system = System::default();
+        for held in [Setting::HoldRecents, Setting::HoldHome, Setting::HoldBack] {
+            assert_eq!(system.get(held), "none");
+            assert!(system.set(held, "assistant").is_err());
+        }
+        assert!(system.set(Setting::HoldRecents, "last-app").is_ok());
+        assert!(system.set(Setting::HoldHome, "torch").is_ok());
+        assert!(system.set(Setting::HoldBack, "close-app").is_ok());
+        assert_eq!(system.get(Setting::HoldRecents), "last-app");
+        assert_eq!(system.get(Setting::HoldHome), "torch");
+        assert_eq!(system.get(Setting::HoldBack), "close-app");
+        assert!(system.set(Setting::RestButtons, "true").is_ok());
+        assert_eq!(system.get(Setting::RestButtons), "true");
     }
 
     #[test]

@@ -26,6 +26,7 @@ mod text;
 pub use bands::on_drawing_thread;
 pub use bitmap::Bitmap;
 pub use canvas::{Canvas, Cells};
+pub use card::Card;
 pub use caret::CaretPlace;
 pub use color::Color;
 pub use geometry::Rect;

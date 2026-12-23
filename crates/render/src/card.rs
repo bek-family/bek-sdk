@@ -21,6 +21,19 @@ struct Place {
     part: u32,
 }
 
+/// A picture, opaque, seen through a rounded box: one of the screens
+/// `Canvas::draw_cards` draws.
+#[derive(Clone, Copy)]
+pub struct Card<'a> {
+    pub picture: &'a Canvas,
+    /// Where the whole picture is stretched over, in the canvas's pixels.
+    pub face: Rect,
+    /// The box that shows its part of it, and its corners' radius.
+    pub shape: (Rect, f32),
+    /// How much of it there is, 0 to 1.
+    pub opacity: f32,
+}
+
 impl Canvas {
     /// `picture`, opaque, stretched over `face`, where `card`, a box with
     /// corners of `radius`, shows it, `opacity` of it (0 to 1); around it
@@ -40,28 +53,49 @@ impl Canvas {
         (card, radius): (Rect, f32),
         opacity: f32,
     ) -> Rect {
+        let shape = (card, radius);
+        self.draw_cards((under, was), &[Card { picture, face, shape, opacity }])
+    }
+
+    /// As `draw_card`, of several `cards`, each over those before it: the
+    /// box they are all in.
+    ///
+    /// # Panics
+    ///
+    /// When `under` is of another size.
+    pub fn draw_cards(&mut self, (under, was): (&Canvas, Rect), cards: &[Card<'_>]) -> Rect {
         assert_eq!((self.width(), self.height()), (under.width(), under.height()));
-        let card = if face.is_empty() { Rect::default() } else { card };
-        let card = card.intersection(&self.bounds());
-        let area = around(card, was.intersection(&self.bounds()));
+        let bounds = self.bounds();
+        let shown: Vec<Shown<'_>> = cards.iter().map(|card| Shown::new(card, bounds)).collect();
+        let boxes = shown.iter().map(|shown| shown.card.intersection(&bounds));
+        let drawn = boxes.fold(Rect::default(), rect_around);
+        let area = around(drawn, was.intersection(&bounds));
         let stride = self.width() as usize * 4;
-        let shown = Shown::new(picture, face, (card, radius), opacity.clamp(0.0, 1.0));
         let (top, left, right) = (area.start.1, area.start.0 * 4, area.end.0 * 4);
         let beneath = under.rgba();
+        let widest = cards.iter().map(|card| card.picture.width()).max().unwrap_or(0);
         let rows = &mut self.rgba_mut()[top * stride..area.end.1 * stride];
         bands::each(rows, stride, |first, rows| {
-            let mut mixed = vec![0u8; picture.width() as usize * 4];
+            let mut mixed = vec![0u8; widest as usize * 4];
             for (index, row) in rows.chunks_exact_mut(stride).enumerate() {
                 let y = top + first + index;
                 let beneath = &beneath[y * stride..][..stride];
-                // What the card does not cover whole is first as under it.
-                let solid = shown.solid(y);
-                row[left..solid.start * 4].copy_from_slice(&beneath[left..solid.start * 4]);
-                row[solid.end * 4..right].copy_from_slice(&beneath[solid.end * 4..right]);
-                shown.draw(y, row.as_chunks_mut::<4>().0, solid, &mut mixed);
+                // What the first does not cover whole is first as under it.
+                let solid = shown.first().map_or(0..0, |shown| shown.solid(y));
+                if solid.is_empty() {
+                    row[left..right].copy_from_slice(&beneath[left..right]);
+                } else {
+                    let (from, to) = (solid.start * 4, solid.end * 4);
+                    row[left..from].copy_from_slice(&beneath[left..from]);
+                    row[to..right].copy_from_slice(&beneath[to..right]);
+                }
+                for shown in &shown {
+                    let line = &mut mixed[..shown.picture.width() as usize * 4];
+                    shown.draw(y, row.as_chunks_mut::<4>().0, shown.solid(y), line);
+                }
             }
         });
-        card
+        drawn
     }
 
     /// This picture, opaque, stretched over `face`, as a card of `size` with
@@ -74,7 +108,8 @@ impl Canvas {
     pub fn as_card(&self, face: Rect, size: (u32, u32), radius: f32) -> Canvas {
         let mut card = Canvas::new(size.0, size.1);
         let (whole, stride) = (card.bounds(), size.0 as usize * 4);
-        let shown = Shown::new(self, face, (whole, radius), 1.0);
+        let shape = (whole, radius);
+        let shown = Shown::new(&Card { picture: self, face, shape, opacity: 1.0 }, whole);
         bands::each(card.rgba_mut(), stride, |first, rows| {
             let mut mixed = vec![0u8; self.width() as usize * 4];
             for (index, row) in rows.chunks_exact_mut(stride).enumerate() {
@@ -135,24 +170,30 @@ struct Shown<'a> {
 }
 
 impl<'a> Shown<'a> {
-    fn new(picture: &'a Canvas, face: Rect, (card, radius): (Rect, f32), opacity: f32) -> Self {
-        let columns = card.x.floor() as usize..card.right().ceil() as usize;
+    /// `card` on a canvas of `bounds`, which may leave out some of it.
+    fn new(card: &Card<'a>, bounds: Rect) -> Self {
+        let Card { picture, face, shape: (card, radius), opacity } = *card;
+        let seen = if face.is_empty() { Rect::default() } else { card.intersection(&bounds) };
+        let card = if seen.is_empty() { Rect::default() } else { card };
+        let columns = seen.x.floor() as usize..seen.right().ceil() as usize;
         let across = picture.width() as f32 / face.width;
         let last = (picture.width() as usize).saturating_sub(2);
         let place = |x| place(x, face.x, across, picture.width(), last);
         let places = columns.clone().map(place).collect();
-        let corners = Corners::all(radius);
+        let (corners, opacity) = (Corners::all(radius), opacity.clamp(0.0, 1.0));
         Self { picture, face, card, corners, opacity, columns, places }
     }
 
-    /// The pixels of the row `y` that show the picture and nothing else;
-    /// when there are none, none where the card begins.
+    /// The pixels of the row `y`, of the canvas's, that show the picture and
+    /// nothing else; when there are none, none where the card begins.
     fn solid(&self, y: usize) -> Range<usize> {
-        let solid = Span::of(y, self.card, self.corners).solid();
-        if self.opacity < 1.0 || self.card.is_empty() || solid.is_empty() {
-            return self.columns.start..self.columns.start;
+        let none = self.columns.start..self.columns.start;
+        if self.opacity < 1.0 || self.card.is_empty() {
+            return none;
         }
-        solid
+        let solid = Span::of(y, self.card, self.corners).solid();
+        let solid = solid.start.max(self.columns.start)..solid.end.min(self.columns.end);
+        if solid.is_empty() { none } else { solid }
     }
 
     /// The card's part of the row `y`, put in `pixels`, the canvas's row:
@@ -210,6 +251,16 @@ fn place(at: usize, start: f32, step: f32, count: u32, last: usize) -> Place {
     let place = ((at as f32 + 0.5 - start) * step - 0.5).clamp(0.0, count as f32 - 1.0);
     let first = (place as usize).min(last);
     Place { first, part: ((place - first as f32) * WHOLE as f32) as u32 }
+}
+
+/// The box around both, either of which may be empty.
+fn rect_around(one: Rect, other: Rect) -> Rect {
+    if one.is_empty() || other.is_empty() {
+        return if one.is_empty() { other } else { one };
+    }
+    let (x, y) = (one.x.min(other.x), one.y.min(other.y));
+    let (right, bottom) = (one.right().max(other.right()), one.bottom().max(other.bottom()));
+    Rect::new(x, y, right - x, bottom - y)
 }
 
 /// The canvas's whole pixels around both boxes, either of which may be
@@ -332,6 +383,40 @@ mod tests {
             let mut alone = under.cropped(under.bounds()).unwrap();
             alone.draw_card((&under, under.bounds()), &picture, face, (card, 6.0), 1.0);
             assert!(moved.rgba() == alone.rgba(), "at {card:?}");
+        }
+    }
+
+    #[test]
+    fn a_card_partly_off_the_canvas_is_cut_by_it_not_rounded() {
+        let mut canvas = plain(100, 100, Color::BLACK);
+        let (picture, under) = (plain(50, 50, Color::WHITE), plain(100, 100, Color::BLACK));
+        let card = Rect::new(-40.0, 20.0, 80.0, 60.0);
+        let whole = canvas.bounds();
+        let drawn = canvas.draw_card((&under, whole), &picture, card, (card, 20.0), 1.0);
+        assert_eq!(drawn, Rect::new(0.0, 20.0, 40.0, 60.0));
+        assert_eq!(canvas.pixel(0, 20), Some(Color::WHITE), "where the canvas cuts it");
+        assert_eq!(canvas.pixel(39, 20), Some(Color::BLACK), "its own corner");
+        let gone = Rect::new(-90.0, 20.0, 80.0, 60.0);
+        let left = canvas.draw_card((&under, drawn), &picture, gone, (gone, 20.0), 1.0);
+        assert!(left.is_empty() && canvas.rgba() == under.rgba(), "it is off the canvas");
+    }
+
+    #[test]
+    fn two_cards_side_by_side_move_together_and_leave_what_was_under_them() {
+        let mut under = Canvas::new(90, 70);
+        under.shade_each(|x, y| Color::rgb(((x * 2) << 16) | ((y * 3) << 8)));
+        let (white, black) = (plain(45, 35, Color::WHITE), plain(30, 20, Color::BLACK));
+        let of = |picture, x| {
+            let face = Rect::new(x, 10.0, 60.0, 50.0);
+            Card { picture, face, shape: (face, 8.0), opacity: 1.0 }
+        };
+        let (mut moved, mut was) = (under.cropped(under.bounds()).unwrap(), under.bounds());
+        for x in [0.0, 21.5, 47.0, 3.25] {
+            let cards = [of(&white, x), of(&black, x - 66.0)];
+            was = moved.draw_cards((&under, was), &cards);
+            let mut alone = under.cropped(under.bounds()).unwrap();
+            alone.draw_cards((&under, under.bounds()), &cards);
+            assert!(moved.rgba() == alone.rgba(), "at {x}");
         }
     }
 
