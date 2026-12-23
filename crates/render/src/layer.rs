@@ -51,6 +51,33 @@ impl Canvas {
         });
     }
 
+    /// The canvas's `rows` as `under`, as large, has them, with `layers` over
+    /// them, one after another, each transparent where it has nothing, its
+    /// top-left where it says. In one go, a row at a time, as `lay_glass`:
+    /// many small ones, each on its own, would each wake the other cores.
+    /// Whatever the clip.
+    ///
+    /// # Panics
+    ///
+    /// When `under` is of another size.
+    pub fn lay_over(&mut self, under: &Canvas, rows: Range<u32>, layers: &[(&Canvas, (i32, i32))]) {
+        let size = (self.width(), self.height());
+        assert_eq!(size, (under.width(), under.height()));
+        let last = rows.end.min(size.1) as usize;
+        let (first, stride) = ((rows.start as usize).min(last), size.0 as usize * 4);
+        let layers = layers.iter().filter_map(|(layer, at)| Over::new(layer, *at, size));
+        let (layers, under) = (layers.collect::<Vec<_>>(), under.rgba());
+        bands::each(&mut self.rgba_mut()[first * stride..last * stride], stride, |at, band| {
+            for (index, row) in band.chunks_exact_mut(stride).enumerate() {
+                let y = first + at + index;
+                row.copy_from_slice(&under[y * stride..][..stride]);
+                for (bytes, over) in layers.iter().filter_map(|layer| layer.row(y)) {
+                    lay_row(&mut row[bytes], over);
+                }
+            }
+        });
+    }
+
     /// `picture` put in this canvas as it is, its top-left at `at`.
     /// Whatever the clip.
     pub fn paste(&mut self, picture: &Canvas, at: (i32, i32)) {
@@ -100,33 +127,61 @@ impl Canvas {
     fn with_each_row(
         &mut self,
         other: &Canvas,
-        (x, y): (i32, i32),
+        at: (i32, i32),
         work: impl Fn(&mut [u8], &[u8]) + Sync,
     ) {
+        let Some(over) = Over::new(other, at, (self.width(), self.height())) else {
+            return;
+        };
+        let (rows, stride) = (over.rows.clone(), self.width() as usize * 4);
+        let all = &mut self.rgba_mut()[rows.start * stride..rows.end * stride];
+        bands::each(all, stride, |first, band| {
+            for (index, row) in band.chunks_exact_mut(stride).enumerate() {
+                if let Some((bytes, over)) = over.row(rows.start + first + index) {
+                    work(&mut row[bytes], over);
+                }
+            }
+        });
+    }
+}
+
+/// A canvas over another: where the two meet.
+struct Over<'a> {
+    pixels: &'a [u8],
+    stride: usize,
+    /// Where its top is, and the rows and a row's bytes of the one under it
+    /// that it is over; and the first byte of its own rows over them.
+    top: i32,
+    rows: Range<usize>,
+    bytes: Range<usize>,
+    taken: usize,
+}
+
+impl<'a> Over<'a> {
+    /// `other`, its top-left at `(x, y)`, over a canvas of `width` and
+    /// `height`; none beside it.
+    fn new(other: &'a Canvas, (x, y): (i32, i32), (width, height): (u32, u32)) -> Option<Self> {
         let meet = |from: i32, count: u32, all: u32| {
             let end = (from + count as i32).clamp(0, all as i32);
             from.clamp(0, end) as usize..end as usize
         };
-        let columns = meet(x, other.width(), self.width());
-        let rows = meet(y, other.height(), self.height());
-        if columns.is_empty() || rows.is_empty() {
-            return;
-        }
-        let (stride, other_stride) = (self.width() as usize * 4, other.width() as usize * 4);
-        let bytes = columns.start * 4..columns.end * 4;
-        let taken = (columns.start as i32 - x) as usize * 4;
-        let source = other.rgba();
-        bands::each(
-            &mut self.rgba_mut()[rows.start * stride..rows.end * stride],
-            stride,
-            |at, band| {
-                for (index, row) in band.chunks_exact_mut(stride).enumerate() {
-                    let from = (rows.start + at + index) as i32 - y;
-                    let over = &source[from as usize * other_stride + taken..][..bytes.len()];
-                    work(&mut row[bytes.clone()], over);
-                }
-            },
-        );
+        let (columns, rows) = (meet(x, other.width(), width), meet(y, other.height(), height));
+        (!columns.is_empty() && !rows.is_empty()).then(|| Self {
+            pixels: other.rgba(),
+            stride: other.width() as usize * 4,
+            top: y,
+            rows,
+            bytes: columns.start * 4..columns.end * 4,
+            taken: (columns.start as i32 - x) as usize * 4,
+        })
+    }
+
+    /// What of it is over the row `y`, and over which of its bytes, if it is.
+    fn row(&self, y: usize) -> Option<(Range<usize>, &'a [u8])> {
+        self.rows.contains(&y).then(|| {
+            let from = (y as i32 - self.top) as usize * self.stride + self.taken;
+            (self.bytes.clone(), &self.pixels[from..][..self.bytes.len()])
+        })
     }
 }
 
@@ -241,6 +296,29 @@ mod tests {
             at_once.lay_glass((&under, &glass), amount, (&layer, down));
             assert!(at_once.rgba() == apart.rgba(), "{amount} of it, {down} down");
         }
+    }
+
+    #[test]
+    fn layers_over_a_ground_are_as_if_laid_one_after_another_in_the_rows_asked() {
+        let mut ground = Canvas::new(40, 30);
+        ground.shade_each(|x, y| Color::rgb((x * 6) << 16 | (y * 8) << 8));
+        let mut faint = Canvas::new(12, 9);
+        faint.fill(Rect::new(1.0, 1.0, 10.0, 7.0), 3.0, Color::argb(0x90_20_FF_40));
+        let solid = plain(7, 20, Color::WHITE);
+        let layers = [(&faint, (-4, 2)), (&solid, (5, -6)), (&faint, (6, 8)), (&faint, (60, 2))];
+        let mut apart = Canvas::new(40, 30);
+        apart.copy_from(&ground);
+        for (layer, at) in &layers {
+            apart.lay(layer, *at);
+        }
+        let mut at_once = Canvas::new(40, 30);
+        at_once.lay_over(&ground, 0..99, &layers);
+        assert_eq!(at_once.rgba(), apart.rgba());
+        let mut part = plain(40, 30, Color::BLACK);
+        part.lay_over(&ground, 4..9, &layers);
+        assert_eq!(part.pixel(6, 3), Some(Color::BLACK), "over the rows asked");
+        assert_eq!(part.pixel(6, 9), Some(Color::BLACK), "under them");
+        assert_eq!(part.rgba()[4 * 160..9 * 160], apart.rgba()[4 * 160..9 * 160]);
     }
 
     #[test]

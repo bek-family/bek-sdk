@@ -205,6 +205,14 @@ pub const NAVIGATIONS: [&str; 2] = ["buttons", "gestures"];
 /// What a button at the screen's foot does when it is held.
 pub const BUTTON_HOLDS: [&str; 7] =
     ["none", "last-app", "screenshot", "torch", "open-apps", "close-app", "screen-off"];
+/// What a swipe up over the home screen opens, and what one down does.
+pub const HOME_SWIPES_UP: [&str; 2] = ["none", "app-finder"];
+pub const HOME_SWIPES_DOWN: [&str; 4] = ["none", "app-finder", "notifications", "control-centre"];
+/// How many apps are across and down the home screen.
+pub const HOME_LAYOUTS: [&str; 3] = ["4x5", "4x6", "5x6"];
+/// How the open apps lie in Recents: in a row, or two beside each other and
+/// the rest under them.
+pub const RECENTS_LAYOUTS: [&str; 2] = ["horizontal", "vertical"];
 /// What a shortcut of the lock screen's does: nothing, the torch turned,
 /// or an app opened.
 pub const LOCK_SHORTCUTS: [&str; 6] = ["none", "torch", "camera", "calculator", "clock", "notes"];
@@ -342,6 +350,19 @@ pub struct Options {
     pub one_handed: bool,
     /// The lock screen held by a finger is edited.
     pub hold_to_edit: bool,
+    /// The home screen's search pill; and what a swipe over it opens, up one
+    /// of `HOME_SWIPES_UP`, down one of `HOME_SWIPES_DOWN`.
+    pub home_search: bool,
+    pub home_swipe_up: String,
+    pub home_swipe_down: String,
+    /// Its apps come into the cell of one uninstalled, cannot be moved, have
+    /// no names, and are as one of `HOME_LAYOUTS`.
+    pub fill_home_cells: bool,
+    pub lock_home_layout: bool,
+    pub hide_app_names: bool,
+    pub home_layout: String,
+    /// One of `RECENTS_LAYOUTS`.
+    pub recents_layout: String,
 }
 
 impl Default for Options {
@@ -421,6 +442,14 @@ impl Default for Options {
             hold_back: BUTTON_HOLDS[0].to_owned(),
             one_handed: false,
             hold_to_edit: true,
+            home_search: true,
+            home_swipe_up: HOME_SWIPES_UP[0].to_owned(),
+            home_swipe_down: HOME_SWIPES_DOWN[1].to_owned(),
+            fill_home_cells: true,
+            lock_home_layout: false,
+            hide_app_names: false,
+            home_layout: HOME_LAYOUTS[0].to_owned(),
+            recents_layout: RECENTS_LAYOUTS[0].to_owned(),
         }
     }
 }
@@ -1038,6 +1067,14 @@ impl System {
             Setting::HoldBack => self.options.hold_back.clone(),
             Setting::OneHanded => self.options.one_handed.to_string(),
             Setting::HoldToEdit => self.options.hold_to_edit.to_string(),
+            Setting::HomeSearch => self.options.home_search.to_string(),
+            Setting::HomeSwipeUp => self.options.home_swipe_up.clone(),
+            Setting::HomeSwipeDown => self.options.home_swipe_down.clone(),
+            Setting::FillHomeCells => self.options.fill_home_cells.to_string(),
+            Setting::LockHomeLayout => self.options.lock_home_layout.to_string(),
+            Setting::HideAppNames => self.options.hide_app_names.to_string(),
+            Setting::HomeLayout => self.options.home_layout.clone(),
+            Setting::RecentsLayout => self.options.recents_layout.clone(),
         }
     }
 
@@ -1161,6 +1198,14 @@ impl Options {
             Setting::HoldBack => self.hold_back = one_of(value, &BUTTON_HOLDS)?,
             Setting::OneHanded => self.one_handed = flag(value)?,
             Setting::HoldToEdit => self.hold_to_edit = flag(value)?,
+            Setting::HomeSearch => self.home_search = flag(value)?,
+            Setting::HomeSwipeUp => self.home_swipe_up = one_of(value, &HOME_SWIPES_UP)?,
+            Setting::HomeSwipeDown => self.home_swipe_down = one_of(value, &HOME_SWIPES_DOWN)?,
+            Setting::FillHomeCells => self.fill_home_cells = flag(value)?,
+            Setting::LockHomeLayout => self.lock_home_layout = flag(value)?,
+            Setting::HideAppNames => self.hide_app_names = flag(value)?,
+            Setting::HomeLayout => self.home_layout = one_of(value, &HOME_LAYOUTS)?,
+            Setting::RecentsLayout => self.recents_layout = one_of(value, &RECENTS_LAYOUTS)?,
             _ => return Err(format!("{which:?} is not an option")),
         }
         Ok(())
@@ -2196,6 +2241,27 @@ mod tests {
         assert!(system.set(Setting::HoldToEdit, "false").is_ok());
         assert_eq!(system.get(Setting::HoldToEdit), "false");
         assert!(system.set(Setting::HoldToEdit, "often").is_err());
+    }
+
+    #[test]
+    fn the_home_screen_is_as_it_was_until_the_person_changes_it() {
+        let mut system = System::default();
+        let settings = [
+            (Setting::HomeSearch, "true", "false", "maybe"),
+            (Setting::HomeSwipeUp, "none", "app-finder", "notifications"),
+            (Setting::HomeSwipeDown, "app-finder", "control-centre", "camera"),
+            (Setting::FillHomeCells, "true", "false", ""),
+            (Setting::LockHomeLayout, "false", "true", "1"),
+            (Setting::HideAppNames, "false", "true", "yes"),
+            (Setting::HomeLayout, "4x5", "5x6", "9x9"),
+            (Setting::RecentsLayout, "horizontal", "vertical", "stacked"),
+        ];
+        for (which, first, other, wrong) in settings {
+            assert_eq!(system.get(which), first, "{which:?}");
+            assert!(system.set(which, wrong).is_err(), "{which:?}");
+            assert!(system.set(which, other).is_ok(), "{which:?}");
+            assert_eq!(system.get(which), other, "{which:?}");
+        }
     }
 
     #[test]

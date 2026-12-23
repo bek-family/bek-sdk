@@ -382,6 +382,29 @@ interface system {
         /// A double tap on an empty spot of the home screen turns the
         /// screen off: "true" or "false".
         double-tap-sleep,
+        /// The home screen has the search's pill over its dock: "true" or
+        /// "false".
+        home-search,
+        /// What a swipe up over the home screen opens: "none" or
+        /// "app-finder" (the search of the apps).
+        home-swipe-up,
+        /// What a swipe down over it opens: those, "notifications" (the
+        /// notification shade) or "control-centre".
+        home-swipe-down,
+        /// The apps after one that is uninstalled come into its cell of the
+        /// home screen: "true"; or it stays empty: "false".
+        fill-home-cells,
+        /// The home screen's apps cannot be moved: "true" or "false".
+        lock-home-layout,
+        /// The home screen's icons have no names under them: "true" or
+        /// "false".
+        hide-app-names,
+        /// How many apps are across and down the home screen: "4x5", "4x6"
+        /// or "5x6".
+        home-layout,
+        /// How the open apps lie in Recents: "horizontal" (in a row) or
+        /// "vertical" (two beside each other, the rest under them).
+        recents-layout,
         /// A double tap on the dark screen lights the lock screen, and one
         /// on an empty spot of that turns it off: "true" or "false".
         double-tap-wake,
