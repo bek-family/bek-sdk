@@ -67,6 +67,8 @@ pub enum PhoneAsk {
     /// A name kept for a number: a new contact, or that number's renamed.
     SaveContact(ContactRecord),
     RemoveContact(String),
+    /// The conversation with a number on its page; empty, none.
+    Reading(String),
 }
 
 impl AppState {
@@ -144,6 +146,13 @@ impl messaging::Host for AppState {
     fn send(&mut self, number: String, text: String) -> wasmtime::Result<()> {
         if self.may("messaging") && is_number(&number) && text.len() <= MAX_TEXT {
             self.ask_phone(PhoneAsk::Send { number, text });
+        }
+        Ok(())
+    }
+
+    fn reading(&mut self, number: String) -> wasmtime::Result<()> {
+        if self.may("messaging") {
+            self.ask_phone(PhoneAsk::Reading(number));
         }
         Ok(())
     }

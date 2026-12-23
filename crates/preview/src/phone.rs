@@ -131,6 +131,7 @@ pub fn answer(phone: &mut PhoneView, ask: PhoneAsk, now: i64) -> String {
             }
             said
         }
+        PhoneAsk::Reading(number) => format!("messaging: reading {number:?}"),
         PhoneAsk::RemoveContact(number) => {
             phone.contacts.retain(|kept| kept.number != number);
             format!("contacts: removed {number}")

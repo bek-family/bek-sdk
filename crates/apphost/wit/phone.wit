@@ -72,6 +72,12 @@ interface messaging {
     }
     /// The messages with when each came or went, the oldest first.
     dated: func() -> list<dated-message>;
+
+    /// The conversation with number is on the app's page now; empty, none
+    /// is. While the app is looked at, the phone takes that number's
+    /// messages for read: their notifications go, and one that comes then
+    /// has none.
+    reading: func(number: string);
 }
 
 /// Where the phone is, when it knows: degrees north and east. Only
