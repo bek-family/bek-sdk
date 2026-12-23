@@ -688,6 +688,23 @@ interface system {
     get-tethering: func() -> option<tethering>;
     turn-tethering: func(on: bool);
 
+    /// What the phone or an app hands over to another app, and the one it
+    /// is handed to.
+    record default-app {
+        /// "web", a link tapped; "messages", a number to write to; or
+        /// "camera", opened by the lock screen, the power key and the dock.
+        kind: string,
+        /// The app it opens in, and all on the phone it could, by their
+        /// names (app-info's).
+        app: string,
+        able: list<string>,
+    }
+
+    /// The kinds some app on the phone opens.
+    get-default-apps: func() -> list<default-app>;
+    /// A kind handed to the app named from now on, if it is one that could.
+    set-default-app: func(kind: string, app: string);
+
     /// None without a modem, or while it is on no network.
     get-mobile-network: func() -> option<mobile-network>;
 
@@ -1228,6 +1245,12 @@ interface words {
 
 /// Another app opened with something for it, as Android's intents give
 /// one: Contacts opens Messages at a contact's number. Every app may.
+///
+/// What an app's manifest says it opens is handed to it so, when it is the
+/// one chosen for it in Settings: to one that opens "web", the address of a
+/// link tapped (an a element whose href is http: or https:) in any app; to
+/// one that opens "messages", the number an app opens "messages" with; one
+/// that opens "camera" is opened with nothing.
 interface launch {
     /// The app named (its manifest's name: "messages") opened with
     /// argument, which it reads with argument once it runs; after this

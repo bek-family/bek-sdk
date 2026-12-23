@@ -201,10 +201,15 @@ impl Session {
         self.app.as_ref().is_some_and(|app| app.wants_update(now))
     }
 
-    /// The app updated if it has something to answer, and its page drawn.
+    /// The app updated if it has something to answer, a link of its to the
+    /// web tapped said, and its page drawn.
     pub fn settle(&mut self) {
         if self.app.as_ref().is_some_and(|app| app.wants_update(Instant::now())) {
             self.update();
+        }
+        if let Some(link) = self.app.as_mut().and_then(App::take_link) {
+            let said = format!("a link to {link} was tapped (the preview opens no browser)");
+            self.log.push(Source::Preview, said);
         }
         self.draw();
     }

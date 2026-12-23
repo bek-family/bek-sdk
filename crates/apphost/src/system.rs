@@ -81,6 +81,8 @@ pub struct System {
     pub memory_use: Option<MemoryUse>,
     /// The apps on the phone, for Settings' Apps.
     pub apps: Vec<AppInfo>,
+    /// The kinds they open for each other, and the one that opens each.
+    pub default_apps: Vec<DefaultApp>,
     /// The Wi-Fi networks the phone keeps, and the one it is joined to, as
     /// it was looked at last.
     pub wifi_saved: Vec<WifiSaved>,
@@ -457,6 +459,15 @@ pub struct AppInfo {
     pub icon: Option<std::sync::Arc<[u8]>>,
 }
 
+/// What is handed over to another app: its kind, of `Manifest::KINDS`; and
+/// the app it opens in, of those on the phone that can, by their names.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct DefaultApp {
+    pub kind: String,
+    pub app: String,
+    pub able: Vec<String>,
+}
+
 /// The phone's switches, each none on a phone without what it turns on.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Switches {
@@ -760,6 +771,11 @@ pub enum SystemAsk {
     },
     /// The internet shared with the computer on the cable, or no more.
     TurnTethering(bool),
+    /// What is of the kind opened in the app named from now on.
+    SetDefaultApp {
+        kind: String,
+        app: String,
+    },
     /// The networks about scanned for.
     ScanNetworks,
     /// The network of a code chosen; empty, any the modem finds.
@@ -802,6 +818,7 @@ const MAX_NAME: usize = 32;
 const MAX_PASSPHRASE: usize = 63;
 
 impl Default for System {
+    #[allow(clippy::too_many_lines, reason = "a line for each of its fields")]
     fn default() -> Self {
         Self {
             dark: false,
@@ -834,6 +851,7 @@ impl Default for System {
             storage: None,
             memory_use: None,
             apps: Vec::new(),
+            default_apps: Vec::new(),
             wifi_saved: Vec::new(),
             wifi_details: None,
             data_usage: DataUsage::default(),
@@ -1420,6 +1438,24 @@ impl Host for AppState {
         Ok(())
     }
 
+    fn get_default_apps(&mut self) -> wasmtime::Result<Vec<system::DefaultApp>> {
+        if !self.may("system") {
+            return Ok(Vec::new());
+        }
+        let all = self.context.system.default_apps.iter().cloned();
+        Ok(all
+            .map(|DefaultApp { kind, app, able }| system::DefaultApp { kind, app, able })
+            .collect())
+    }
+
+    fn set_default_app(&mut self, kind: String, app: String) -> wasmtime::Result<()> {
+        let mut all = self.context.system.default_apps.iter();
+        if all.any(|each| each.kind == kind && each.able.contains(&app)) {
+            self.ask_system(SystemAsk::SetDefaultApp { kind, app });
+        }
+        Ok(())
+    }
+
     fn scan_networks(&mut self) -> wasmtime::Result<()> {
         self.ask_system(SystemAsk::ScanNetworks);
         Ok(())
@@ -1794,6 +1830,26 @@ mod tests {
         state.set_screen_lock(LockKind::Password).unwrap();
         assert_eq!(state.requests.screen_lock, Some(LockKind::Password), "the last asked");
         assert_eq!(state.get_screen_lock().unwrap(), LockKind::None, "not set by asking");
+    }
+
+    #[test]
+    fn a_kind_is_handed_only_to_an_app_that_opens_it() {
+        let web = DefaultApp {
+            kind: "web".to_owned(),
+            app: "browser".to_owned(),
+            able: vec!["browser".to_owned(), "surfer".to_owned()],
+        };
+        let asked = |needs: &[&str]| {
+            let mut state = crate::calls::tests::state(needs);
+            state.context.system.default_apps = vec![web.clone()];
+            for (kind, app) in [("web", "notes"), ("camera", "surfer"), ("web", "surfer")] {
+                state.set_default_app(kind.to_owned(), app.to_owned()).unwrap();
+            }
+            (state.get_default_apps().unwrap().len(), state.requests.system)
+        };
+        let surfer = SystemAsk::SetDefaultApp { kind: "web".to_owned(), app: "surfer".to_owned() };
+        assert_eq!(asked(&["system"]), (1, vec![surfer]));
+        assert_eq!(asked(&[]), (0, Vec::new()), "none of its business");
     }
 
     #[test]

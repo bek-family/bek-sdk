@@ -53,7 +53,7 @@ pub use system::{
     TEXT_SIZES, WifiDetails, WifiSaved,
 };
 pub use system::{
-    AnimationSpeed, AppInfo, BATTERY_STYLES, Battery, BatteryHealth, Charger, Charging,
+    AnimationSpeed, AppInfo, BATTERY_STYLES, Battery, BatteryHealth, Charger, Charging, DefaultApp,
     FoundNetwork, HOLD_DELAYS, HOTSPOT_BANDS, HOTSPOT_LIMIT_DOES, Hotspot, HotspotSetup,
     JoinedDevice, KEYBOARDS, LocalTime, MEMORY_EXTENSIONS, MemoryUse, MobileNetwork, NetworkChoice,
     Options, Power, SCREEN_TIMEOUTS, StorageUse, Stored, Switch, Switches, System, SystemAsk,
@@ -384,6 +384,14 @@ impl App {
     /// What it asked the app it opens be opened with (`launch`), if it did.
     pub fn take_open_argument(&mut self) -> Option<String> {
         self.store.data_mut().requests.open_argument.take()
+    }
+
+    /// The address of the link to the web tapped on its page since it was
+    /// last asked, for the device's browser; a link to anything else goes
+    /// nowhere.
+    pub fn take_link(&mut self) -> Option<String> {
+        let tapped = self.store.data_mut().document.take_pending_open()?;
+        launch::is_web(&tapped).then_some(tapped)
     }
 
     /// It opened by another app with `argument`, which it reads once; an

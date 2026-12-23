@@ -9,6 +9,7 @@
 //! version = "1.0.0"
 //! needs = ["files"]
 //! network = ["https://api.example.com"]
+//! opens = ["web"]
 //!
 //! [title]
 //! en = "Calculator"
@@ -23,6 +24,10 @@ use std::collections::BTreeMap;
 use bek_manifest::{Permission, SignedBy, Translation};
 use serde::Deserialize;
 
+/// What a kind an app opens is packed as: a permission of this and its
+/// name, which a phone that knows of no kinds passes over.
+const OPENS: &str = "opens:";
+
 /// A `manifest.toml`, as it is written.
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -35,6 +40,8 @@ struct Written {
     needs: Vec<String>,
     #[serde(default)]
     network: Vec<String>,
+    #[serde(default)]
+    opens: Vec<String>,
     #[serde(default)]
     title: BTreeMap<String, String>,
     #[serde(default)]
@@ -55,6 +62,8 @@ pub struct Manifest {
     pub needs: Vec<String>,
     /// The origins it may reach over the network: `https://api.example.com`.
     pub network: Vec<String>,
+    /// What it can open for other apps, of [`Manifest::KINDS`].
+    pub opens: Vec<String>,
     /// Its title and what it is about, in each language it has them in;
     /// `""` is the default, English.
     titles: BTreeMap<String, String>,
@@ -64,20 +73,30 @@ pub struct Manifest {
 impl Manifest {
     /// The file an app's manifest is written in, in its folder.
     pub const FILE: &str = "manifest.toml";
+    /// What an app may open for others, as its `opens` says: a link to the
+    /// web tapped in one of them, a message to a number to be written, and
+    /// the camera the phone itself opens. Settings has the person choose
+    /// among the apps that open the same.
+    pub const KINDS: [&str; 3] = ["web", "messages", "camera"];
 
     /// A `manifest.toml` read.
     ///
     /// # Errors
     ///
     /// When it is not TOML, lacks a name or a version, has a field no
-    /// manifest has, or a name that is not lowercase letters, digits and
-    /// dashes.
+    /// manifest has, a kind in `opens` that is none of
+    /// [`Manifest::KINDS`], or a name that is not lowercase letters, digits
+    /// and dashes.
     pub fn parse(text: &str) -> Result<Self, String> {
         let written: Written = toml::from_str(text).map_err(|error| error.message().to_owned())?;
         let good = |character: char| character.is_ascii_lowercase() || character.is_ascii_digit();
         let name = &written.name;
         if name.is_empty() || !name.chars().all(|character| good(character) || character == '-') {
             return Err(format!("\"{name}\" is no app's name: lowercase letters, digits, -"));
+        }
+        if let Some(kind) = written.opens.iter().find(|kind| !Self::KINDS.contains(&kind.as_str()))
+        {
+            return Err(format!("\"{kind}\" is nothing an app opens: {}", Self::KINDS.join(", ")));
         }
         let english = |texts: BTreeMap<String, String>| {
             let named = |(language, text): (String, String)| {
@@ -91,6 +110,7 @@ impl Manifest {
             publisher: written.publisher,
             needs: written.needs,
             network: written.network,
+            opens: written.opens,
             titles: english(written.title),
             abouts: english(written.about),
         })
@@ -120,11 +140,18 @@ impl Manifest {
         self.needs.iter().any(|need| need == what)
     }
 
+    /// Whether it can open `kind` for other apps, of [`Manifest::KINDS`].
+    #[must_use]
+    pub fn opens(&self, kind: &str) -> bool {
+        self.opens.iter().any(|each| each == kind)
+    }
+
     /// As its package's `bek-manifest` section holds it.
     #[must_use]
     pub fn packed(&self) -> bek_manifest::Manifest {
+        let opens = self.opens.iter().map(|kind| [OPENS, kind].concat());
         let mut permissions: Vec<Permission> =
-            self.needs.iter().cloned().map(Permission::Named).collect();
+            self.needs.iter().cloned().chain(opens).map(Permission::Named).collect();
         if !self.network.is_empty() {
             permissions.push(Permission::Network { network: self.network.clone() });
         }
@@ -166,12 +193,16 @@ impl Manifest {
     /// The manifest a package's section holds, `publisher` having signed it.
     #[must_use]
     pub fn unpacked(packed: bek_manifest::Manifest, publisher: String) -> Self {
+        let named: Vec<&str> = packed.permissions.iter().filter_map(named).collect();
+        let kinds = named.iter().filter_map(|named| named.strip_prefix(OPENS));
+        let needs = named.iter().filter(|named| !named.starts_with(OPENS));
         let mut manifest = Self {
             name: packed.name,
             version: packed.version,
             publisher,
             network: packed.permissions.iter().flat_map(network_of).collect(),
-            needs: packed.permissions.iter().filter_map(named).collect(),
+            opens: kinds.map(str::to_owned).collect(),
+            needs: needs.map(|need| (*need).to_owned()).collect(),
             ..Self::default()
         };
         let texts = |default: String, of: fn(&Translation) -> &String| {
@@ -188,9 +219,9 @@ impl Manifest {
     }
 }
 
-fn named(permission: &Permission) -> Option<String> {
+fn named(permission: &Permission) -> Option<&str> {
     match permission {
-        Permission::Named(name) => Some(name.clone()),
+        Permission::Named(name) => Some(name),
         Permission::Network { .. } => None,
     }
 }
@@ -239,6 +270,7 @@ en = "Add numbers"
         let manifest = Manifest::parse(
             "name = 'calculator'\nversion = '2'\nneeds = ['files', 'notify']\n\
              network = ['https://api.example.com']\n\
+             opens = ['messages', 'web']\n\
              title = { en = 'Calculator', uz = 'Kalkulyator' }\n\
              about = { en = 'Add numbers', ru = 'Складывает числа' }\n",
         )
@@ -248,6 +280,8 @@ en = "Add numbers"
         let key = bek_manifest::Key::from_bytes(&[7; 32]);
         let signed = bek_manifest::sign(&packed, &key).unwrap();
         let read = Manifest::of_component(&signed).unwrap();
+        assert!(read.opens("web") && !read.opens("camera"));
+        assert_eq!(read.needs, ["files", "notify"], "what it opens is no need");
         assert_eq!(read.publisher.len(), 26, "the publisher is the key's: {}", read.publisher);
         assert_eq!(Manifest { publisher: String::new(), ..read }, manifest);
         let mut changed = signed.clone();
@@ -270,6 +304,8 @@ en = "Add numbers"
         assert!(Manifest::parse("name = 'clock'").unwrap_err().contains("version"));
         let unknown = Manifest::parse("name = 'clock'\nversion = '1'\ncolour = 'red'");
         assert!(unknown.unwrap_err().contains("colour"));
+        let kind = Manifest::parse("name = 'clock'\nversion = '1'\nopens = ['doors']");
+        assert!(kind.unwrap_err().contains("web, messages, camera"));
         let name = Manifest::parse("name = 'My Clock'\nversion = '1'").unwrap_err();
         assert!(name.contains("no app's name"), "{name}");
     }

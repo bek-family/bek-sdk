@@ -49,7 +49,7 @@ An app's folder:
 
 | Path | What |
 | --- | --- |
-| `manifest.toml` | Its name, version, what it needs and may reach, its title and what it is about in each language (`crates/package/src/manifest.rs`) |
+| `manifest.toml` | Its name, version, what it needs, may reach and opens for other apps, its title and what it is about in each language (`crates/package/src/manifest.rs`) |
 | `src/` | Its code: its state, its view, its messages |
 | `ui/` | Its own look (`style.css`, in the system's tokens only) and any markup, which its package carries |
 | `i18n/` | Its words, Fluent's `.ftl`: `en.ftl`, `uz.ftl`, `ru.ftl`, each with every word; `bek_sdk::i18n::t("key")` in code, `data-t="key"` in markup |
