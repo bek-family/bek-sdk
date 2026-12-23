@@ -11,6 +11,7 @@ mod edit;
 mod flick;
 mod images;
 mod painter;
+pub mod reading;
 mod ripple;
 mod slide;
 mod text;
