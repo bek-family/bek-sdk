@@ -279,8 +279,8 @@ interface video {
 
 /// The phone's own settings, for its Settings app: the theme, the
 /// screen's brightness, the sound, Do Not Disturb, the language and the
-/// time zone, and the rest of Settings' switches and choices; whether a
-/// screen-lock PIN is set, and the phone's own pad to set it; what the
+/// time zone, and the rest of Settings' switches and choices; how the
+/// screen is locked, and the phone's own pad to change it; what the
 /// phone is, its battery's health and its storage; and its apps, each with
 /// its notifications and needs. Only for an app whose manifest needs
 /// system; another reads the phone's defaults, sees no apps, and changes
@@ -439,11 +439,21 @@ interface system {
     /// A setting changed to value; why not, in words, when it takes no such
     /// value.
     set: func(which: setting, value: string) -> result<_, string>;
-    /// Whether a screen-lock PIN is set.
-    has-pin: func() -> bool;
-    /// The phone's own pad comes up over the app and asks for a new PIN,
-    /// twice; the app is told nothing of it, but has-pin after it.
-    change-pin: func();
+    /// How the screen is locked: not at all, or by a pattern drawn over
+    /// nine dots, a PIN or a password.
+    enum lock-kind {
+        none,
+        pattern,
+        pin,
+        password,
+    }
+    /// The screen lock set.
+    get-screen-lock: func() -> lock-kind;
+    /// A screen lock of kind set, in the place of the one set; none turns
+    /// that off. The phone's own pad comes up over the app: it asks for the
+    /// one set, if there is one, and then for the new one, twice. The app is
+    /// told nothing of it, but get-screen-lock after it.
+    set-screen-lock: func(kind: lock-kind);
     /// What the phone is, a line each: its model, its system, its kernel,
     /// its screen.
     about: func() -> list<tuple<string, string>>;

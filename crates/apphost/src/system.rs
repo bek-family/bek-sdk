@@ -6,6 +6,8 @@ use crate::bindings::bek::phone::system::{self, Host, Setting};
 
 /// How fast the phone's animations run (Settings, Animation speed).
 pub use crate::bindings::bek::phone::system::AnimationSpeed;
+/// How the screen is locked (Settings, Screen lock).
+pub use crate::bindings::bek::phone::system::LockKind;
 /// A switch of the phone's (Settings, the control center).
 pub use crate::bindings::bek::phone::system::Switch;
 use crate::state::AppState;
@@ -31,7 +33,7 @@ pub struct System {
     pub language: String,
     /// As IANA names it: `Asia/Tashkent`.
     pub time_zone: String,
-    pub has_pin: bool,
+    pub screen_lock: LockKind,
     /// What the phone is, a line each: a name and a value.
     pub about: Vec<(String, String)>,
     /// The Wi-Fi networks heard, the strongest first, and what the Wi-Fi
@@ -662,7 +664,7 @@ impl Default for System {
             quiet: false,
             language: "en".to_owned(),
             time_zone: "Asia/Tashkent".to_owned(),
-            has_pin: false,
+            screen_lock: LockKind::None,
             about: Vec::new(),
             wifi_networks: Vec::new(),
             wifi_status: String::new(),
@@ -971,13 +973,13 @@ impl Host for AppState {
         Ok(())
     }
 
-    fn has_pin(&mut self) -> wasmtime::Result<bool> {
-        Ok(self.context.system.has_pin)
+    fn get_screen_lock(&mut self) -> wasmtime::Result<LockKind> {
+        Ok(self.context.system.screen_lock)
     }
 
-    fn change_pin(&mut self) -> wasmtime::Result<()> {
+    fn set_screen_lock(&mut self, kind: LockKind) -> wasmtime::Result<()> {
         if self.may("system") {
-            self.requests.change_pin = true;
+            self.requests.screen_lock = Some(kind);
         }
         Ok(())
     }
@@ -1486,6 +1488,18 @@ mod tests {
         assert!(!LocalTime { hour: 24, ..time }.fits());
         assert!(!LocalTime { year: 1999, ..time }.fits());
         assert!(!LocalTime::default().fits());
+    }
+
+    #[test]
+    fn a_screen_lock_is_asked_for_only_by_an_app_that_needs_system() {
+        let mut state = crate::calls::tests::state(&[]);
+        state.set_screen_lock(LockKind::Pattern).unwrap();
+        assert_eq!(state.requests.screen_lock, None);
+        let mut state = crate::calls::tests::state(&["system"]);
+        state.set_screen_lock(LockKind::Pattern).unwrap();
+        state.set_screen_lock(LockKind::Password).unwrap();
+        assert_eq!(state.requests.screen_lock, Some(LockKind::Password), "the last asked");
+        assert_eq!(state.get_screen_lock().unwrap(), LockKind::None, "not set by asking");
     }
 
     #[test]

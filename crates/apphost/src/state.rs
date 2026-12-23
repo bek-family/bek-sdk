@@ -20,7 +20,7 @@ use crate::own::OwnFiles;
 use crate::pick::{PickAsk, Picks};
 use crate::storage::Storage;
 use crate::store::{StoreAsk, StorePictures, StoreView};
-use crate::system::{System, SystemAsk};
+use crate::system::{LockKind, System, SystemAsk};
 use crate::web::{WebAsk, WebState};
 use crate::words::Words;
 
@@ -97,8 +97,8 @@ pub struct Requests {
     pub notices: Vec<Notice>,
     /// Whether it changed one of the phone's settings (`system`).
     pub system_changed: bool,
-    /// Whether it asked for the phone's pad to set a new PIN.
-    pub change_pin: bool,
+    /// The screen lock it asked for the phone's pad to set.
+    pub screen_lock: Option<LockKind>,
     /// When it asked to be woken, as now-millis counts; 0 for no more.
     pub wake_at: Option<i64>,
     /// What it asked of its alarm, in order.

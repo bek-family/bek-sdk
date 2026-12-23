@@ -388,8 +388,9 @@ impl Session {
         for request in app.take_alarm_requests() {
             self.log.push(Source::App, format!("alarm: {request:?} (the preview rings nothing)"));
         }
-        if app.take_pin_request() {
-            self.log.push(Source::App, "system: the phone's pad asked for a new PIN");
+        if let Some(kind) = app.take_screen_lock_request() {
+            let asked = format!("system: the phone's pad asked for a screen lock: {kind:?}");
+            self.log.push(Source::App, asked);
         }
         if let Err(error) = result {
             self.stop(error.to_string());

@@ -46,7 +46,7 @@ pub use store::{
     Activity, Banner, DeviceKind, Listed, Shelf, Stage, StoreAsk, StoreJob, StorePage,
     StorePicture, StoreShown, StoreView,
 };
-pub use system::{ALARM_TONES, NOTIFICATION_TONES, RINGTONES, ToneKind};
+pub use system::{ALARM_TONES, LockKind, NOTIFICATION_TONES, RINGTONES, ToneKind};
 pub use system::{
     AUTHS, AccessPoint, COLOUR_SCHEMES, COLOUR_TEMPERATURES, CORRECTION_MODES, DISPLAY_SIZES,
     DataUsage, LOCK_NOTIFICATIONS, LOCK_SHORTCUTS, NETWORK_MODES, POWER_TWICE, QUIET_CALLS,
@@ -488,10 +488,10 @@ impl App {
         std::mem::take(&mut state.requests.system_changed).then(|| state.context.system.clone())
     }
 
-    /// Whether it asked for the phone's pad to set a new PIN since it was
-    /// last asked.
-    pub fn take_pin_request(&mut self) -> bool {
-        std::mem::take(&mut self.store.data_mut().requests.change_pin)
+    /// The screen lock it asked for the phone's pad to set since it was
+    /// last asked, if it did.
+    pub fn take_screen_lock_request(&mut self) -> Option<LockKind> {
+        self.store.data_mut().requests.screen_lock.take()
     }
 
     /// When it asked to be woken since it was last asked, as now-millis
