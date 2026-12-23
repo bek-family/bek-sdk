@@ -139,10 +139,9 @@ mod tests {
     #[test]
     fn a_look_is_shown_in_one_picture_that_changes_only_with_it() {
         let mut app = state(&["system"]);
-        let looks = [PhoneLook::Lock, PhoneLook::Home];
-        assert!(
-            looks.map(|look| system::Host::look_picture(&mut app, look, 0).unwrap()) == [None; 2]
-        );
+        for look in [PhoneLook::Lock, PhoneLook::Home] {
+            assert_eq!(system::Host::look_picture(&mut app, look, 0).unwrap(), None);
+        }
         assert_eq!(app.requests.system, [SystemAsk::DrawLooks], "asked for, once");
         app.context.system.looks.lock = Some(picture(2));
         let number = app.show_look(PhoneLook::Lock, 0).expect("a picture");
