@@ -160,6 +160,13 @@ pub const TEXT_SIZES: (u8, u8) = (80, 150);
 pub const COLOUR_SCHEMES: [&str; 3] = ["original", "vivid", "saturated"];
 /// The screen's white (Display, Colour scheme).
 pub const COLOUR_TEMPERATURES: [&str; 3] = ["default", "warm", "cool"];
+/// The tones a call, a notification and an alarm may come with, the
+/// phone's own first; the last, no sound.
+pub const RINGTONES: [&str; 8] =
+    ["rise", "caravan", "brook", "lantern", "swing", "orchard", "starlight", "none"];
+pub const NOTIFICATION_TONES: [&str; 8] =
+    ["chime", "drop", "glass", "knock", "sparrow", "ripple", "echo", "none"];
+pub const ALARM_TONES: [&str; 7] = ["beeps", "dawn", "bells", "pulse", "lark", "march", "none"];
 /// What the power key pressed twice does.
 pub const POWER_TWICE: [&str; 3] = ["none", "camera", "torch"];
 /// What a shortcut of the lock screen's does: nothing, the torch turned,
@@ -188,6 +195,21 @@ pub struct Options {
     pub vibrate_calls: bool,
     pub vibrate_silent: bool,
     pub haptics: bool,
+    /// One of `RINGTONES`, of `NOTIFICATION_TONES` and of `ALARM_TONES`.
+    pub ringtone: String,
+    pub notification_tone: String,
+    pub alarm_tone: String,
+    /// The phone's own sounds: of the dial pad's keys, of taps, of its
+    /// lock, of screenshots and of a charger plugged in.
+    pub dial_tones: bool,
+    pub tap_sounds: bool,
+    pub lock_sound: bool,
+    pub screenshot_sound: bool,
+    pub charger_sound: bool,
+    /// Left and right combined; and how loud each is against the other,
+    /// from the left alone, 0, to the right alone, 100.
+    pub mono_audio: bool,
+    pub audio_balance: u8,
     /// One of `BATTERY_STYLES`.
     pub battery_style: String,
     pub connection_speed: bool,
@@ -256,6 +278,16 @@ impl Default for Options {
             vibrate_calls: true,
             vibrate_silent: false,
             haptics: true,
+            ringtone: RINGTONES[0].to_owned(),
+            notification_tone: NOTIFICATION_TONES[0].to_owned(),
+            alarm_tone: ALARM_TONES[0].to_owned(),
+            dial_tones: true,
+            tap_sounds: false,
+            lock_sound: false,
+            screenshot_sound: false,
+            charger_sound: true,
+            mono_audio: false,
+            audio_balance: 50,
             battery_style: "inside".to_owned(),
             connection_speed: true,
             clock_24: true,
@@ -594,6 +626,24 @@ pub enum SystemAsk {
     ScanNetworks,
     /// The network of a code chosen; empty, any the modem finds.
     ChooseNetwork(String),
+    /// The tone of a kind called so heard once; and the one heard so ended.
+    PreviewTone {
+        kind: ToneKind,
+        name: String,
+    },
+    StopPreview,
+}
+
+/// What a tone to choose is for.
+pub use crate::bindings::bek::phone::system::ToneKind;
+
+/// The names the tones of `kind` have.
+fn tones(kind: ToneKind) -> &'static [&'static str] {
+    match kind {
+        ToneKind::Ringtone => &RINGTONES,
+        ToneKind::Notification => &NOTIFICATION_TONES,
+        ToneKind::Alarm => &ALARM_TONES,
+    }
 }
 
 /// The most asks an app may leave untaken, and the longest name and
@@ -662,6 +712,16 @@ impl System {
             Setting::VibrateCalls => self.options.vibrate_calls.to_string(),
             Setting::VibrateSilent => self.options.vibrate_silent.to_string(),
             Setting::Haptics => self.options.haptics.to_string(),
+            Setting::Ringtone => self.options.ringtone.clone(),
+            Setting::NotificationTone => self.options.notification_tone.clone(),
+            Setting::AlarmTone => self.options.alarm_tone.clone(),
+            Setting::DialTones => self.options.dial_tones.to_string(),
+            Setting::TapSounds => self.options.tap_sounds.to_string(),
+            Setting::LockSound => self.options.lock_sound.to_string(),
+            Setting::ScreenshotSound => self.options.screenshot_sound.to_string(),
+            Setting::ChargerSound => self.options.charger_sound.to_string(),
+            Setting::MonoAudio => self.options.mono_audio.to_string(),
+            Setting::AudioBalance => self.options.audio_balance.to_string(),
             Setting::BatteryStyle => self.options.battery_style.clone(),
             Setting::ConnectionSpeed => self.options.connection_speed.to_string(),
             Setting::Clock24 => self.options.clock_24.to_string(),
@@ -734,6 +794,18 @@ impl Options {
             Setting::VibrateCalls => self.vibrate_calls = flag(value)?,
             Setting::VibrateSilent => self.vibrate_silent = flag(value)?,
             Setting::Haptics => self.haptics = flag(value)?,
+            Setting::Ringtone => self.ringtone = one_of(value, &RINGTONES)?,
+            Setting::NotificationTone => {
+                self.notification_tone = one_of(value, &NOTIFICATION_TONES)?;
+            }
+            Setting::AlarmTone => self.alarm_tone = one_of(value, &ALARM_TONES)?,
+            Setting::DialTones => self.dial_tones = flag(value)?,
+            Setting::TapSounds => self.tap_sounds = flag(value)?,
+            Setting::LockSound => self.lock_sound = flag(value)?,
+            Setting::ScreenshotSound => self.screenshot_sound = flag(value)?,
+            Setting::ChargerSound => self.charger_sound = flag(value)?,
+            Setting::MonoAudio => self.mono_audio = flag(value)?,
+            Setting::AudioBalance => self.audio_balance = percent(value, 0)?,
             Setting::BatteryStyle => self.battery_style = one_of(value, &BATTERY_STYLES)?,
             Setting::ConnectionSpeed => self.connection_speed = flag(value)?,
             Setting::Clock24 => self.clock_24 = flag(value)?,
@@ -1327,6 +1399,18 @@ impl Host for AppState {
         Ok(system::Wellbeing { days, unlocks, notifications, apps })
     }
 
+    fn preview_tone(&mut self, kind: ToneKind, name: String) -> wasmtime::Result<()> {
+        if tones(kind).contains(&name.as_str()) {
+            self.ask_system(SystemAsk::PreviewTone { kind, name });
+        }
+        Ok(())
+    }
+
+    fn stop_preview(&mut self) -> wasmtime::Result<()> {
+        self.ask_system(SystemAsk::StopPreview);
+        Ok(())
+    }
+
     fn stop_app(&mut self, name: String) -> wasmtime::Result<()> {
         if self.knows_app(&name) {
             self.ask_system(SystemAsk::StopApp(name));
@@ -1428,6 +1512,25 @@ mod tests {
         assert!(system.set(Setting::HoldDelay, "long").is_ok());
         assert!(system.set(Setting::Haptics, "false").is_ok());
         assert_eq!(system.get(Setting::Haptics), "false");
+    }
+
+    #[test]
+    fn the_sounds_are_the_phones_own_and_their_balance_a_percent() {
+        let mut system = System::default();
+        assert_eq!(system.get(Setting::Ringtone), "rise");
+        assert!(system.set(Setting::Ringtone, "caravan").is_ok());
+        assert!(system.set(Setting::Ringtone, "chime").is_err(), "a notification's");
+        assert!(system.set(Setting::NotificationTone, "none").is_ok());
+        assert!(system.set(Setting::AlarmTone, "").is_err());
+        assert_eq!(system.get(Setting::DialTones), "true");
+        assert!(system.set(Setting::TapSounds, "true").is_ok());
+        assert_eq!(system.get(Setting::AudioBalance), "50");
+        assert!(system.set(Setting::AudioBalance, "0").is_ok());
+        assert!(system.set(Setting::AudioBalance, "101").is_err());
+        assert!(system.set(Setting::MonoAudio, "both").is_err());
+        for kind in [ToneKind::Ringtone, ToneKind::Notification, ToneKind::Alarm] {
+            assert_eq!(tones(kind).last(), Some(&"none"));
+        }
     }
 
     #[test]

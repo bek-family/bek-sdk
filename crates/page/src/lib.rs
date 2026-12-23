@@ -22,7 +22,7 @@ pub use drag::{Drag, Way};
 pub use edit::{Ability, Action, BLINK, Editor, Erase, Motion};
 pub use flick::Flick;
 pub use images::Images;
-pub use ripple::Ripple;
+pub use ripple::{Ripple, control_at};
 
 use bek_dom::css::Env;
 use bek_dom::style::Position;

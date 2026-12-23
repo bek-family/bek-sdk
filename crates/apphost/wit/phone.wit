@@ -314,6 +314,31 @@ interface system {
         /// A touch felt: the phone ticks under a press and a key: "true" or
         /// "false".
         haptics,
+        /// The tone a call rings with: "none", or "rise", "caravan",
+        /// "brook", "lantern", "swing", "orchard" or "starlight".
+        ringtone,
+        /// The sound a notification comes with: "none", or "chime", "drop",
+        /// "glass", "knock", "sparrow", "ripple" or "echo".
+        notification-tone,
+        /// The tone an alarm rings with: "none" (it only buzzes), or
+        /// "beeps", "dawn", "bells", "pulse", "lark" or "march".
+        alarm-tone,
+        /// The phone's own sounds, each "true" or "false": as a key of the
+        /// dial pad is pressed, at a tap, as the phone locks, at a
+        /// screenshot, and as a charger is plugged in. They are as loud as
+        /// the ringtone, and not heard while the phone is muted or in Do
+        /// Not Disturb.
+        dial-tones,
+        tap-sounds,
+        lock-sound,
+        screenshot-sound,
+        charger-sound,
+        /// The left and the right of what the speakers play combined, the
+        /// same from both: "true" or "false".
+        mono-audio,
+        /// How loud the speakers are against each other: "0" (the left
+        /// alone) to "100" (the right alone), "50" both alike.
+        audio-balance,
         /// The status bar's battery: "graphical" (no number), "inside" (its
         /// percent in the icon) or "beside" (its percent after it).
         battery-style,
@@ -745,6 +770,22 @@ interface system {
     }
 
     get-wellbeing: func() -> wellbeing;
+
+    /// What of the phone's a tone to choose is for: its calls
+    /// ("ringtone"), its notifications ("notification-tone") or its alarms
+    /// ("alarm-tone").
+    enum tone-kind {
+        ringtone,
+        notification,
+        alarm,
+    }
+
+    /// The tone called name, of those the setting of its kind takes, heard
+    /// once, as loud as its kind is, in the place of one still heard so;
+    /// "none" only ends that one. Muted, the phone plays an alarm's alone.
+    preview-tone: func(kind: tone-kind, name: string);
+    /// The tone heard so ended; the phone ends it too as the app is left.
+    stop-preview: func();
 
     /// What the phone's storage holds, by kind.
     enum stored {

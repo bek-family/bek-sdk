@@ -55,8 +55,7 @@ impl Ripple {
         at: (f32, f32),
         now: Instant,
     ) -> Option<Self> {
-        let under = crate::element_at(document, viewport, fonts, at)?;
-        let control = control_of(document, under)?;
+        let control = control_at(document, viewport, fonts, at)?;
         Some(Self { control, from: at, began: now, ends: Ends::ByItself })
     }
 
@@ -181,6 +180,18 @@ fn corners_of(document: &Document, id: NodeId, rect: Rect, viewport: Viewport) -
     })
 }
 
+/// The element that takes a tap at `at` on the screen, as its ripple is
+/// on; none on a field, or where nothing takes it.
+pub fn control_at(
+    document: &mut Document,
+    viewport: Viewport,
+    fonts: &mut Fonts,
+    at: (f32, f32),
+) -> Option<NodeId> {
+    let under = crate::element_at(document, viewport, fonts, at)?;
+    control_of(document, under)
+}
+
 /// The element that takes a tap on `under`: the row of a switch, which is
 /// its label; or it, or the nearest one around it that listens for clicks
 /// or is a control (a button, a link, a check box, a choice); none when a
@@ -252,6 +263,16 @@ mod tests {
         assert!(middle.red < 0xFF, "darker where the finger was: {middle:?}");
         assert_eq!(canvas.pixel(1, 1), Some(Color::WHITE), "the rounded corner is not");
         assert!(ripple.showing(now + LASTS / 2) && !ripple.showing(now + LASTS));
+    }
+
+    #[test]
+    fn a_tap_is_taken_by_the_button_around_its_words_and_not_by_a_field() {
+        let mut document = page();
+        drawn(&mut document);
+        let mut taken = |at| control_at(&mut document, viewport(), &mut Fonts::new(), at);
+        let (button, field) = (taken((100.0, 30.0)), taken((100.0, 80.0)));
+        assert_eq!(button, document.element_by_id("go"));
+        assert_eq!(field, None);
     }
 
     #[test]

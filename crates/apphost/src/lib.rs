@@ -46,6 +46,7 @@ pub use store::{
     Activity, Banner, DeviceKind, Listed, Shelf, Stage, StoreAsk, StoreJob, StorePage,
     StorePicture, StoreShown, StoreView,
 };
+pub use system::{ALARM_TONES, NOTIFICATION_TONES, RINGTONES, ToneKind};
 pub use system::{
     AUTHS, AccessPoint, COLOUR_SCHEMES, COLOUR_TEMPERATURES, CORRECTION_MODES, DISPLAY_SIZES,
     DataUsage, LOCK_NOTIFICATIONS, LOCK_SHORTCUTS, NETWORK_MODES, POWER_TWICE, QUIET_CALLS,
