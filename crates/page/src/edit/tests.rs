@@ -3,7 +3,7 @@ use std::time::{Duration, Instant};
 use bek_dom::{Document, NodeId, ROOT};
 use render::{Canvas, Fonts, Rect};
 
-use super::{Action, BLINK, Editor, Erase, Motion};
+use super::{Action, BLINK, Editor, End, Ends, Erase, Motion};
 use crate::{Images, Viewport, draw_editing};
 
 /// A page of fields, one under another, each 200 pixels wide.
@@ -65,6 +65,20 @@ impl Page {
 
     fn value(&self, name: &str) -> String {
         self.document.value(self.id(name))
+    }
+
+    fn ends(&mut self) -> Ends {
+        self.editor.ends((&self.document, Self::viewport(), &mut self.fonts)).unwrap()
+    }
+
+    /// The end of the selection taken, or else the caret, moved by a finger.
+    fn finger(&mut self, taken: bool, at: (f32, f32)) -> bool {
+        let parts = (&self.document, Self::viewport(), &mut self.fonts);
+        if taken {
+            self.editor.stretch(parts, at, self.now)
+        } else {
+            self.editor.carry(parts, at, self.now)
+        }
     }
 
     fn press(&mut self, at: (f32, f32), count: u32) -> bool {
@@ -305,4 +319,49 @@ fn a_menus_click_keeps_what_is_selected_under_it() {
     assert_eq!(page.editor.selection(), (0, 0), "else the caret goes there");
     let parts = (&mut page.document, Page::viewport(), &mut page.fonts);
     assert!(!page.editor.context(parts, (300.0, 500.0), page.now), "off the fields");
+}
+
+#[test]
+fn a_finger_takes_either_end_of_the_selection_and_never_empties_it() {
+    let mut page = Page::new();
+    page.focus("name");
+    page.typed("salom dunyo bek");
+    let line = page.ends();
+    assert_eq!(line.start, line.end, "the caret");
+    let y = line.start.center_y();
+    assert!(line.field.contains(line.start.x, y) && line.start.height > 12.0);
+    // The word in the middle, held.
+    page.go(Motion::WordLeft, false);
+    page.go(Motion::Left, false);
+    let inside = page.ends().start.x;
+    page.draw();
+    assert!(page.press((inside - 2.0, y), 2));
+    assert_eq!(page.editor.selection(), (6, 11));
+    let Ends { start, end, .. } = page.ends();
+    assert!(start.x < inside && end.x > start.x + 20.0);
+    page.editor.take(End::Start);
+    assert!(page.finger(true, (0.0, y)));
+    assert_eq!(page.editor.selection(), (0, 11));
+    assert!(!page.finger(true, (end.x, y)), "not onto its other end");
+    assert!(page.finger(true, (390.0, y)), "past it");
+    assert_eq!(page.editor.selection(), (11, 15));
+    page.editor.take(End::End);
+    assert!(page.finger(true, (0.0, y)));
+    assert_eq!(page.editor.selection(), (0, 11));
+    assert!(page.editor.let_go(page.now) && !page.editor.let_go(page.now));
+    assert_eq!(page.editor.selection(), (11, 11));
+    assert!(page.finger(false, (start.x, y)));
+    assert_eq!(page.editor.selection(), (6, 6), "the caret carried");
+}
+
+#[test]
+fn a_selections_ends_are_on_their_lines_and_go_with_what_is_scrolled() {
+    let mut page = Page::new();
+    page.focus("notes");
+    page.typed("bir\nikki\nuch\ntoʻrt\nbesh\nolti\nyetti\nsakkiz");
+    page.act(Action::SelectAll);
+    page.draw();
+    let Ends { start, end, field } = page.ends();
+    assert!(end.y > start.y + 100.0 && end.bottom() <= field.bottom() + 1.0);
+    assert!(start.bottom() < field.y, "its start is scrolled out of sight");
 }

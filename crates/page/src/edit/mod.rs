@@ -16,7 +16,7 @@ mod motion;
 use std::time::{Duration, Instant};
 
 use bek_dom::{Document, NodeId};
-use render::Fonts;
+use render::{Fonts, Rect};
 
 pub(crate) use field::{Field, HIDDEN, byte_of, caret_box, char_of, shown};
 pub use motion::{Erase, Motion};
@@ -52,6 +52,25 @@ pub enum Ability {
     Copy,
     Paste,
     SelectAll,
+}
+
+/// Where on the screen the ends of the selection are, for a finger to take
+/// one by its handle.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Ends {
+    /// The caret as it is, or would be, at its start and at its end, both
+    /// where the caret is with nothing selected: a line of no width.
+    pub start: Rect,
+    pub end: Rect,
+    /// The field's text's box: an end out of it is scrolled out of sight.
+    pub field: Rect,
+}
+
+/// An end of the selection.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum End {
+    Start,
+    End,
 }
 
 /// The field in focus, its caret and what is selected in it.
@@ -219,11 +238,11 @@ impl Editor {
         let Some(field) = Field::of(document, id) else {
             return true;
         };
-        let place = self.place_at(&field, fonts, (x, y));
+        let (place, character) = self.found_at(&field, fonts, (x, y));
         match count {
             0 | 1 => self.move_to(place, extend, now),
             2 => {
-                let (from, to) = motion::word_around(&self.value, place, field.password);
+                let (from, to) = motion::word_around(&self.value, character, field.password);
                 (self.anchor, self.caret) = (from, to);
                 self.moved = now;
                 true
@@ -280,11 +299,87 @@ impl Editor {
         at: (f32, f32),
         now: Instant,
     ) -> bool {
-        let Some(field) = self.field.and_then(|id| Field::of(document, id)) else {
+        let place = self.place_on_screen((document, viewport, fonts), at);
+        place.is_some_and(|place| self.move_to(place, true, now))
+    }
+
+    /// Where the selection's ends are on the screen, by the page's last
+    /// layout; none, with no field in focus.
+    pub fn ends(
+        &self,
+        (document, viewport, fonts): (&Document, Viewport, &mut Fonts),
+    ) -> Option<Ends> {
+        let field = Field::of(document, self.field?)?;
+        let paragraph = field.on_page(fonts, &self.value);
+        let text = shown(&self.value, field.password);
+        let line = paragraph.caret(0).height;
+        let left = field.rect.x - self.scroll.0;
+        let top = field.rect.y + field.first_line(field.rect.h, line) - self.scroll.1;
+        let (scale, screen) = (viewport.factor(), viewport.rect);
+        let on_screen = |x: f32, y: f32, width: f32, height: f32| {
+            Rect::new(screen.x + x * scale, screen.y + y * scale, width * scale, height * scale)
+        };
+        let at = |index: usize| {
+            let place = paragraph.caret(byte_of(&text, index));
+            let (down, height) = caret_box(place, field.font.size);
+            on_screen(left + place.x, top + down, 0.0, height)
+        };
+        let (from, to) = self.selection();
+        let box_ = &field.rect;
+        let field = on_screen(box_.x, box_.y, box_.w, box_.h);
+        Some(Ends { start: at(from), end: at(to), field })
+    }
+
+    /// The selection taken by its `end`, which then goes with a finger
+    /// ([`Editor::stretch`]), the other staying.
+    pub fn take(&mut self, end: End) {
+        let (from, to) = self.selection();
+        (self.anchor, self.caret) = if end == End::Start { (to, from) } else { (from, to) };
+    }
+
+    /// The end of the selection taken put at `at` on the screen, on its
+    /// other's other side if it is past it, but not on it: something stays
+    /// selected. Whether it moved.
+    pub fn stretch(
+        &mut self,
+        (document, viewport, fonts): (&Document, Viewport, &mut Fonts),
+        at: (f32, f32),
+        now: Instant,
+    ) -> bool {
+        let Some(place) = self.place_on_screen((document, viewport, fonts), at) else {
             return false;
         };
-        let place = self.place_at(&field, fonts, viewport.to_page(at.0, at.1));
-        self.move_to(place, true, now)
+        place != self.anchor && self.move_to(place, true, now)
+    }
+
+    /// The caret put at `at` on the screen, wherever that is of its field:
+    /// carried there by a finger. Whether it moved.
+    pub fn carry(
+        &mut self,
+        (document, viewport, fonts): (&Document, Viewport, &mut Fonts),
+        at: (f32, f32),
+        now: Instant,
+    ) -> bool {
+        let place = self.place_on_screen((document, viewport, fonts), at);
+        place.is_some_and(|place| self.move_to(place, false, now))
+    }
+
+    /// Nothing selected any more, the caret where the selection ended.
+    /// Whether anything was.
+    pub fn let_go(&mut self, now: Instant) -> bool {
+        let (from, to) = self.selection();
+        from != to && self.move_to(to, false, now)
+    }
+
+    /// The character of the field in focus that `at` of the screen is
+    /// before.
+    fn place_on_screen(
+        &self,
+        (document, viewport, fonts): (&Document, Viewport, &mut Fonts),
+        at: (f32, f32),
+    ) -> Option<usize> {
+        let field = Field::of(document, self.field?)?;
+        Some(self.place_at(&field, fonts, viewport.to_page(at.0, at.1)))
     }
 
     /// Whether the caret shows now: steadily for a while after it moved,
@@ -334,14 +429,23 @@ impl Editor {
     }
 
     /// The character a click at (`x`, `y`) on the page lands before.
-    fn place_at(&self, field: &Field, fonts: &mut Fonts, (x, y): (f32, f32)) -> usize {
+    fn place_at(&self, field: &Field, fonts: &mut Fonts, at: (f32, f32)) -> usize {
+        self.found_at(field, fonts, at).0
+    }
+
+    /// The character a click at (`x`, `y`) on the page lands before, the
+    /// nearer side of the one it is on; and that one.
+    fn found_at(&self, field: &Field, fonts: &mut Fonts, (x, y): (f32, f32)) -> (usize, usize) {
         let paragraph = field.on_page(fonts, &self.value);
         let line = paragraph.caret(0).height;
         let left = x - field.rect.x + self.scroll.0;
         let top = field.rect.y + field.first_line(field.rect.h, line) - self.scroll.1;
         let down = if field.multiline { y - top } else { line / 2.0 };
         let shown = shown(&self.value, field.password);
-        char_of(&shown, paragraph.offset_at(left, down))
+        let byte = paragraph.offset_at(left, down);
+        let place = char_of(&shown, byte);
+        let past = paragraph.caret(byte).x > left;
+        (place, if past { place.saturating_sub(1) } else { place })
     }
 
     /// What is selected given way to `text`, as far as `maxlength` lets
