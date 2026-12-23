@@ -1132,6 +1132,95 @@ interface system {
     install-certificate: func(file: string);
     /// The one of this SHA-256 trusted no more.
     delete-certificate: func(sha256: string);
+
+    /// How the phone's VPN goes.
+    enum vpn-standing {
+        off,
+        /// It is on, and which one it is stays locked away until the phone
+        /// is unlocked.
+        locked,
+        /// The phone is on no network.
+        no-network,
+        /// Its server has not answered yet.
+        connecting,
+        connected,
+        /// Its server does not answer, or no more.
+        unanswered,
+        /// Its server's name has no address any name server knows.
+        no-server,
+        /// The phone's kernel has no VPNs.
+        unsupported,
+        /// The phone could not put it up.
+        refused,
+    }
+
+    /// A VPN (WireGuard) the person gave the phone. Its keys are told no
+    /// one.
+    record vpn {
+        /// What it is told from the others by.
+        id: u32,
+        name: string,
+        /// Its servers, by name or address, each with its port
+        /// ("vpn.example.com:51820").
+        servers: list<string>,
+        /// The phone's addresses in it, and its name servers, as it says
+        /// them; those the phone asks through it, when it says none.
+        addresses: list<string>,
+        dns: list<string>,
+        own-dns: bool,
+        /// Whether it takes all the phone sends to the internet, or only
+        /// what is for these networks.
+        whole: bool,
+        networks: list<string>,
+        /// Whether IPv6 goes through it; a whole one that does not take it
+        /// keeps it from going out at all.
+        ipv6: bool,
+    }
+
+    /// The phone's VPNs, and the one that is on.
+    record vpns {
+        on: bool,
+        /// Whether nothing is to leave the phone but through it, whether it
+        /// is connected or not.
+        always: bool,
+        /// The one that is on, or is turned on next.
+        chosen: option<u32>,
+        standing: vpn-standing,
+        /// When its server last answered, in milliseconds since 1970; and
+        /// the bytes that came through it and went, since it was turned on.
+        answered: option<s64>,
+        received: u64,
+        sent: u64,
+        /// All of them, by their names.
+        kept: list<vpn>,
+        /// The shared files found that may be one's, by their paths
+        /// ("Download/home.conf").
+        files: list<string>,
+        /// Why the last one given was not taken, for the person to read;
+        /// empty when it was.
+        refused: string,
+    }
+
+    get-vpns: func() -> vpns;
+    /// The one chosen turned on, or off; not off while it is to be always.
+    turn-vpn: func(on: bool);
+    /// Nothing to leave the phone but through the one chosen, from now on,
+    /// also after the phone starts again; or as before. Only one that takes
+    /// all the phone sends can be so; it is turned on with it.
+    set-vpn-always: func(always: bool);
+    choose-vpn: func(id: u32);
+    /// The files looked for again among those the person sees, that may be
+    /// a VPN's by how their names end: .conf.
+    find-vpn-files: func();
+    /// The VPN in one of them kept, under the file's name; and one given as
+    /// such a file's text, what `wg-quick` reads; by-field if the person
+    /// filled in its fields and sees no lines. `refused` says why, when it
+    /// is not kept. The first one kept is chosen.
+    add-vpn-file: func(file: string);
+    add-vpn: func(name: string, config: string, by-field: bool);
+    /// One forgotten, with its keys, once the person says yes on the
+    /// phone's own sheet; turned off first, if it is on.
+    delete-vpn: func(id: u32);
 }
 
 /// The phone's store, for its Store app: what the phone's repository

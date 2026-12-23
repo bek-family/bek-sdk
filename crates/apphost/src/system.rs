@@ -14,6 +14,7 @@ pub use crate::bindings::bek::phone::system::Switch;
 pub use crate::bindings::bek::phone::system::{DnsMode, DnsStanding};
 use crate::emergency::{self, EmergencyContact, Medical};
 use crate::state::AppState;
+use crate::vpn::{VpnAsk, Vpns};
 
 /// The languages the phone speaks.
 const LANGUAGES: [&str; 3] = ["en", "uz", "ru"];
@@ -105,6 +106,8 @@ pub struct System {
     pub private_dns: PrivateDns,
     /// The person's own certificates.
     pub certificates: Certificates,
+    /// The person's VPNs.
+    pub vpns: Vpns,
 }
 
 /// A Wi-Fi network the phone keeps.
@@ -824,6 +827,8 @@ pub enum SystemAsk {
     FindCertificateFiles,
     InstallCertificate(String),
     DeleteCertificate(String),
+    /// What is asked of the VPNs.
+    Vpn(VpnAsk),
 }
 
 /// What a tone to choose is for.
@@ -898,6 +903,7 @@ impl Default for System {
             access_point: None,
             private_dns: PrivateDns::default(),
             certificates: Certificates::default(),
+            vpns: Vpns::default(),
         }
     }
 }
@@ -1808,6 +1814,45 @@ impl Host for AppState {
         Ok(())
     }
 
+    fn get_vpns(&mut self) -> wasmtime::Result<system::Vpns> {
+        Ok(self.vpns())
+    }
+
+    fn turn_vpn(&mut self, on: bool) -> wasmtime::Result<()> {
+        self.ask_vpn(VpnAsk::Turn(on));
+        Ok(())
+    }
+
+    fn set_vpn_always(&mut self, always: bool) -> wasmtime::Result<()> {
+        self.ask_vpn(VpnAsk::Always(always));
+        Ok(())
+    }
+
+    fn choose_vpn(&mut self, id: u32) -> wasmtime::Result<()> {
+        self.ask_vpn(VpnAsk::Choose(id));
+        Ok(())
+    }
+
+    fn find_vpn_files(&mut self) -> wasmtime::Result<()> {
+        self.ask_vpn(VpnAsk::FindFiles);
+        Ok(())
+    }
+
+    fn add_vpn_file(&mut self, file: String) -> wasmtime::Result<()> {
+        self.ask_vpn(VpnAsk::AddFile(file));
+        Ok(())
+    }
+
+    fn add_vpn(&mut self, name: String, config: String, by_field: bool) -> wasmtime::Result<()> {
+        self.add_vpn_text(&name, config, by_field);
+        Ok(())
+    }
+
+    fn delete_vpn(&mut self, id: u32) -> wasmtime::Result<()> {
+        self.ask_vpn(VpnAsk::Delete(id));
+        Ok(())
+    }
+
     fn stop_app(&mut self, name: String) -> wasmtime::Result<()> {
         if self.knows_app(&name) {
             self.ask_system(SystemAsk::StopApp(name));
@@ -1833,7 +1878,7 @@ impl Host for AppState {
 }
 
 impl AppState {
-    fn ask_system(&mut self, ask: SystemAsk) {
+    pub(crate) fn ask_system(&mut self, ask: SystemAsk) {
         if self.may("system") && self.requests.system.len() < MAX_ASKS {
             self.requests.system.push(ask);
         }

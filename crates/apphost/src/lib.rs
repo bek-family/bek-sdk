@@ -21,6 +21,7 @@ mod storage;
 mod store;
 mod store_index;
 mod system;
+mod vpn;
 mod web;
 mod words;
 
@@ -63,6 +64,7 @@ pub use system::{
 };
 pub use system::{AppBatteryUsage, AppDataUsage};
 pub use system::{Certificate, Certificates, DnsMode, DnsStanding, PrivateDns};
+pub use vpn::{Vpn, VpnAsk, VpnStanding, VpnText, Vpns};
 pub use wasmtime::Engine;
 pub use web::{DownloadState, Look, WebAsk, WebDownload, WebTab};
 
