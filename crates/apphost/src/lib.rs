@@ -59,7 +59,7 @@ pub use system::{
     FoundNetwork, HOLD_DELAYS, HOTSPOT_BANDS, HOTSPOT_LIMIT_DOES, Hotspot, HotspotSetup,
     JoinedDevice, KEYBOARDS, LocalTime, MEMORY_EXTENSIONS, MemoryUse, MobileNetwork, NetworkChoice,
     Options, Power, SCREEN_TIMEOUTS, StorageUse, Stored, Switch, Switches, System, SystemAsk,
-    Tethering, Wellbeing, WifiNetwork,
+    Tethering, Wakers, Wellbeing, WifiNetwork,
 };
 pub use system::{AppBatteryUsage, AppDataUsage};
 pub use system::{Certificate, Certificates, DnsMode, DnsStanding, PrivateDns};
