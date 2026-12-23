@@ -574,6 +574,28 @@ interface system {
     /// there from its next connection, made again at once.
     set-access-point: func(point: option<access-point>);
 
+    /// The phone's hotspot: a Wi-Fi network of its own, whose internet is
+    /// the phone's mobile data. Its radio is the Wi-Fi's, which joins no
+    /// network meanwhile.
+    record hotspot {
+        on: bool,
+        /// Whether it is being turned on, or off.
+        changing: bool,
+        name: string,
+        password: string,
+        /// What joined it, by their radios' addresses.
+        joined: list<string>,
+        /// Why it could not be turned on; empty when it could.
+        failed: string,
+    }
+
+    /// None on a phone without Wi-Fi.
+    get-hotspot: func() -> option<hotspot>;
+    /// Its name (1 to 32 bytes, no `/`) and its password (8 to 63 ASCII
+    /// characters) set, for its next start; why not, when they do not fit.
+    set-hotspot: func(name: string, password: string) -> result<_, string>;
+    turn-hotspot: func(on: bool);
+
     /// None without a modem, or while it is on no network.
     get-mobile-network: func() -> option<mobile-network>;
 

@@ -48,6 +48,8 @@ pub struct System {
     pub mobile_network: Option<MobileNetwork>,
     /// The networks about, scanned for, and the one chosen by hand.
     pub network_choice: NetworkChoice,
+    /// The phone's hotspot; none without Wi-Fi.
+    pub hotspot: Option<Hotspot>,
     pub battery: Option<Battery>,
     /// How long the screen stays lit untouched, in seconds; 0 for ever.
     pub screen_timeout: u32,
@@ -416,6 +418,49 @@ impl Switches {
     }
 }
 
+/// The phone's hotspot: whether it is on, or changing; its name and its
+/// password; what joined it; and why it could not be turned on.
+#[derive(Clone, Default, PartialEq, Eq)]
+pub struct Hotspot {
+    pub on: bool,
+    pub changing: bool,
+    pub name: String,
+    pub password: String,
+    pub joined: Vec<String>,
+    pub failed: String,
+}
+
+/// Its password not said.
+impl std::fmt::Debug for Hotspot {
+    fn fmt(&self, to: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let Self { on, changing, name, joined, failed, .. } = self;
+        write!(to, "Hotspot {{ {name:?}, on {on}, changing {changing}, {joined:?}, {failed:?} }}")
+    }
+}
+
+impl Hotspot {
+    /// Whether a hotspot may be called `name`, and have `password`: why
+    /// not, when it may not.
+    ///
+    /// # Errors
+    ///
+    /// When either does not fit.
+    pub fn fits(name: &str, password: &str) -> Result<(), String> {
+        if name.is_empty()
+            || name.len() > 32
+            || name.contains('/')
+            || name.chars().any(char::is_control)
+        {
+            return Err("a hotspot's name is of 1 to 32 bytes, without /".to_owned());
+        }
+        let plain = password.bytes().all(|byte| (b' '..=b'~').contains(&byte));
+        if !(8..=63).contains(&password.len()) || !plain {
+            return Err("a hotspot's password is of 8 to 63 ASCII characters".to_owned());
+        }
+        Ok(())
+    }
+}
+
 /// A network the modem heard as it scanned: its code, its name, its best
 /// kind ("4G"), and whether the phone is on it ("current"), may use it
 /// ("available"), may not ("forbidden"), or the modem does not say.
@@ -539,6 +584,12 @@ pub enum SystemAsk {
     ResetNetworks,
     /// The phone's clock set, in its time zone.
     SetTime(LocalTime),
+    /// The hotspot's name and password set; and it turned on, or off.
+    SetHotspot {
+        name: String,
+        password: String,
+    },
+    TurnHotspot(bool),
     /// The networks about scanned for.
     ScanNetworks,
     /// The network of a code chosen; empty, any the modem finds.
@@ -570,6 +621,7 @@ impl Default for System {
             switches: Switches::default(),
             mobile_network: None,
             network_choice: NetworkChoice::default(),
+            hotspot: None,
             battery: None,
             screen_timeout: 60,
             refresh_rates: Vec::new(),
@@ -1066,6 +1118,30 @@ impl Host for AppState {
         Ok(system::NetworkChoice { scanning: choice.scanning, found, chosen: choice.chosen })
     }
 
+    fn get_hotspot(&mut self) -> wasmtime::Result<Option<system::Hotspot>> {
+        let hotspot = self.context.system.hotspot.clone().filter(|_| self.may("system"));
+        Ok(hotspot.map(|Hotspot { on, changing, name, password, joined, failed }| {
+            system::Hotspot { on, changing, name, password, joined, failed }
+        }))
+    }
+
+    fn set_hotspot(
+        &mut self,
+        name: String,
+        password: String,
+    ) -> wasmtime::Result<Result<(), String>> {
+        let fits = Hotspot::fits(&name, &password);
+        if fits.is_ok() {
+            self.ask_system(SystemAsk::SetHotspot { name, password });
+        }
+        Ok(fits)
+    }
+
+    fn turn_hotspot(&mut self, on: bool) -> wasmtime::Result<()> {
+        self.ask_system(SystemAsk::TurnHotspot(on));
+        Ok(())
+    }
+
     fn scan_networks(&mut self) -> wasmtime::Result<()> {
         self.ask_system(SystemAsk::ScanNetworks);
         Ok(())
@@ -1306,6 +1382,17 @@ const NOT_SYSTEM: &str = "the app's manifest does not need system";
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_hotspot_is_named_and_its_password_long_enough() {
+        assert!(Hotspot::fits("Bek phone", "12345678").is_ok());
+        assert!(Hotspot::fits("", "12345678").is_err());
+        assert!(Hotspot::fits("a/b", "12345678").is_err());
+        assert!(Hotspot::fits("Bek phone", "1234567").is_err());
+        assert!(Hotspot::fits("Bek phone", "parolʻparol").is_err());
+        let hotspot = Hotspot { password: "not to be said".to_owned(), ..Hotspot::default() };
+        assert!(!format!("{hotspot:?}").contains("not to be said"));
+    }
 
     #[test]
     fn a_time_set_by_hand_fits_its_bounds() {
