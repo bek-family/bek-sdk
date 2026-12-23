@@ -413,6 +413,10 @@ pub struct Options {
     pub home_layout: String,
     /// One of `RECENTS_LAYOUTS`.
     pub recents_layout: String,
+    /// An app may be in a window over another; and a notification pulled
+    /// down opens its app in one.
+    pub floating_windows: bool,
+    pub pull_notifications: bool,
 }
 
 impl Default for Options {
@@ -516,6 +520,8 @@ impl Default for Options {
             hide_app_names: false,
             home_layout: HOME_LAYOUTS[0].to_owned(),
             recents_layout: RECENTS_LAYOUTS[0].to_owned(),
+            floating_windows: true,
+            pull_notifications: true,
         }
     }
 }
@@ -1160,6 +1166,8 @@ impl System {
             Setting::HideAppNames => self.options.hide_app_names.to_string(),
             Setting::HomeLayout => self.options.home_layout.clone(),
             Setting::RecentsLayout => self.options.recents_layout.clone(),
+            Setting::FloatingWindows => self.options.floating_windows.to_string(),
+            Setting::PullNotifications => self.options.pull_notifications.to_string(),
         }
     }
 
@@ -1307,6 +1315,8 @@ impl Options {
             Setting::HideAppNames => self.hide_app_names = flag(value)?,
             Setting::HomeLayout => self.home_layout = one_of(value, &HOME_LAYOUTS)?,
             Setting::RecentsLayout => self.recents_layout = one_of(value, &RECENTS_LAYOUTS)?,
+            Setting::FloatingWindows => self.floating_windows = flag(value)?,
+            Setting::PullNotifications => self.pull_notifications = flag(value)?,
             _ => return Err(format!("{which:?} is not an option")),
         }
         Ok(())
@@ -2352,6 +2362,17 @@ mod tests {
         assert!(system.set(Setting::HoldToEdit, "false").is_ok());
         assert_eq!(system.get(Setting::HoldToEdit), "false");
         assert!(system.set(Setting::HoldToEdit, "often").is_err());
+    }
+
+    #[test]
+    fn apps_float_in_windows_until_the_person_turns_that_off() {
+        let mut system = System::default();
+        for switch in [Setting::FloatingWindows, Setting::PullNotifications] {
+            assert_eq!(system.get(switch), "true");
+            assert!(system.set(switch, "sometimes").is_err());
+            assert!(system.set(switch, "false").is_ok());
+            assert_eq!(system.get(switch), "false");
+        }
     }
 
     #[test]

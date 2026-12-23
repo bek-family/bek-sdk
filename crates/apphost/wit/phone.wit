@@ -405,6 +405,13 @@ interface system {
         /// How the open apps lie in Recents: "horizontal" (in a row) or
         /// "vertical" (two beside each other, the rest under them).
         recents-layout,
+        /// An app may be in a window over another: from its card's menu in
+        /// Recents, or, with gestures, dragged to an upper corner: "true" or
+        /// "false".
+        floating-windows,
+        /// A notification that comes, pulled down, opens its app in such a
+        /// window: "true" or "false".
+        pull-notifications,
         /// A double tap on the dark screen lights the lock screen, and one
         /// on an empty spot of that turns it off: "true" or "false".
         double-tap-wake,
