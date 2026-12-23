@@ -263,3 +263,10 @@ filter_none
 bookmark
 screen_share
 code
+
+# The control center's battery saver and reading mode; Settings' hotspot:
+# its password shown and hidden, and its code.
+battery_saver
+visibility
+visibility_off
+qr_code
