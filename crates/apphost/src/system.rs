@@ -10,6 +10,8 @@ pub use crate::bindings::bek::phone::system::AnimationSpeed;
 pub use crate::bindings::bek::phone::system::LockKind;
 /// A switch of the phone's (Settings, the control center).
 pub use crate::bindings::bek::phone::system::Switch;
+/// How the phone asks for names (Private DNS), and how that goes.
+pub use crate::bindings::bek::phone::system::{DnsMode, DnsStanding};
 use crate::state::AppState;
 
 /// The languages the phone speaks.
@@ -91,6 +93,10 @@ pub struct System {
     pub app_battery_usage: Vec<AppBatteryUsage>,
     /// The access point set; none for the SIM's own.
     pub access_point: Option<AccessPoint>,
+    /// How the phone asks for names.
+    pub private_dns: PrivateDns,
+    /// The person's own certificates.
+    pub certificates: Certificates,
 }
 
 /// A Wi-Fi network the phone keeps.
@@ -557,6 +563,70 @@ pub struct Tethering {
     pub failed: String,
 }
 
+/// How the phone asks for names (Private DNS): the provider's host name, as
+/// it was last given, and how it goes.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PrivateDns {
+    pub mode: DnsMode,
+    pub provider: String,
+    pub standing: DnsStanding,
+}
+
+impl Default for PrivateDns {
+    fn default() -> Self {
+        Self { mode: DnsMode::Off, provider: String::new(), standing: DnsStanding::Idle }
+    }
+}
+
+impl PrivateDns {
+    /// The provider's name as it is kept, of what a person typed for `mode`:
+    /// no spaces around it, in small letters. Only the provider's mode needs
+    /// one.
+    ///
+    /// # Errors
+    ///
+    /// When it is no host's name: letters, digits and hyphens, in two parts
+    /// or more, by dots. An address is none.
+    pub fn provider_of(mode: DnsMode, typed: &str) -> Result<String, String> {
+        let name = typed.trim().trim_end_matches('.').to_ascii_lowercase();
+        let good = |part: &str| {
+            (1..=63).contains(&part.len())
+                && !part.starts_with('-')
+                && !part.ends_with('-')
+                && part.bytes().all(|byte| byte.is_ascii_alphanumeric() || byte == b'-')
+        };
+        let last = name.rsplit('.').next().unwrap_or_default();
+        let is_host = name.len() <= 253
+            && name.contains('.')
+            && name.split('.').all(good)
+            && !last.bytes().all(|byte| byte.is_ascii_digit());
+        if is_host || (name.is_empty() && mode != DnsMode::Provider) {
+            return Ok(name);
+        }
+        Err(format!("{typed:?} is not a host's name"))
+    }
+}
+
+/// A certificate authority the person had the phone trust: its SHA-256 in
+/// hexadecimal, whose it is and who issued it, and its first and last days
+/// (`2026-12-23`).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Certificate {
+    pub sha256: String,
+    pub name: String,
+    pub issuer: String,
+    pub since: String,
+    pub until: String,
+}
+
+/// The certificate authorities the person had the phone trust, and the
+/// shared files that may be another's, as they were last looked for.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Certificates {
+    pub installed: Vec<Certificate>,
+    pub files: Vec<String>,
+}
+
 /// A network the modem heard as it scanned: its code, its name, its best
 /// kind ("4G"), and whether the phone is on it ("current"), may use it
 /// ("available"), may not ("forbidden"), or the modem does not say.
@@ -700,6 +770,17 @@ pub enum SystemAsk {
         name: String,
     },
     StopPreview,
+    /// How names are asked for set, and the provider's host name.
+    SetPrivateDns {
+        mode: DnsMode,
+        provider: String,
+    },
+    /// The shared files that may be a certificate's looked for again; the
+    /// one in a file of them installed, once the person says yes; and the
+    /// one of a SHA-256 trusted no more.
+    FindCertificateFiles,
+    InstallCertificate(String),
+    DeleteCertificate(String),
 }
 
 /// What a tone to choose is for.
@@ -759,6 +840,8 @@ impl Default for System {
             app_data_usage: Vec::new(),
             app_battery_usage: Vec::new(),
             access_point: None,
+            private_dns: PrivateDns::default(),
+            certificates: Certificates::default(),
         }
     }
 }
@@ -1534,6 +1617,64 @@ impl Host for AppState {
         Ok(())
     }
 
+    fn get_private_dns(&mut self) -> wasmtime::Result<system::PrivateDns> {
+        let PrivateDns { mode, provider, standing } = if self.may("system") {
+            self.context.system.private_dns.clone()
+        } else {
+            PrivateDns::default()
+        };
+        Ok(system::PrivateDns { mode, provider, standing })
+    }
+
+    fn set_private_dns(
+        &mut self,
+        mode: DnsMode,
+        provider: String,
+    ) -> wasmtime::Result<Result<(), String>> {
+        Ok(PrivateDns::provider_of(mode, &provider).map(|provider| {
+            self.ask_system(SystemAsk::SetPrivateDns { mode, provider });
+        }))
+    }
+
+    fn get_certificates(&mut self) -> wasmtime::Result<Vec<system::Certificate>> {
+        if !self.may("system") {
+            return Ok(Vec::new());
+        }
+        let certificates = self.context.system.certificates.installed.iter().cloned();
+        let each = |Certificate { sha256, name, issuer, since, until }| system::Certificate {
+            sha256,
+            name,
+            issuer,
+            since,
+            until,
+        };
+        Ok(certificates.map(each).collect())
+    }
+
+    fn find_certificate_files(&mut self) -> wasmtime::Result<()> {
+        self.ask_system(SystemAsk::FindCertificateFiles);
+        Ok(())
+    }
+
+    fn get_certificate_files(&mut self) -> wasmtime::Result<Vec<String>> {
+        let may = self.may("system");
+        Ok(if may { self.context.system.certificates.files.clone() } else { Vec::new() })
+    }
+
+    fn install_certificate(&mut self, file: String) -> wasmtime::Result<()> {
+        if self.context.system.certificates.files.contains(&file) {
+            self.ask_system(SystemAsk::InstallCertificate(file));
+        }
+        Ok(())
+    }
+
+    fn delete_certificate(&mut self, sha256: String) -> wasmtime::Result<()> {
+        if self.context.system.certificates.installed.iter().any(|each| each.sha256 == sha256) {
+            self.ask_system(SystemAsk::DeleteCertificate(sha256));
+        }
+        Ok(())
+    }
+
     fn stop_app(&mut self, name: String) -> wasmtime::Result<()> {
         if self.knows_app(&name) {
             self.ask_system(SystemAsk::StopApp(name));
@@ -1618,6 +1759,19 @@ mod tests {
             assert!(system.set(which, good).is_ok());
             assert_eq!(system.get(which), good);
         }
+    }
+
+    #[test]
+    fn a_private_dns_provider_is_a_hosts_name() {
+        let of = |typed| PrivateDns::provider_of(DnsMode::Provider, typed);
+        assert_eq!(of(" DNS.Google. ").as_deref(), Ok("dns.google"));
+        assert_eq!(of("one.one.one.one").as_deref(), Ok("one.one.one.one"));
+        for typed in ["", "dns", "1.1.1.1", "dns..google", "-a.example", "a b.example", "ʻ.uz"] {
+            assert!(of(typed).is_err(), "{typed}");
+        }
+        assert!(of("https://dns.google").is_err() && of("dns.google/x").is_err());
+        assert!(of(&format!("{}.example", "a".repeat(64))).is_err());
+        assert_eq!(PrivateDns::provider_of(DnsMode::Off, "").as_deref(), Ok(""));
     }
 
     #[test]

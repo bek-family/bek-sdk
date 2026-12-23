@@ -988,6 +988,76 @@ interface system {
     /// the phone's own sheet: every Wi-Fi network kept forgotten, Wi-Fi
     /// and mobile data on, Bluetooth and airplane mode off.
     reset-networks: func();
+
+    /// How the phone asks for the names of what it reaches (Private DNS).
+    enum dns-mode {
+        /// Of the network's own name servers, in the open.
+        off,
+        /// Of the same, over TLS where they offer it, else in the open.
+        automatic,
+        /// Of the provider the person named, over TLS alone.
+        provider,
+    }
+
+    /// How asking for names privately goes.
+    enum dns-standing {
+        /// Nothing to say: it is off, the phone is on no network, or it is
+        /// connecting.
+        idle,
+        /// Names are asked over TLS.
+        encrypted,
+        /// The network's name servers do not offer it: names are asked in
+        /// the open.
+        in-the-open,
+        /// No name is found, as the network's name servers know no such
+        /// provider,
+        unknown,
+        /// or it does not answer,
+        unreachable,
+        /// or what answers does not prove it is the provider: its
+        /// certificate is not of its name, or not one the phone trusts.
+        untrusted,
+    }
+
+    record private-dns {
+        mode: dns-mode,
+        /// The provider's host name ("dns.google"), as it was last given,
+        /// whatever the mode; empty before.
+        provider: string,
+        standing: dns-standing,
+    }
+
+    get-private-dns: func() -> private-dns;
+    /// The mode set, and the provider's host name, which only the
+    /// provider's needs; why not, when it is no host's name.
+    set-private-dns: func(mode: dns-mode, provider: string) -> result<_, string>;
+
+    /// A certificate authority the person had the phone trust.
+    record certificate {
+        /// Its certificate's SHA-256, in hexadecimal: what it is told from
+        /// others by.
+        sha256: string,
+        /// Whose it is, and whose word it is on: its own, for most.
+        name: string,
+        issuer: string,
+        /// The first day it holds and the last: "2026-12-23".
+        since: string,
+        until: string,
+    }
+
+    /// Those the person installed, by their names.
+    get-certificates: func() -> list<certificate>;
+    /// The files looked for again among those the person sees, that may be
+    /// a certificate's by how their names end: .crt, .cer, .pem, .der.
+    find-certificate-files: func();
+    /// Those found, by their paths ("Download/authority.crt").
+    get-certificate-files: func() -> list<string>;
+    /// The certificate in one of them installed, once the person says yes
+    /// on the phone's own sheet, and opens the screen lock, if one is set;
+    /// one that cannot be is refused on it, saying why.
+    install-certificate: func(file: string);
+    /// The one of this SHA-256 trusted no more.
+    delete-certificate: func(sha256: string);
 }
 
 /// The phone's store, for its Store app: what the phone's repository

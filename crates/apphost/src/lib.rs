@@ -60,6 +60,7 @@ pub use system::{
     Tethering, Wellbeing, WifiNetwork,
 };
 pub use system::{AppBatteryUsage, AppDataUsage};
+pub use system::{Certificate, Certificates, DnsMode, DnsStanding, PrivateDns};
 pub use wasmtime::Engine;
 pub use web::{DownloadState, Look, WebAsk, WebDownload, WebTab};
 

@@ -56,7 +56,9 @@ pub type Canned = Vec<(String, Vec<u8>)>;
 /// apps may reach its local network, and what to call when an answer comes.
 #[derive(Clone)]
 pub struct Network {
-    agent: Option<Agent>,
+    /// What its requests and its clones' go by, another once what they
+    /// trust changes (`trust`).
+    agent: Arc<Mutex<Option<Agent>>>,
     /// A test's answers, given in the network's place.
     canned: Option<Arc<Canned>>,
     allow_local: bool,
@@ -71,7 +73,7 @@ impl Network {
     #[must_use]
     pub fn none() -> Self {
         Self {
-            agent: None,
+            agent: Arc::default(),
             canned: None,
             allow_local: false,
             answered: Arc::new(|| {}),
@@ -97,24 +99,25 @@ impl Network {
         allow_local: bool,
         answered: Arc<dyn Fn() + Send + Sync>,
     ) -> Self {
-        let mozilla = webpki_root_certs::TLS_SERVER_ROOT_CERTS.iter();
-        let mut roots: Vec<Certificate<'static>> =
-            mozilla.map(|der| Certificate::from_der(der).to_owned()).collect();
-        roots.extend(trusted.iter().map(|der| Certificate::from_der(der).to_owned()));
-        let tls = TlsConfig::builder().root_certs(RootCerts::Specific(Arc::new(roots))).build();
-        let config = Agent::config_builder()
-            .tls_config(tls)
-            .timeout_connect(Some(CONNECT))
-            .timeout_global(Some(WHOLE))
-            .max_redirects(0)
-            .http_status_as_error(false)
-            .build();
-        // As ureq's own connections, each counted under its TLS.
-        let connections = ().chain(ConnectProxyConnector::default());
-        let connections = connections.chain(TcpConnector::default()).chain(Counting);
-        let connections = connections.chain(RustlsConnector::default());
-        let agent = Agent::with_parts(config, connections, DefaultResolver::default());
-        Self { agent: Some(agent), allow_local, answered, ..Self::none() }
+        let agent = Arc::new(Mutex::new(Some(agent(trusted))));
+        Self { agent, allow_local, answered, ..Self::none() }
+    }
+
+    /// `trusted` (DER certificates) trusted beside Mozilla's roots from now
+    /// on, in the place of those before, by this and its clones; a request
+    /// under way ends as it began, and no connection made before is used
+    /// again. No network stays none.
+    pub fn trust(&self, trusted: &[Vec<u8>]) {
+        let mut kept = self.agent.lock().unwrap_or_else(PoisonError::into_inner);
+        if kept.is_some() {
+            *kept = Some(agent(trusted));
+        }
+    }
+
+    /// What a request goes by now.
+    fn agent(&self) -> Result<Agent, String> {
+        let kept = self.agent.lock().unwrap_or_else(PoisonError::into_inner);
+        kept.clone().ok_or_else(|| "this phone has no network".to_owned())
     }
 }
 
@@ -143,7 +146,7 @@ impl Network {
 
     /// What `url` serves, as `get` has it.
     fn fetched(&self, url: &str, limit: u64) -> Result<Vec<u8>, String> {
-        let agent = self.agent.as_ref().ok_or("this phone has no network")?;
+        let agent = self.agent()?;
         let origin = origin_of(url)?;
         if is_local(&origin) && !self.allow_local {
             return Err(format!("{origin} is this phone or its local network"));
@@ -155,6 +158,27 @@ impl Network {
         let body = response.body_mut().with_config().limit(limit).read_to_vec();
         body.map_err(|error| format!("reading {url}: {error}"))
     }
+}
+
+/// What requests go by: its TLS trusting Mozilla's roots and `trusted`.
+fn agent(trusted: &[Vec<u8>]) -> Agent {
+    let mozilla = webpki_root_certs::TLS_SERVER_ROOT_CERTS.iter();
+    let mut roots: Vec<Certificate<'static>> =
+        mozilla.map(|der| Certificate::from_der(der).to_owned()).collect();
+    roots.extend(trusted.iter().map(|der| Certificate::from_der(der).to_owned()));
+    let tls = TlsConfig::builder().root_certs(RootCerts::Specific(Arc::new(roots))).build();
+    let config = Agent::config_builder()
+        .tls_config(tls)
+        .timeout_connect(Some(CONNECT))
+        .timeout_global(Some(WHOLE))
+        .max_redirects(0)
+        .http_status_as_error(false)
+        .build();
+    // As ureq's own connections, each counted under its TLS.
+    let connections = ().chain(ConnectProxyConnector::default());
+    let connections = connections.chain(TcpConnector::default()).chain(Counting);
+    let connections = connections.chain(RustlsConnector::default());
+    Agent::with_parts(config, connections, DefaultResolver::default())
 }
 
 /// One app's requests: the origins its manifest lists, those under way,
@@ -195,7 +219,7 @@ impl Fetches {
             self.check(&request)?;
             return Ok(self.answer_canned(&canned, &request.url));
         }
-        let agent = self.network.agent.clone().ok_or("this phone has no network")?;
+        let agent = self.network.agent()?;
         self.check(&request)?;
         let id = self.number();
         let (answers, arrived) = (Arc::clone(&self.answers), Arc::clone(&self.arrived));
