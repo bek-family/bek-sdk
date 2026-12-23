@@ -54,9 +54,10 @@ pub use system::{
 };
 pub use system::{
     AnimationSpeed, AppInfo, BATTERY_STYLES, Battery, BatteryHealth, Charger, Charging,
-    FoundNetwork, HOLD_DELAYS, Hotspot, KEYBOARDS, LocalTime, MEMORY_EXTENSIONS, MemoryUse,
-    MobileNetwork, NetworkChoice, Options, Power, SCREEN_TIMEOUTS, StorageUse, Stored, Switch,
-    Switches, System, SystemAsk, Tethering, Wellbeing, WifiNetwork,
+    FoundNetwork, HOLD_DELAYS, HOTSPOT_BANDS, HOTSPOT_LIMIT_DOES, Hotspot, HotspotSetup,
+    JoinedDevice, KEYBOARDS, LocalTime, MEMORY_EXTENSIONS, MemoryUse, MobileNetwork, NetworkChoice,
+    Options, Power, SCREEN_TIMEOUTS, StorageUse, Stored, Switch, Switches, System, SystemAsk,
+    Tethering, Wellbeing, WifiNetwork,
 };
 pub use system::{AppBatteryUsage, AppDataUsage};
 pub use wasmtime::Engine;

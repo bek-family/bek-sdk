@@ -177,6 +177,14 @@ pub const POWER_TWICE: [&str; 3] = ["none", "camera", "torch"];
 /// What a shortcut of the lock screen's does: nothing, the torch turned,
 /// or an app opened.
 pub const LOCK_SHORTCUTS: [&str; 6] = ["none", "torch", "camera", "calculator", "clock", "notes"];
+/// The hotspot's bands, in GHz; and what it does once it has spent what it
+/// may: turned off, or the person told.
+pub const HOTSPOT_BANDS: [&str; 2] = ["2.4", "5"];
+pub const HOTSPOT_LIMIT_DOES: [&str; 2] = ["off", "tell"];
+/// The most the hotspot may be let spend, in megabytes; and the most it may
+/// be let take, 0 for any.
+const HOTSPOT_LIMIT: u32 = 1_000_000;
+const HOTSPOT_MOST: u8 = 6;
 /// Whose calls ring in Do Not Disturb.
 pub const QUIET_CALLS: [&str; 3] = ["none", "contacts", "everyone"];
 /// What colour correction makes of the screen's colours (Accessibility).
@@ -269,6 +277,14 @@ pub struct Options {
     pub quiet_schedule: bool,
     pub quiet_from: u8,
     pub quiet_until: u8,
+    /// The hotspot turned off once nothing has been on it for a while; what
+    /// it may spend each time it is on, in megabytes, and what it does then,
+    /// one of `HOTSPOT_LIMIT_DOES`; and how many it takes, 0 for any.
+    pub hotspot_idle_off: bool,
+    pub hotspot_limit: bool,
+    pub hotspot_limit_size: u32,
+    pub hotspot_limit_does: String,
+    pub hotspot_most: u8,
     /// One of `POWER_TWICE`.
     pub power_twice: String,
 }
@@ -328,6 +344,11 @@ impl Default for Options {
             quiet_schedule: false,
             quiet_from: 23,
             quiet_until: 7,
+            hotspot_idle_off: false,
+            hotspot_limit: false,
+            hotspot_limit_size: 50,
+            hotspot_limit_does: HOTSPOT_LIMIT_DOES[0].to_owned(),
+            hotspot_most: 0,
             power_twice: POWER_TWICE[0].to_owned(),
         }
     }
@@ -455,34 +476,61 @@ impl Switches {
     }
 }
 
-/// The phone's hotspot: whether it is on, or changing; its name and its
-/// password; what joined it; and why it could not be turned on.
-#[derive(Clone, Default, PartialEq, Eq)]
+/// The phone's hotspot as the person set it up.
+#[derive(Clone, PartialEq, Eq)]
+pub struct HotspotSetup {
+    pub name: String,
+    pub password: String,
+    /// One of `HOTSPOT_BANDS`.
+    pub band: String,
+    /// Whether what joins it is told its internet is a phone's.
+    pub metered: bool,
+}
+
+/// What joined the hotspot, or is kept off it: its radio's address, and
+/// what it calls itself.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct JoinedDevice {
+    pub address: String,
+    pub name: String,
+}
+
+/// The phone's hotspot: whether it is on, or changing; as it is set up; what
+/// joined it, and is kept off it; and why it could not be turned on.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Hotspot {
     pub on: bool,
     pub changing: bool,
-    pub name: String,
-    pub password: String,
-    pub joined: Vec<String>,
+    pub setup: HotspotSetup,
+    pub joined: Vec<JoinedDevice>,
+    pub blocked: Vec<JoinedDevice>,
     pub failed: String,
 }
 
 /// Its password not said.
-impl std::fmt::Debug for Hotspot {
+impl std::fmt::Debug for HotspotSetup {
     fn fmt(&self, to: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        let Self { on, changing, name, joined, failed, .. } = self;
-        write!(to, "Hotspot {{ {name:?}, on {on}, changing {changing}, {joined:?}, {failed:?} }}")
+        let Self { name, band, metered, .. } = self;
+        write!(to, "HotspotSetup {{ {name:?}, {band} GHz, metered {metered} }}")
     }
 }
 
-impl Hotspot {
-    /// Whether a hotspot may be called `name`, and have `password`: why
-    /// not, when it may not.
+impl Default for HotspotSetup {
+    fn default() -> Self {
+        let band = HOTSPOT_BANDS[0].to_owned();
+        Self { name: String::new(), password: String::new(), band, metered: true }
+    }
+}
+
+impl HotspotSetup {
+    /// Whether a hotspot may be set up so; why not, when it may not.
     ///
     /// # Errors
     ///
-    /// When either does not fit.
-    pub fn fits(name: &str, password: &str) -> Result<(), String> {
+    /// When its name, its password or its band does not fit.
+    pub fn fits(&self) -> Result<(), String> {
+        let Self { name, password, band, .. } = self;
+        one_of(band, &HOTSPOT_BANDS)?;
         if name.is_empty()
             || name.len() > 32
             || name.contains('/')
@@ -632,12 +680,14 @@ pub enum SystemAsk {
     ResetNetworks,
     /// The phone's clock set, in its time zone.
     SetTime(LocalTime),
-    /// The hotspot's name and password set; and it turned on, or off.
-    SetHotspot {
-        name: String,
-        password: String,
-    },
+    /// The hotspot set up so; it turned on, or off; and what has an address
+    /// kept off it, or let on it again.
+    SetHotspot(HotspotSetup),
     TurnHotspot(bool),
+    KeepOffHotspot {
+        address: String,
+        off: bool,
+    },
     /// The internet shared with the computer on the cable, or no more.
     TurnTethering(bool),
     /// The networks about scanned for.
@@ -776,6 +826,11 @@ impl System {
             Setting::QuietSchedule => self.options.quiet_schedule.to_string(),
             Setting::QuietFrom => self.options.quiet_from.to_string(),
             Setting::QuietUntil => self.options.quiet_until.to_string(),
+            Setting::HotspotIdleOff => self.options.hotspot_idle_off.to_string(),
+            Setting::HotspotLimit => self.options.hotspot_limit.to_string(),
+            Setting::HotspotLimitSize => self.options.hotspot_limit_size.to_string(),
+            Setting::HotspotLimitDoes => self.options.hotspot_limit_does.clone(),
+            Setting::HotspotMost => self.options.hotspot_most.to_string(),
             Setting::PowerTwice => self.options.power_twice.clone(),
         }
     }
@@ -870,6 +925,19 @@ impl Options {
             Setting::QuietSchedule => self.quiet_schedule = flag(value)?,
             Setting::QuietFrom => self.quiet_from = hour(value)?,
             Setting::QuietUntil => self.quiet_until = hour(value)?,
+            Setting::HotspotIdleOff => self.hotspot_idle_off = flag(value)?,
+            Setting::HotspotLimit => self.hotspot_limit = flag(value)?,
+            Setting::HotspotLimitSize => {
+                self.hotspot_limit_size = value
+                    .parse()
+                    .ok()
+                    .filter(|size| (1..=HOTSPOT_LIMIT).contains(size))
+                    .ok_or_else(|| format!("{value:?} is not from 1 to {HOTSPOT_LIMIT}"))?;
+            }
+            Setting::HotspotLimitDoes => {
+                self.hotspot_limit_does = one_of(value, &HOTSPOT_LIMIT_DOES)?;
+            }
+            Setting::HotspotMost => self.hotspot_most = within(value, (0, HOTSPOT_MOST))?,
             Setting::PowerTwice => self.power_twice = one_of(value, &POWER_TWICE)?,
             _ => return Err(format!("{which:?} is not an option")),
         }
@@ -1211,25 +1279,46 @@ impl Host for AppState {
 
     fn get_hotspot(&mut self) -> wasmtime::Result<Option<system::Hotspot>> {
         let hotspot = self.context.system.hotspot.clone().filter(|_| self.may("system"));
-        Ok(hotspot.map(|Hotspot { on, changing, name, password, joined, failed }| {
-            system::Hotspot { on, changing, name, password, joined, failed }
+        Ok(hotspot.map(|Hotspot { on, changing, setup, joined, blocked, failed }| {
+            let HotspotSetup { name, password, band, metered } = setup;
+            let told = |devices: Vec<JoinedDevice>| {
+                let devices = devices.into_iter();
+                let told = |JoinedDevice { address, name }| system::JoinedDevice { address, name };
+                devices.map(told).collect()
+            };
+            system::Hotspot {
+                on,
+                changing,
+                setup: system::HotspotSetup { name, password, band, metered },
+                joined: told(joined),
+                blocked: told(blocked),
+                failed,
+            }
         }))
     }
 
-    fn set_hotspot(
-        &mut self,
-        name: String,
-        password: String,
-    ) -> wasmtime::Result<Result<(), String>> {
-        let fits = Hotspot::fits(&name, &password);
+    fn set_hotspot(&mut self, setup: system::HotspotSetup) -> wasmtime::Result<Result<(), String>> {
+        let system::HotspotSetup { name, password, band, metered } = setup;
+        let setup = HotspotSetup { name, password, band, metered };
+        let fits = setup.fits();
         if fits.is_ok() {
-            self.ask_system(SystemAsk::SetHotspot { name, password });
+            self.ask_system(SystemAsk::SetHotspot(setup));
         }
         Ok(fits)
     }
 
     fn turn_hotspot(&mut self, on: bool) -> wasmtime::Result<()> {
         self.ask_system(SystemAsk::TurnHotspot(on));
+        Ok(())
+    }
+
+    fn keep_off_hotspot(&mut self, address: String, off: bool) -> wasmtime::Result<()> {
+        // It is one the phone told of.
+        let hotspot = self.context.system.hotspot.iter();
+        let mut known = hotspot.flat_map(|it| it.joined.iter().chain(&it.blocked));
+        if known.any(|device| device.address == address) {
+            self.ask_system(SystemAsk::KeepOffHotspot { address, off });
+        }
         Ok(())
     }
 
@@ -1503,13 +1592,32 @@ mod tests {
 
     #[test]
     fn a_hotspot_is_named_and_its_password_long_enough() {
-        assert!(Hotspot::fits("Bek phone", "12345678").is_ok());
-        assert!(Hotspot::fits("", "12345678").is_err());
-        assert!(Hotspot::fits("a/b", "12345678").is_err());
-        assert!(Hotspot::fits("Bek phone", "1234567").is_err());
-        assert!(Hotspot::fits("Bek phone", "parolʻparol").is_err());
-        let hotspot = Hotspot { password: "not to be said".to_owned(), ..Hotspot::default() };
+        let fits = |name: &str, password: &str, band: &str| {
+            let (name, password, band) = (name.to_owned(), password.to_owned(), band.to_owned());
+            HotspotSetup { name, password, band, metered: true }.fits().is_ok()
+        };
+        assert!(fits("Bek phone", "12345678", "2.4") && fits("Bek phone", "12345678", "5"));
+        assert!(!fits("Bek phone", "12345678", "6"));
+        assert!(!fits("", "12345678", "5") && !fits("a/b", "12345678", "5"));
+        assert!(!fits("Bek phone", "1234567", "5") && !fits("Bek phone", "parolʻparol", "5"));
+        let setup = HotspotSetup { password: "not to be said".to_owned(), ..Default::default() };
+        let hotspot = Hotspot { setup, ..Hotspot::default() };
         assert!(!format!("{hotspot:?}").contains("not to be said"));
+    }
+
+    #[test]
+    fn the_hotspots_limits_are_within_their_bounds() {
+        let mut system = System::default();
+        for (which, good, bad) in [
+            (Setting::HotspotLimitSize, "1500", "0"),
+            (Setting::HotspotLimitDoes, "tell", "none"),
+            (Setting::HotspotMost, "6", "7"),
+            (Setting::HotspotIdleOff, "true", "yes"),
+        ] {
+            assert!(system.set(which, bad).is_err());
+            assert!(system.set(which, good).is_ok());
+            assert_eq!(system.get(which), good);
+        }
     }
 
     #[test]

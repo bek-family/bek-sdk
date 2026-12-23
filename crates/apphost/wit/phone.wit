@@ -429,6 +429,17 @@ interface system {
         quiet-schedule,
         quiet-from,
         quiet-until,
+        /// The hotspot turned off once nothing has been on it for a while:
+        /// "true" or "false".
+        hotspot-idle-off,
+        /// What the hotspot may spend each time it is turned on: "true" or
+        /// "false"; so many megabytes, "1" to "1000000"; and whether it is
+        /// turned off then ("off") or the person only told ("tell").
+        hotspot-limit,
+        hotspot-limit-size,
+        hotspot-limit-does,
+        /// How many the hotspot takes: "1" to "6", or "0" for any.
+        hotspot-most,
         /// The kinds of mobile network the modem may use: "4g" (4G, 3G and
         /// 2G), "3g" (3G and 2G) or "2g" (2G only).
         network-mode,
@@ -615,27 +626,50 @@ interface system {
     /// there from its next connection, made again at once.
     set-access-point: func(point: option<access-point>);
 
-    /// The phone's hotspot: a Wi-Fi network of its own, whose internet is
-    /// the phone's mobile data. Its radio is the Wi-Fi's, which joins no
-    /// network meanwhile.
+    /// The phone's hotspot, a Wi-Fi network of its own whose internet is the
+    /// phone's mobile data, as the person set it up.
+    record hotspot-setup {
+        /// 1 to 32 bytes, no `/`.
+        name: string,
+        /// 8 to 63 ASCII characters.
+        password: string,
+        /// Its band, in GHz: "2.4" or "5".
+        band: string,
+        /// Whether what joins it is told that its internet is a phone's, not
+        /// to spend it as it would a home's.
+        metered: bool,
+    }
+
+    /// What joined the hotspot, or was kept off it.
+    record joined-device {
+        /// Its radio's address, its own: "02:00:00:00:00:01".
+        address: string,
+        /// What it calls itself; empty when it does not say.
+        name: string,
+    }
+
+    /// The phone's hotspot. Its radio is the Wi-Fi's, which joins no network
+    /// meanwhile.
     record hotspot {
         on: bool,
         /// Whether it is being turned on, or off.
         changing: bool,
-        name: string,
-        password: string,
-        /// What joined it, by their radios' addresses.
-        joined: list<string>,
+        setup: hotspot-setup,
+        joined: list<joined-device>,
+        /// Those the person keeps off it: they are given nothing of it.
+        blocked: list<joined-device>,
         /// Why it could not be turned on; empty when it could.
         failed: string,
     }
 
     /// None on a phone without Wi-Fi.
     get-hotspot: func() -> option<hotspot>;
-    /// Its name (1 to 32 bytes, no `/`) and its password (8 to 63 ASCII
-    /// characters) set, for its next start; why not, when they do not fit.
-    set-hotspot: func(name: string, password: string) -> result<_, string>;
+    /// It set up so, for its next start, and started again now if it is on;
+    /// why not, when what it is given does not fit.
+    set-hotspot: func(setup: hotspot-setup) -> result<_, string>;
     turn-hotspot: func(on: bool);
+    /// What has this address kept off it, or let on it again.
+    keep-off-hotspot: func(address: string, off: bool);
 
     /// The phone's internet shared with the computer on its cable (USB
     /// tethering).
