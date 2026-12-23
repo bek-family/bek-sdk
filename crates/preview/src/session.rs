@@ -294,6 +294,7 @@ impl Session {
             own_files: self.origin.folder.clone(),
             // Its page is a browser's, which shows no picker of its own.
             picker: false,
+            wallpaper: false,
         };
         let app = fs::read(&self.origin.identity.component)
             .map_err(|error| format!("the component cannot be read: {error}"))

@@ -8,6 +8,8 @@ use crate::bindings::bek::phone::system::{self, Host, Setting};
 pub use crate::bindings::bek::phone::system::AnimationSpeed;
 /// How the screen is locked (Settings, Screen lock).
 pub use crate::bindings::bek::phone::system::LockKind;
+/// What of the phone the person may make look their own way.
+pub use crate::bindings::bek::phone::system::Look as PhoneLook;
 /// A switch of the phone's (Settings, the control center).
 pub use crate::bindings::bek::phone::system::Switch;
 /// How the phone asks for names (Private DNS), and how that goes.
@@ -15,6 +17,7 @@ pub use crate::bindings::bek::phone::system::{DnsMode, DnsStanding};
 use crate::emergency::{self, EmergencyContact, Medical};
 use crate::state::AppState;
 use crate::vpn::{VpnAsk, Vpns};
+use crate::wallpaper::Looks;
 
 /// The languages the phone speaks.
 const LANGUAGES: [&str; 3] = ["en", "uz", "ru"];
@@ -108,6 +111,8 @@ pub struct System {
     pub certificates: Certificates,
     /// The person's VPNs.
     pub vpns: Vpns,
+    /// How the lock screen and the home screen look now.
+    pub looks: Looks,
 }
 
 /// A Wi-Fi network the phone keeps.
@@ -335,6 +340,8 @@ pub struct Options {
     pub hold_home: String,
     pub hold_back: String,
     pub one_handed: bool,
+    /// The lock screen held by a finger is edited.
+    pub hold_to_edit: bool,
 }
 
 impl Default for Options {
@@ -413,6 +420,7 @@ impl Default for Options {
             hold_home: BUTTON_HOLDS[0].to_owned(),
             hold_back: BUTTON_HOLDS[0].to_owned(),
             one_handed: false,
+            hold_to_edit: true,
         }
     }
 }
@@ -860,6 +868,9 @@ pub enum SystemAsk {
     DeleteCertificate(String),
     /// What is asked of the VPNs.
     Vpn(VpnAsk),
+    /// The phone's editor of how the lock screen, or the home screen, looks
+    /// brought up.
+    EditLook(PhoneLook),
 }
 
 /// What a tone to choose is for.
@@ -935,6 +946,7 @@ impl Default for System {
             private_dns: PrivateDns::default(),
             certificates: Certificates::default(),
             vpns: Vpns::default(),
+            looks: Looks::default(),
         }
     }
 }
@@ -1023,6 +1035,7 @@ impl System {
             Setting::HoldHome => self.options.hold_home.clone(),
             Setting::HoldBack => self.options.hold_back.clone(),
             Setting::OneHanded => self.options.one_handed.to_string(),
+            Setting::HoldToEdit => self.options.hold_to_edit.to_string(),
         }
     }
 
@@ -1145,6 +1158,7 @@ impl Options {
             Setting::HoldHome => self.hold_home = one_of(value, &BUTTON_HOLDS)?,
             Setting::HoldBack => self.hold_back = one_of(value, &BUTTON_HOLDS)?,
             Setting::OneHanded => self.one_handed = flag(value)?,
+            Setting::HoldToEdit => self.hold_to_edit = flag(value)?,
             _ => return Err(format!("{which:?} is not an option")),
         }
         Ok(())
@@ -1803,6 +1817,15 @@ impl Host for AppState {
         Ok(())
     }
 
+    fn edit_look(&mut self, look: PhoneLook) -> wasmtime::Result<()> {
+        self.ask_system(SystemAsk::EditLook(look));
+        Ok(())
+    }
+
+    fn look_picture(&mut self, look: PhoneLook, into: u32) -> wasmtime::Result<Option<u32>> {
+        Ok(self.may("system").then(|| self.show_look(look, into)).flatten())
+    }
+
     fn get_private_dns(&mut self) -> wasmtime::Result<system::PrivateDns> {
         let PrivateDns { mode, provider, standing } = if self.may("system") {
             self.context.system.private_dns.clone()
@@ -2157,6 +2180,15 @@ mod tests {
         assert_eq!(system.get(Setting::HideIndicator), "true");
         assert_eq!(system.get(Setting::OneHanded), "false");
         assert!(system.set(Setting::OneHanded, "true").is_ok());
+    }
+
+    #[test]
+    fn the_lock_screen_is_edited_by_a_hold_until_the_person_turns_that_off() {
+        let mut system = System::default();
+        assert_eq!(system.get(Setting::HoldToEdit), "true");
+        assert!(system.set(Setting::HoldToEdit, "false").is_ok());
+        assert_eq!(system.get(Setting::HoldToEdit), "false");
+        assert!(system.set(Setting::HoldToEdit, "often").is_err());
     }
 
     #[test]

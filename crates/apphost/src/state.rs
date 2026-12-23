@@ -21,6 +21,7 @@ use crate::pick::{PickAsk, Picks};
 use crate::storage::Storage;
 use crate::store::{StoreAsk, StorePictures, StoreView};
 use crate::system::{LockKind, System, SystemAsk};
+use crate::wallpaper::Offers;
 use crate::web::{WebAsk, WebState};
 use crate::words::Words;
 
@@ -163,6 +164,9 @@ pub struct AppState {
     /// Its pickers (`pick`): whether the device has one, and what came of
     /// them.
     pub picks: Picks,
+    /// Its pictures of how the phone looks, and what it offers for the
+    /// wallpaper (`wallpaper`).
+    pub wallpaper: Offers,
     /// Its own files: markup, style, translations; and its words, read
     /// from those.
     pub own: OwnFiles,
@@ -203,6 +207,7 @@ impl AppState {
             web: WebState::default(),
             argument: None,
             picks: Picks::default(),
+            wallpaper: Offers::default(),
             own: OwnFiles::default(),
             words: Words::default(),
             limits,

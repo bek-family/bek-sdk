@@ -376,6 +376,9 @@ interface system {
         /// One-handed mode may be come into, the screen brought down to
         /// where a thumb reaches: "true" or "false".
         one-handed,
+        /// The lock screen held by a finger is edited, its clock and its
+        /// wallpaper: "true" or "false".
+        hold-to-edit,
         /// A double tap on an empty spot of the home screen turns the
         /// screen off: "true" or "false".
         double-tap-sleep,
@@ -952,6 +955,20 @@ interface system {
     preview-tone: func(kind: tone-kind, name: string);
     /// The tone heard so ended; the phone ends it too as the app is left.
     stop-preview: func();
+
+    /// What of the phone the person may make look their own way: the lock
+    /// screen (its clock and its wallpaper), or the home screen (its
+    /// wallpaper).
+    enum look {
+        lock,
+        home,
+    }
+    /// The phone's own editor of how that looks brought up, over everything.
+    edit-look: func(look: look);
+    /// A small picture of how that looks now, its number for an img's src:
+    /// put in the place of the picture numbered into, when that is one of
+    /// the app's, else a new one. None before the phone has drawn it.
+    look-picture: func(look: look, into: u32) -> option<u32>;
 
     /// What the phone's storage holds, by kind.
     enum stored {
@@ -1605,6 +1622,19 @@ interface clipboard {
     copy: func(text: string, secret: bool) -> bool;
 }
 
+/// The wallpaper of a phone, for an app that shows pictures: a gallery.
+interface wallpaper {
+    /// Whether the device has a wallpaper an app may offer a picture for:
+    /// an app shows what offers one only then.
+    offered: func() -> bool;
+    /// The picture at path of the shared files (as files names it) offered
+    /// for the wallpaper: the phone shows it as it would be in its own
+    /// editor, where the person sets it, or leaves it as it was. Whether it
+    /// is shown: not for an app whose manifest needs no files, nor for what
+    /// is not there.
+    offer: func(path: string) -> bool;
+}
+
 world phone-app {
     include bek:host/mini-app@1.2.0;
     import notify;
@@ -1626,4 +1656,5 @@ world phone-app {
     import pick;
     import clipboard;
     import web;
+    import wallpaper;
 }

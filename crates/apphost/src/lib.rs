@@ -22,6 +22,7 @@ mod store;
 mod store_index;
 mod system;
 mod vpn;
+mod wallpaper;
 mod web;
 mod words;
 
@@ -49,6 +50,7 @@ pub use store::{
     Activity, Banner, DeviceKind, Listed, Shelf, Stage, StoreAsk, StoreJob, StorePage,
     StorePicture, StoreShown, StoreView,
 };
+pub use system::PhoneLook;
 pub use system::{ALARM_TONES, LockKind, NOTIFICATION_TONES, RINGTONES, ToneKind};
 pub use system::{
     AUTHS, AccessPoint, BUTTON_HOLDS, COLOUR_SCHEMES, COLOUR_TEMPERATURES, CORRECTION_MODES,
@@ -65,6 +67,7 @@ pub use system::{
 pub use system::{AppBatteryUsage, AppDataUsage};
 pub use system::{Certificate, Certificates, DnsMode, DnsStanding, PrivateDns};
 pub use vpn::{Vpn, VpnAsk, VpnStanding, VpnText, Vpns};
+pub use wallpaper::{LookPicture, Looks};
 pub use wasmtime::Engine;
 pub use web::{DownloadState, Look, WebAsk, WebDownload, WebTab};
 
@@ -170,6 +173,9 @@ pub struct Setup {
     /// Whether the device shows a picker of files for its `pick`
     /// ([`App::take_pick_asks`]); without one, its pickers do not open.
     pub picker: bool,
+    /// Whether the device has a wallpaper its `wallpaper` offers pictures
+    /// for ([`App::take_wallpaper_offer`]).
+    pub wallpaper: bool,
 }
 
 /// An app, running.
@@ -204,6 +210,7 @@ impl App {
         state.camera.cameras = setup.cameras;
         state.own = own;
         state.picks.offered = setup.picker;
+        state.wallpaper.offered = setup.wallpaper;
         let mut store = Store::new(engine, state);
         store.limiter(|state| &mut state.limits);
         // Before instantiation too: a component may run code while it is
@@ -368,6 +375,13 @@ impl App {
     /// [`App::answer_pick`].
     pub fn take_pick_asks(&mut self) -> Vec<PickAsk> {
         std::mem::take(&mut self.store.data_mut().requests.pick)
+    }
+
+    /// Where the picture it offered for the wallpaper since it was last
+    /// asked is, if it did (`wallpaper`): the embedder shows it in its own
+    /// editor.
+    pub fn take_wallpaper_offer(&mut self) -> Option<PathBuf> {
+        self.store.data_mut().wallpaper.asked.take()
     }
 
     /// What became of the picker `id`, kept for the app to read; an update
