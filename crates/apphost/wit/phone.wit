@@ -501,6 +501,12 @@ interface system {
         /// A small ball at the screen's side that opens five shortcuts:
         /// "true" or "false".
         quick-ball,
+        /// How fast the phone's voice speaks, in percent of its own pace:
+        /// "50" to "250"; how high, "0" to "100", "50" its own; and how
+        /// loud, "10" to "100".
+        speech-rate,
+        speech-pitch,
+        speech-volume,
         /// Do Not Disturb only while the phone is locked: "true" or "false".
         quiet-locked,
         /// Whose calls ring in Do Not Disturb: "none", "contacts" or
@@ -1009,6 +1015,11 @@ interface system {
     preview-tone: func(kind: tone-kind, name: string);
     /// The tone heard so ended; the phone ends it too as the app is left.
     stop-preview: func();
+    /// text said aloud as the phone reads, in its language, at the rate, the
+    /// pitch and the volume chosen, in the place of what is being said.
+    speak: func(text: string);
+    /// What is being said ended; the phone ends it too as the app is left.
+    stop-speaking: func();
 
     /// What of the phone the person may make look their own way: the lock
     /// screen (its clock and its wallpaper), or the home screen (its

@@ -245,6 +245,11 @@ pub const VOLUME_SHORTCUTS: [&str; 6] = [
     "high-contrast-text",
     "one-handed",
 ];
+/// The slowest and the fastest the phone's voice speaks, in percent of its
+/// own pace.
+const SPEECH_RATES: (u8, u8) = (50, 250);
+/// The most letters an app may have said at once.
+const MOST_SAID: usize = 1000;
 /// How an access point's name and password are given.
 pub const AUTHS: [&str; 4] = ["none", "pap", "chap", "pap-chap"];
 /// The longest an access point's fields may be.
@@ -345,6 +350,11 @@ pub struct Options {
     /// The buttons that lie over everything.
     pub accessibility_menu: bool,
     pub quick_ball: bool,
+    /// How the phone's voice speaks: its rate, in percent of its own; its
+    /// pitch, 50 its own; and its volume.
+    pub speech_rate: u8,
+    pub speech_pitch: u8,
+    pub speech_volume: u8,
     /// Do Not Disturb only while locked; whose calls ring in it, one of
     /// `QUIET_CALLS`; whether a call again within 15 minutes rings; and on
     /// and off by the hours, from one until the other, 0 to 23.
@@ -463,6 +473,9 @@ impl Default for Options {
             volume_shortcut_locked: false,
             accessibility_menu: false,
             quick_ball: false,
+            speech_rate: 100,
+            speech_pitch: 50,
+            speech_volume: 80,
             quiet_locked: false,
             quiet_calls: QUIET_CALLS[0].to_owned(),
             quiet_repeated: false,
@@ -930,6 +943,9 @@ pub enum SystemAsk {
         name: String,
     },
     StopPreview,
+    /// A text said aloud; and what is being said ended.
+    Speak(String),
+    StopSpeaking,
     /// How names are asked for set, and the provider's host name.
     SetPrivateDns {
         mode: DnsMode,
@@ -1099,6 +1115,9 @@ impl System {
             Setting::VolumeShortcutLocked => self.options.volume_shortcut_locked.to_string(),
             Setting::AccessibilityMenu => self.options.accessibility_menu.to_string(),
             Setting::QuickBall => self.options.quick_ball.to_string(),
+            Setting::SpeechRate => self.options.speech_rate.to_string(),
+            Setting::SpeechPitch => self.options.speech_pitch.to_string(),
+            Setting::SpeechVolume => self.options.speech_volume.to_string(),
             Setting::QuietLocked => self.options.quiet_locked.to_string(),
             Setting::QuietCalls => self.options.quiet_calls.clone(),
             Setting::QuietRepeated => self.options.quiet_repeated.to_string(),
@@ -1233,6 +1252,9 @@ impl Options {
             Setting::VolumeShortcutLocked => self.volume_shortcut_locked = flag(value)?,
             Setting::AccessibilityMenu => self.accessibility_menu = flag(value)?,
             Setting::QuickBall => self.quick_ball = flag(value)?,
+            Setting::SpeechRate => self.speech_rate = within(value, SPEECH_RATES)?,
+            Setting::SpeechPitch => self.speech_pitch = percent(value, 0)?,
+            Setting::SpeechVolume => self.speech_volume = percent(value, 10)?,
             Setting::QuietLocked => self.quiet_locked = flag(value)?,
             Setting::QuietCalls => self.quiet_calls = one_of(value, &QUIET_CALLS)?,
             Setting::QuietRepeated => self.quiet_repeated = flag(value)?,
@@ -1932,6 +1954,16 @@ impl Host for AppState {
         Ok(())
     }
 
+    fn speak(&mut self, text: String) -> wasmtime::Result<()> {
+        self.ask_system(SystemAsk::Speak(text.chars().take(MOST_SAID).collect()));
+        Ok(())
+    }
+
+    fn stop_speaking(&mut self) -> wasmtime::Result<()> {
+        self.ask_system(SystemAsk::StopSpeaking);
+        Ok(())
+    }
+
     fn edit_look(&mut self, look: PhoneLook) -> wasmtime::Result<()> {
         self.ask_system(SystemAsk::EditLook(look));
         Ok(())
@@ -2362,6 +2394,24 @@ mod tests {
                 assert_eq!(system.get(choice), *value);
             }
             assert!(system.set(choice, "talkback").is_err());
+        }
+    }
+
+    #[test]
+    fn the_voice_speaks_at_its_own_rate_and_pitch_until_others_are_chosen() {
+        let mut system = System::default();
+        let bounds = [
+            (Setting::SpeechRate, "100", ["50", "250"], ["49", "251"]),
+            (Setting::SpeechPitch, "50", ["0", "100"], ["-1", "101"]),
+            (Setting::SpeechVolume, "80", ["10", "100"], ["9", "loud"]),
+        ];
+        for (setting, own, takes, refuses) in bounds {
+            assert_eq!(system.get(setting), own);
+            for value in takes {
+                assert!(system.set(setting, value).is_ok());
+                assert_eq!(system.get(setting), value);
+            }
+            assert!(refuses.iter().all(|value| system.set(setting, value).is_err()));
         }
     }
 
