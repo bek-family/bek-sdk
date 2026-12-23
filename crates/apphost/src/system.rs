@@ -476,6 +476,9 @@ pub struct Charging {
     pub minutes_to_full: Option<u32>,
     /// In tenths of a degree Celsius.
     pub temperature: Option<i16>,
+    /// The battery empties all the same: the phone uses more than the
+    /// charger gives.
+    pub empties: bool,
 }
 
 /// Battery saver, and the battery as it charges.
@@ -1124,9 +1127,11 @@ impl Host for AppState {
 
     fn get_charging(&mut self) -> wasmtime::Result<Option<system::Charging>> {
         let charging = self.context.system.power.charging;
-        Ok(charging.map(|Charging { charger, milliwatts, minutes_to_full, temperature }| {
-            system::Charging { charger, milliwatts, minutes_to_full, temperature }
-        }))
+        Ok(charging.map(
+            |Charging { charger, milliwatts, minutes_to_full, temperature, empties }| {
+                system::Charging { charger, milliwatts, minutes_to_full, temperature, empties }
+            },
+        ))
     }
 
     fn get_battery_health(&mut self) -> wasmtime::Result<Option<system::BatteryHealth>> {

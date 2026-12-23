@@ -661,6 +661,9 @@ interface system {
         /// The battery's temperature, in tenths of a degree Celsius; none
         /// when it does not say.
         temperature: option<s16>,
+        /// Whether the battery empties all the same: the phone uses more
+        /// than the charger gives.
+        empties: bool,
     }
 
     /// None while the phone is not on a charger, or has no battery.
