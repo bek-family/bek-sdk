@@ -637,6 +637,23 @@ interface system {
     set-hotspot: func(name: string, password: string) -> result<_, string>;
     turn-hotspot: func(on: bool);
 
+    /// The phone's internet shared with the computer on its cable (USB
+    /// tethering).
+    record tethering {
+        on: bool,
+        /// Whether it is being turned on, or off.
+        changing: bool,
+        /// Whether there is a computer on the cable: it is turned on for one
+        /// only, and ends by itself as the cable goes.
+        computer: bool,
+        /// Why it could not be turned on; empty when it could.
+        failed: string,
+    }
+
+    /// None on a phone whose cable is a charger's only.
+    get-tethering: func() -> option<tethering>;
+    turn-tethering: func(on: bool);
+
     /// None without a modem, or while it is on no network.
     get-mobile-network: func() -> option<mobile-network>;
 

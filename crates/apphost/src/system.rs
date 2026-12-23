@@ -52,6 +52,9 @@ pub struct System {
     pub network_choice: NetworkChoice,
     /// The phone's hotspot; none without Wi-Fi.
     pub hotspot: Option<Hotspot>,
+    /// Its internet shared with the computer on its cable; none on a phone
+    /// whose cable is a charger's only.
+    pub tethering: Option<Tethering>,
     pub battery: Option<Battery>,
     /// How long the screen stays lit untouched, in seconds; 0 for ever.
     pub screen_timeout: u32,
@@ -495,6 +498,17 @@ impl Hotspot {
     }
 }
 
+/// The phone's internet shared with the computer on its cable: whether it
+/// is, or that is changing; whether there is a computer; and why it could
+/// not be turned on.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Tethering {
+    pub on: bool,
+    pub changing: bool,
+    pub computer: bool,
+    pub failed: String,
+}
+
 /// A network the modem heard as it scanned: its code, its name, its best
 /// kind ("4G"), and whether the phone is on it ("current"), may use it
 /// ("available"), may not ("forbidden"), or the modem does not say.
@@ -624,6 +638,8 @@ pub enum SystemAsk {
         password: String,
     },
     TurnHotspot(bool),
+    /// The internet shared with the computer on the cable, or no more.
+    TurnTethering(bool),
     /// The networks about scanned for.
     ScanNetworks,
     /// The network of a code chosen; empty, any the modem finds.
@@ -674,6 +690,7 @@ impl Default for System {
             mobile_network: None,
             network_choice: NetworkChoice::default(),
             hotspot: None,
+            tethering: None,
             battery: None,
             screen_timeout: 60,
             refresh_rates: Vec::new(),
@@ -1213,6 +1230,21 @@ impl Host for AppState {
 
     fn turn_hotspot(&mut self, on: bool) -> wasmtime::Result<()> {
         self.ask_system(SystemAsk::TurnHotspot(on));
+        Ok(())
+    }
+
+    fn get_tethering(&mut self) -> wasmtime::Result<Option<system::Tethering>> {
+        let tethering = self.context.system.tethering.clone().filter(|_| self.may("system"));
+        Ok(tethering.map(|Tethering { on, changing, computer, failed }| system::Tethering {
+            on,
+            changing,
+            computer,
+            failed,
+        }))
+    }
+
+    fn turn_tethering(&mut self, on: bool) -> wasmtime::Result<()> {
+        self.ask_system(SystemAsk::TurnTethering(on));
         Ok(())
     }
 
