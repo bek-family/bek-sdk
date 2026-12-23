@@ -967,7 +967,8 @@ interface system {
     edit-look: func(look: look);
     /// A small picture of how that looks now, its number for an img's src:
     /// put in the place of the picture numbered into, when that is one of
-    /// the app's, else a new one. None before the phone has drawn it.
+    /// the app's, else a new one. None before the phone has drawn it, which
+    /// it then does, for the app's next update.
     look-picture: func(look: look, into: u32) -> option<u32>;
 
     /// What the phone's storage holds, by kind.

@@ -871,6 +871,8 @@ pub enum SystemAsk {
     /// The phone's editor of how the lock screen, or the home screen, looks
     /// brought up.
     EditLook(PhoneLook),
+    /// The small pictures of both drawn, for its next update to show.
+    DrawLooks,
 }
 
 /// What a tone to choose is for.
@@ -1823,7 +1825,12 @@ impl Host for AppState {
     }
 
     fn look_picture(&mut self, look: PhoneLook, into: u32) -> wasmtime::Result<Option<u32>> {
-        Ok(self.may("system").then(|| self.show_look(look, into)).flatten())
+        let shown = self.may("system").then(|| self.show_look(look, into)).flatten();
+        let asked = self.requests.system.contains(&SystemAsk::DrawLooks);
+        if shown.is_none() && !asked {
+            self.ask_system(SystemAsk::DrawLooks);
+        }
+        Ok(shown)
     }
 
     fn get_private_dns(&mut self) -> wasmtime::Result<system::PrivateDns> {

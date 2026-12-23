@@ -100,8 +100,10 @@ mod tests {
     use std::fs;
 
     use super::*;
+    use crate::bindings::bek::phone::system;
     use crate::calls::tests::state;
     use crate::files::Shared;
+    use crate::system::SystemAsk;
 
     fn picture(side: u32) -> LookPicture {
         let pixels = vec![255; (side * side * 4) as usize];
@@ -137,7 +139,11 @@ mod tests {
     #[test]
     fn a_look_is_shown_in_one_picture_that_changes_only_with_it() {
         let mut app = state(&["system"]);
-        assert_eq!(app.show_look(PhoneLook::Lock, 0), None, "not drawn yet");
+        let looks = [PhoneLook::Lock, PhoneLook::Home];
+        assert!(
+            looks.map(|look| system::Host::look_picture(&mut app, look, 0).unwrap()) == [None; 2]
+        );
+        assert_eq!(app.requests.system, [SystemAsk::DrawLooks], "asked for, once");
         app.context.system.looks.lock = Some(picture(2));
         let number = app.show_look(PhoneLook::Lock, 0).expect("a picture");
         let replaced = app.images.replaced();
