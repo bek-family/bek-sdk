@@ -237,13 +237,14 @@ pub const ACTION_TIMES: [&str; 5] = ["default", "10", "30", "60", "120"];
 pub const FLASH_COLOURS: [&str; 6] = ["yellow", "orange", "red", "pink", "blue", "green"];
 /// What both volume keys held turn on or off (Accessibility, Volume keys
 /// shortcut).
-pub const VOLUME_SHORTCUTS: [&str; 6] = [
+pub const VOLUME_SHORTCUTS: [&str; 7] = [
     "none",
     "magnification",
     "colour-inversion",
     "colour-correction",
     "high-contrast-text",
     "one-handed",
+    "screen-reader",
 ];
 /// The slowest and the fastest the phone's voice speaks, in percent of its
 /// own pace.
@@ -355,6 +356,10 @@ pub struct Options {
     pub speech_rate: u8,
     pub speech_pitch: u8,
     pub speech_volume: u8,
+    /// What is on the screen said, and found by a finger; and a password's
+    /// keys said by their names.
+    pub screen_reader: bool,
+    pub screen_reader_secrets: bool,
     /// Do Not Disturb only while locked; whose calls ring in it, one of
     /// `QUIET_CALLS`; whether a call again within 15 minutes rings; and on
     /// and off by the hours, from one until the other, 0 to 23.
@@ -476,6 +481,8 @@ impl Default for Options {
             speech_rate: 100,
             speech_pitch: 50,
             speech_volume: 80,
+            screen_reader: false,
+            screen_reader_secrets: false,
             quiet_locked: false,
             quiet_calls: QUIET_CALLS[0].to_owned(),
             quiet_repeated: false,
@@ -1118,6 +1125,8 @@ impl System {
             Setting::SpeechRate => self.options.speech_rate.to_string(),
             Setting::SpeechPitch => self.options.speech_pitch.to_string(),
             Setting::SpeechVolume => self.options.speech_volume.to_string(),
+            Setting::ScreenReader => self.options.screen_reader.to_string(),
+            Setting::ScreenReaderSecrets => self.options.screen_reader_secrets.to_string(),
             Setting::QuietLocked => self.options.quiet_locked.to_string(),
             Setting::QuietCalls => self.options.quiet_calls.clone(),
             Setting::QuietRepeated => self.options.quiet_repeated.to_string(),
@@ -1255,6 +1264,8 @@ impl Options {
             Setting::SpeechRate => self.speech_rate = within(value, SPEECH_RATES)?,
             Setting::SpeechPitch => self.speech_pitch = percent(value, 0)?,
             Setting::SpeechVolume => self.speech_volume = percent(value, 10)?,
+            Setting::ScreenReader => self.screen_reader = flag(value)?,
+            Setting::ScreenReaderSecrets => self.screen_reader_secrets = flag(value)?,
             Setting::QuietLocked => self.quiet_locked = flag(value)?,
             Setting::QuietCalls => self.quiet_calls = one_of(value, &QUIET_CALLS)?,
             Setting::QuietRepeated => self.quiet_repeated = flag(value)?,
@@ -2376,6 +2387,8 @@ mod tests {
             Setting::VolumeShortcutLocked,
             Setting::AccessibilityMenu,
             Setting::QuickBall,
+            Setting::ScreenReader,
+            Setting::ScreenReaderSecrets,
         ];
         for switch in switches {
             assert_eq!(system.get(switch), "false");

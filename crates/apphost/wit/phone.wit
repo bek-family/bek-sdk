@@ -491,8 +491,8 @@ interface system {
         flash-colour,
         /// What both volume keys held for three seconds turn on or off:
         /// "none", "magnification", "colour-inversion", "colour-correction",
-        /// "high-contrast-text" or "one-handed"; and whether they do on the
-        /// lock screen too, "true" or "false".
+        /// "high-contrast-text", "one-handed" or "screen-reader"; and whether
+        /// they do on the lock screen too, "true" or "false".
         volume-shortcut,
         volume-shortcut-locked,
         /// A button over everything that opens large ones, for the volume,
@@ -507,6 +507,11 @@ interface system {
         speech-rate,
         speech-pitch,
         speech-volume,
+        /// What is on the screen is said, and a finger finds it before two
+        /// taps press it; and a password's keys are said by their names, not
+        /// as "dot": "true" or "false".
+        screen-reader,
+        screen-reader-secrets,
         /// Do Not Disturb only while the phone is locked: "true" or "false".
         quiet-locked,
         /// Whose calls ring in Do Not Disturb: "none", "contacts" or
