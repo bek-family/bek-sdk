@@ -1,12 +1,14 @@
 //! Soft shadows under boxes, as CSS's `box-shadow` draws them: the box's
 //! shape grown, moved and blurred, and drawn only outside the box — inside
 //! it is the box's own, so a clear box shows what is under it, not its
-//! shadow. The canvas keeps the last few shadows blurred, for the next
-//! frame that draws the same: only their blending is drawn again.
+//! shadow. Along a box's straight sides its shadow is the same all the way,
+//! so only the corners of a large one are blurred, and what is between them
+//! is stretched: a card costs what its corners do, however large it is. The
+//! canvas keeps the last few blurred, for the next that is the same.
 
 use tiny_skia::{FillRule, Mask, PathBuilder, Transform};
 
-use crate::blend::{Mask as Coverage, blend_mask};
+use crate::blend::{Mask as Coverage, Stretch, blend_stretched};
 use crate::shapes::Corners;
 use crate::{Canvas, Color, Rect};
 
@@ -23,12 +25,14 @@ pub struct Shadow {
 }
 
 /// The blurred shadows kept: as many as a frame draws again in the next
-/// (a sheet's card, the notifications'), newest last.
-const KEPT: usize = 8;
+/// (a page's cards, a sheet's, the notifications'), newest last.
+const KEPT: usize = 16;
+/// How many box blurs.
+const PASSES: usize = 3;
 
-/// A shadow's coverage, blurred, kept for the next frame that draws the
-/// same one: the mask's size, the shape in it, the box, their corners and
-/// the blur.
+/// A shadow's coverage, blurred, kept for the next that is the same but for
+/// how far it is stretched: the mask's size, the shape in it, the box, their
+/// corners and the blur.
 pub(crate) struct Blurred {
     key: [u32; 15],
     data: Vec<u8>,
@@ -44,29 +48,67 @@ impl Canvas {
         let area = shape.outset(reach + 1.0);
         let (left, top) = (area.x.floor() as i32, area.y.floor() as i32);
         let (width, height) = (area.width.ceil() as u32 + 1, area.height.ceil() as u32 + 1);
-        let local = shape.translated(-left as f32, -top as f32);
-        let inner = rect.translated(-left as f32, -top as f32);
+        let boxes = [shape, rect].map(|each| each.translated(-left as f32, -top as f32));
         let corners: Corners = corners.into();
         // Three box blurs come close to a Gaussian; CSS's blur radius is
         // twice its standard deviation.
         let radius = (shadow.blur / 2.0).round() as usize;
-        let key = key((width, height), [local, inner], corners, radius);
+        let (across, down) = stretches(boxes, corners, (width, height), radius);
+        let boxes = boxes.map(|each| shortened(each, across, down));
+        let (width, height) = (width - across.more, height - down.more);
+        let key = key((width, height), boxes, corners, radius);
         let found = self.shadows.iter().position(|blurred| blurred.key == key);
         let kept = if let Some(at) = found {
             self.shadows.remove(at)
         } else {
-            let Some(data) = blurred([local, inner], corners, (width, height), radius) else {
+            let Some(data) = blurred(boxes, corners, (width, height), radius) else {
                 return;
             };
             Blurred { key, data }
         };
         let coverage = Coverage { data: &kept.data, width, height };
-        blend_mask(self, &coverage, left, top, shadow.color);
+        blend_stretched(self, &coverage, (across, down), (left, top), shadow.color);
         if self.shadows.len() == KEPT {
             self.shadows.remove(0);
         }
         self.shadows.push(kept);
     }
+}
+
+/// Where the mask of a shadow, `size` large, is the same column after column
+/// and row after row, past the corners of both `boxes` and what their blur
+/// reaches: one of them stands for all.
+fn stretches(
+    boxes: [Rect; 2],
+    corners: Corners,
+    size: (u32, u32),
+    radius: usize,
+) -> (Stretch, Stretch) {
+    let ends = |start: f32, length: f32, round: f32| (start + round, start + length - round);
+    let rounds = boxes.map(|each| corners.fitted(each).0.into_iter().fold(0.0, f32::max));
+    let [shape, inner] = boxes;
+    let across = [ends(shape.x, shape.width, rounds[0]), ends(inner.x, inner.width, rounds[1])];
+    let down = [ends(shape.y, shape.height, rounds[0]), ends(inner.y, inner.height, rounds[1])];
+    (stretch(across, size.0, radius), stretch(down, size.1, radius))
+}
+
+/// The pixels of a line `length` long that are alike: those a blur's reach
+/// inside where both boxes' sides are straight, `from` and `to` of each.
+fn stretch(straight: [(f32, f32); 2], length: u32, radius: usize) -> Stretch {
+    let reach = (PASSES * radius + 1) as f32;
+    let first = straight.iter().map(|side| side.0).fold(0.0, f32::max).ceil() + reach;
+    let last = straight.iter().map(|side| side.1).fold(length as f32, f32::min).floor() - reach;
+    if last > first {
+        Stretch { at: first as u32, more: last as u32 - first as u32 }
+    } else {
+        Stretch::default()
+    }
+}
+
+/// A box in the mask, less the pixels one of the mask's stands for.
+fn shortened(rect: Rect, across: Stretch, down: Stretch) -> Rect {
+    let (width, height) = (rect.width - across.more as f32, rect.height - down.more as f32);
+    Rect::new(rect.x, rect.y, width, height)
 }
 
 /// What a blurred shadow is known by: its mask's size, the shape and the
@@ -97,7 +139,7 @@ fn key(size: (u32, u32), [shape, inner]: [Rect; 2], corners: Corners, radius: us
 }
 
 /// The coverage of `shape`, a box with `corners` in a mask `size` large,
-/// blurred by three box blurs of `radius`, less the box `inner` (as large
+/// blurred by box blurs of `radius`, less the box `inner` (as large
 /// as the shape less its spread, where the shadow's box is).
 fn blurred(
     [shape, inner]: [Rect; 2],
@@ -106,7 +148,7 @@ fn blurred(
     radius: usize,
 ) -> Option<Vec<u8>> {
     let mut data = coverage(shape, corners, size)?;
-    for _ in 0..3 {
+    for _ in 0..PASSES {
         box_blur(&mut data, size.0 as usize, radius);
     }
     let inside = coverage(inner, corners, size)?;
@@ -275,6 +317,44 @@ mod tests {
         assert_eq!(canvas.pixel(20, 20), Some(Color::WHITE), "inside");
         assert_eq!(canvas.pixel(20, 9), Some(blue), "the ring");
         assert_eq!(canvas.pixel(20, 6), Some(Color::WHITE), "beyond it");
+    }
+
+    #[test]
+    fn a_large_shadow_is_stretched_from_its_corners_and_the_same() {
+        let size = (301, 260);
+        let shape = Rect::new(20.3, 24.6, 250.25, 208.5);
+        let inner = Rect::new(18.3, 19.6, 254.25, 212.5);
+        for corners in [Corners::all(0.0), Corners::all(16.0), Corners([4.0, 22.5, 0.0, 9.0])] {
+            for radius in [0, 1, 6, 13] {
+                let whole = blurred([shape, inner], corners, size, radius).unwrap();
+                let (across, down) = stretches([shape, inner], corners, size, radius);
+                assert!(across.more > 100 && down.more > 60, "{across:?} {down:?}");
+                let boxes = [shape, inner].map(|each| shortened(each, across, down));
+                let small = (size.0 - across.more, size.1 - down.more);
+                let part = blurred(boxes, corners, small, radius).unwrap();
+                let stretched = |x, y| part[(down.source(y) * small.0 + across.source(x)) as usize];
+                let same = (0..size.1).all(|y| {
+                    (0..size.0).all(|x| stretched(x, y) == whole[(y * size.0 + x) as usize])
+                });
+                assert!(same, "{corners:?} blurred by {radius}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_shadow_too_small_to_stretch_is_blurred_whole() {
+        let pill = Rect::new(10.0, 10.0, 40.0, 40.0);
+        let (across, down) = stretches([pill, pill], Corners::all(99.0), (60, 60), 4);
+        assert_eq!((across, down), (Stretch::default(), Stretch::default()));
+    }
+
+    #[test]
+    fn cards_that_differ_in_size_alone_are_blurred_once() {
+        let mut canvas = Canvas::new(400, 400);
+        let shadow = Shadow { offset: (0.0, 2.0), blur: 8.0, spread: 0.0, color: Color::BLACK };
+        canvas.shadow(Rect::new(20.0, 20.0, 300.0, 80.0), 12.0, shadow);
+        canvas.shadow(Rect::new(20.0, 140.0, 340.0, 200.0), 12.0, shadow);
+        assert_eq!(canvas.shadows.len(), 1);
     }
 
     #[test]
