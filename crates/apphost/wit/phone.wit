@@ -255,6 +255,9 @@ interface audio {
     resume: func();
     /// Whether what plays is paused.
     paused: func() -> bool;
+    /// Whether the song that played last played to its end, and was not
+    /// stopped; false while one plays.
+    ended: func() -> bool;
     /// How far into what plays it is, and how long it is, in ms; 0 while
     /// the phone does not know yet.
     position: func() -> u32;

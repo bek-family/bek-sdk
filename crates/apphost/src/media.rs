@@ -12,13 +12,15 @@ use crate::state::AppState;
 
 /// What plays on the phone's speaker, as the embedder says it: the song's
 /// path in the shared files, whether it is paused, how far into it it is
-/// and how long it is, in ms.
+/// and how long it is, in ms; and, once nothing plays, whether what did
+/// played to its end.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct AudioView {
     pub playing: Option<String>,
     pub paused: bool,
     pub position_ms: u32,
     pub duration_ms: u32,
+    pub ended: bool,
 }
 
 /// What an app asked of the phone's sound.
@@ -92,6 +94,10 @@ impl audio::Host for AppState {
 
     fn paused(&mut self) -> wasmtime::Result<bool> {
         Ok(self.heard().is_some_and(|audio| audio.paused))
+    }
+
+    fn ended(&mut self) -> wasmtime::Result<bool> {
+        Ok(self.heard().is_some_and(|audio| audio.ended))
     }
 
     fn position(&mut self) -> wasmtime::Result<u32> {
