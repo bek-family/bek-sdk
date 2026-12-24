@@ -14,6 +14,7 @@ pub use crate::bindings::bek::phone::system::Look as PhoneLook;
 pub use crate::bindings::bek::phone::system::Switch;
 /// How the phone asks for names (Private DNS), and how that goes.
 pub use crate::bindings::bek::phone::system::{DnsMode, DnsStanding};
+use crate::bluetooth::{BluetoothAsk, Devices};
 use crate::emergency::{self, EmergencyContact, Medical};
 use crate::state::AppState;
 use crate::vpn::{VpnAsk, Vpns};
@@ -97,6 +98,8 @@ pub struct System {
     /// it was looked at last.
     pub wifi_saved: Vec<WifiSaved>,
     pub wifi_details: Option<WifiDetails>,
+    /// The headphones and speakers paired, and those heard.
+    pub bluetooth: Devices,
     /// What went over mobile data and Wi-Fi, today and this month.
     pub data_usage: DataUsage,
     /// What each app sent and received this month, and each app's share of
@@ -923,6 +926,8 @@ pub enum SystemAsk {
         name: String,
         on: bool,
     },
+    /// Of the headphones and speakers about.
+    Bluetooth(BluetoothAsk),
     /// The networks' settings as they were new, once the person says yes.
     ResetNetworks,
     /// The phone's clock set, in its time zone.
@@ -1045,6 +1050,7 @@ impl Default for System {
             emergency_contacts: Vec::new(),
             wifi_saved: Vec::new(),
             wifi_details: None,
+            bluetooth: Devices::default(),
             data_usage: DataUsage::default(),
             app_data_usage: Vec::new(),
             app_battery_usage: Vec::new(),

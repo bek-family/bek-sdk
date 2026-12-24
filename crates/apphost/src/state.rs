@@ -2,6 +2,7 @@
 //! its store, what the system told it, what it asked of the system, and
 //! its WASI context.
 
+use std::collections::VecDeque;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use page::Images;
@@ -14,7 +15,7 @@ use crate::calls::{PhoneAsk, PhoneView};
 use crate::camera::{CameraAsk, CameraState};
 use crate::clipboard::Copied;
 use crate::files::Shared;
-use crate::media::{AudioAsk, AudioView, VideoAsk, VideoState};
+use crate::media::{AudioAsk, AudioView, Skip, VideoAsk, VideoState};
 use crate::net::Fetches;
 use crate::own::OwnFiles;
 use crate::pick::{PickAsk, Picks};
@@ -156,6 +157,8 @@ pub struct AppState {
     pub shared: Shared,
     pub camera: CameraState,
     pub audio: AudioView,
+    /// What the person asked for on their headphones, for it to take.
+    pub skips: VecDeque<Skip>,
     pub video: VideoState,
     /// Its tabs of the web.
     pub web: WebState,
@@ -203,6 +206,7 @@ impl AppState {
             shared: Shared::default(),
             camera: CameraState::default(),
             audio: AudioView::default(),
+            skips: VecDeque::new(),
             video: VideoState::default(),
             web: WebState::default(),
             argument: None,

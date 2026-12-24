@@ -33,6 +33,14 @@ pub enum AudioAsk {
     Seek(u32),
 }
 
+/// What the person asked for on their headphones, for the app whose song
+/// plays.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Skip {
+    Next,
+    Previous,
+}
+
 /// What an app asked of its video.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum VideoAsk {
@@ -98,6 +106,13 @@ impl audio::Host for AppState {
         self.ask_audio(AudioAsk::Seek(ms));
         Ok(())
     }
+
+    fn skipped(&mut self) -> wasmtime::Result<Option<audio::Skip>> {
+        Ok(self.skips.pop_front().map(|skip| match skip {
+            Skip::Next => audio::Skip::Next,
+            Skip::Previous => audio::Skip::Previous,
+        }))
+    }
 }
 
 impl video::Host for AppState {
@@ -144,9 +159,33 @@ impl AppState {
         self.may("files").then_some(&self.audio)
     }
 
+    /// Next or Previous asked for on the headphones, for the app to take.
+    pub(crate) fn skip(&mut self, skip: Skip) {
+        if self.may("files") && self.skips.len() < MAX_ASKS {
+            self.skips.push_back(skip);
+        }
+    }
+
     fn ask_audio(&mut self, ask: AudioAsk) {
         if self.may("files") && self.requests.audio.len() < MAX_ASKS {
             self.requests.audio.push(ask);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::audio::Host as _;
+    use super::*;
+    use crate::calls::tests::state;
+
+    #[test]
+    fn what_was_asked_on_the_headphones_is_taken_once_in_order() {
+        let mut state = state(&["files"]);
+        state.skip(Skip::Next);
+        state.skip(Skip::Previous);
+        assert!(matches!(state.skipped().unwrap(), Some(audio::Skip::Next)));
+        assert!(matches!(state.skipped().unwrap(), Some(audio::Skip::Previous)));
+        assert!(state.skipped().unwrap().is_none());
     }
 }

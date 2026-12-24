@@ -261,6 +261,20 @@ interface audio {
     duration: func() -> u32;
     /// What plays moved to ms into it, paused or not.
     seek: func(ms: u32);
+
+    /// What the person asked for on their headphones.
+    enum skip {
+        /// The song after what plays.
+        next,
+        /// The song before it.
+        previous,
+    }
+
+    /// Next or Previous pressed on the headphones while this app's song
+    /// plays, one a call, in order; none once all are answered. The phone
+    /// updates the app for it, on the screen or not, as it does when the
+    /// app's song ended.
+    skipped: func() -> option<skip>;
 }
 
 /// Videos: a video of the shared files, Motion JPEG in AVI as the
@@ -1713,6 +1727,69 @@ interface wallpaper {
     offer: func(path: string) -> bool;
 }
 
+/// The headphones and the speakers the phone plays into without a cable,
+/// for its Settings: those paired and those about, looked for as asked.
+/// Bluetooth itself is one of system's switches. Only for an app whose
+/// manifest needs system.
+interface bluetooth {
+    /// What a device is, as it says itself.
+    enum kind {
+        headphones,
+        speaker,
+        car,
+        /// Another that music plays into.
+        player,
+        /// One that plays nothing: a phone, a computer, a watch.
+        other,
+    }
+
+    /// How near the phone and a device are.
+    enum state {
+        apart,
+        pairing,
+        connecting,
+        connected,
+    }
+
+    /// Why the last device asked for could not be connected.
+    enum why {
+        /// It is off, too far, or with another phone.
+        not-reached,
+        /// It did not let the phone in: it is to be put in pairing mode.
+        refused,
+        /// It takes no music.
+        no-sound,
+    }
+
+    record device {
+        /// Its own address, by which it is asked for.
+        address: string,
+        /// As it calls itself; "" until it said.
+        name: string,
+        kind: kind,
+        /// Whether the phone keeps it, to connect again.
+        paired: bool,
+        state: state,
+    }
+
+    /// The devices paired, the one connected last first, and those the
+    /// phone hears.
+    devices: func() -> list<device>;
+    /// Whether the phone looks for devices now.
+    looking: func() -> bool;
+    /// The device that could not be connected, by its address, and why;
+    /// none once another is asked for.
+    failed: func() -> option<tuple<string, why>>;
+    /// The phone looks for devices about, for some seconds.
+    look: func();
+    /// The device at address connected, paired first if it is not.
+    connect: func(address: string);
+    /// It let go, still paired.
+    disconnect: func(address: string);
+    /// It let go, and no longer paired.
+    forget: func(address: string);
+}
+
 world phone-app {
     include bek:host/mini-app@1.2.0;
     import notify;
@@ -1735,4 +1812,5 @@ world phone-app {
     import clipboard;
     import web;
     import wallpaper;
+    import bluetooth;
 }

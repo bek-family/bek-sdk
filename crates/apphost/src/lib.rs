@@ -3,6 +3,7 @@
 //! interfaces of `wit/` and bounded in time and memory.
 
 mod bindings;
+mod bluetooth;
 mod calls;
 mod camera;
 mod clipboard;
@@ -35,12 +36,15 @@ use render::Bitmap;
 use wasmtime::component::{Component, HasSelf, Linker};
 use wasmtime::{Cache, CacheConfig, Config, Store, StoreLimitsBuilder};
 
+pub use bluetooth::{
+    BluetoothAsk, BluetoothDevice, BluetoothKind, BluetoothState, BluetoothWhy, Devices,
+};
 pub use calls::{CallRecord, ContactRecord, MessageRecord, PhoneAsk, PhoneView};
 pub use camera::{CameraAsk, Cameras, PLAIN, Sight, Spot, WIDE};
 pub use clipboard::{Copied, MAX_COPIED};
 pub use emergency::{BLOOD_TYPES, EMERGENCY_CONTACTS, EmergencyContact, Medical};
 pub use files::FOLDERS as SHARED_FOLDERS;
-pub use media::{AudioAsk, AudioView, VideoAsk};
+pub use media::{AudioAsk, AudioView, Skip, VideoAsk};
 pub use net::{Canned, MAX_BODY, MAX_IN_FLIGHT, Network, origin_of};
 pub use package::Manifest;
 pub use pick::{MAX_PICKED, PickAsk, Picked, copy_into};
@@ -301,6 +305,12 @@ impl App {
     /// What the phone's speaker plays, for its `audio` to read.
     pub fn set_audio(&mut self, audio: AudioView) {
         self.store.data_mut().audio = audio;
+    }
+
+    /// Next or Previous asked for on the headphones while its song plays,
+    /// for its `skipped` to say at its next update.
+    pub fn skip(&mut self, skip: Skip) {
+        self.store.data_mut().skip(skip);
     }
 
     /// What it asked of the phone's sound since it was last asked, in
