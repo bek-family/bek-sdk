@@ -269,16 +269,26 @@ pub struct Options {
     pub ring_volume: u8,
     pub notification_volume: u8,
     pub alarm_volume: u8,
+    /// What the phone buzzes for, whether it does so muted too, and how
+    /// strongly, in percent.
     pub vibrate_calls: bool,
+    pub vibrate_notifications: bool,
+    pub vibrate_alarms: bool,
     pub vibrate_silent: bool,
+    pub vibration_strength: u8,
+    /// What is felt under a finger, on the screen and on the keyboard, and
+    /// how strongly, in percent.
     pub haptics: bool,
+    pub keyboard_haptics: bool,
+    pub touch_strength: u8,
     /// One of `RINGTONES`, of `NOTIFICATION_TONES` and of `ALARM_TONES`.
     pub ringtone: String,
     pub notification_tone: String,
     pub alarm_tone: String,
-    /// The phone's own sounds: of the dial pad's keys, of taps, of its
-    /// lock, of screenshots and of a charger plugged in.
+    /// The phone's own sounds: of the dial pad's keys, of the keyboard's, of
+    /// taps, of its lock, of screenshots and of a charger plugged in.
     pub dial_tones: bool,
+    pub keyboard_sound: bool,
     pub tap_sounds: bool,
     pub lock_sound: bool,
     pub screenshot_sound: bool,
@@ -430,12 +440,18 @@ impl Default for Options {
             notification_volume: 60,
             alarm_volume: 100,
             vibrate_calls: true,
+            vibrate_notifications: true,
+            vibrate_alarms: true,
             vibrate_silent: false,
+            vibration_strength: 100,
             haptics: true,
+            keyboard_haptics: true,
+            touch_strength: 70,
             ringtone: RINGTONES[0].to_owned(),
             notification_tone: NOTIFICATION_TONES[0].to_owned(),
             alarm_tone: ALARM_TONES[0].to_owned(),
             dial_tones: true,
+            keyboard_sound: false,
             tap_sounds: false,
             lock_sound: false,
             screenshot_sound: false,
@@ -1079,12 +1095,18 @@ impl System {
             Setting::NotificationVolume => self.options.notification_volume.to_string(),
             Setting::AlarmVolume => self.options.alarm_volume.to_string(),
             Setting::VibrateCalls => self.options.vibrate_calls.to_string(),
+            Setting::VibrateNotifications => self.options.vibrate_notifications.to_string(),
+            Setting::VibrateAlarms => self.options.vibrate_alarms.to_string(),
             Setting::VibrateSilent => self.options.vibrate_silent.to_string(),
+            Setting::VibrationStrength => self.options.vibration_strength.to_string(),
             Setting::Haptics => self.options.haptics.to_string(),
+            Setting::KeyboardHaptics => self.options.keyboard_haptics.to_string(),
+            Setting::TouchStrength => self.options.touch_strength.to_string(),
             Setting::Ringtone => self.options.ringtone.clone(),
             Setting::NotificationTone => self.options.notification_tone.clone(),
             Setting::AlarmTone => self.options.alarm_tone.clone(),
             Setting::DialTones => self.options.dial_tones.to_string(),
+            Setting::KeyboardSound => self.options.keyboard_sound.to_string(),
             Setting::TapSounds => self.options.tap_sounds.to_string(),
             Setting::LockSound => self.options.lock_sound.to_string(),
             Setting::ScreenshotSound => self.options.screenshot_sound.to_string(),
@@ -1208,14 +1230,20 @@ impl Options {
             Setting::NotificationVolume => self.notification_volume = percent(value, 0)?,
             Setting::AlarmVolume => self.alarm_volume = percent(value, 0)?,
             Setting::VibrateCalls => self.vibrate_calls = flag(value)?,
+            Setting::VibrateNotifications => self.vibrate_notifications = flag(value)?,
+            Setting::VibrateAlarms => self.vibrate_alarms = flag(value)?,
             Setting::VibrateSilent => self.vibrate_silent = flag(value)?,
+            Setting::VibrationStrength => self.vibration_strength = percent(value, 10)?,
             Setting::Haptics => self.haptics = flag(value)?,
+            Setting::KeyboardHaptics => self.keyboard_haptics = flag(value)?,
+            Setting::TouchStrength => self.touch_strength = percent(value, 10)?,
             Setting::Ringtone => self.ringtone = one_of(value, &RINGTONES)?,
             Setting::NotificationTone => {
                 self.notification_tone = one_of(value, &NOTIFICATION_TONES)?;
             }
             Setting::AlarmTone => self.alarm_tone = one_of(value, &ALARM_TONES)?,
             Setting::DialTones => self.dial_tones = flag(value)?,
+            Setting::KeyboardSound => self.keyboard_sound = flag(value)?,
             Setting::TapSounds => self.tap_sounds = flag(value)?,
             Setting::LockSound => self.lock_sound = flag(value)?,
             Setting::ScreenshotSound => self.screenshot_sound = flag(value)?,
@@ -2290,6 +2318,19 @@ mod tests {
         for kind in [ToneKind::Ringtone, ToneKind::Notification, ToneKind::Alarm] {
             assert_eq!(tones(kind).last(), Some(&"none"));
         }
+    }
+
+    #[test]
+    fn what_is_felt_has_a_strength_that_is_never_none() {
+        let mut system = System::default();
+        for strength in [Setting::VibrationStrength, Setting::TouchStrength] {
+            assert!(system.set(strength, "10").is_ok());
+            assert!(system.set(strength, "0").is_err(), "its switch turns it off");
+            assert_eq!(system.get(strength), "10");
+        }
+        assert_eq!(system.get(Setting::KeyboardSound), "false");
+        assert!(system.set(Setting::KeyboardSound, "true").is_ok());
+        assert!(system.set(Setting::VibrateAlarms, "sometimes").is_err());
     }
 
     #[test]

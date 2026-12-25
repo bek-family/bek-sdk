@@ -228,6 +228,19 @@ fn a_click_puts_the_caret_and_more_clicks_select() {
 }
 
 #[test]
+fn a_field_that_asks_for_it_has_its_text_selected_as_it_takes_the_focus() {
+    let mut page = Page::new();
+    let name = page.id("name");
+    page.document.set_attribute(name, "value", "https://example.org").unwrap();
+    page.document.set_attribute(name, "data-select", "").unwrap();
+    page.focus("name");
+    assert_eq!(page.editor.selection(), (0, 19));
+    page.typed("s");
+    page.typed("alom");
+    assert_eq!(page.value("name"), "salom", "in its place, and then after it");
+}
+
+#[test]
 fn a_dragged_press_selects() {
     let mut page = Page::new();
     page.focus("name");

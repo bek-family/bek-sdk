@@ -134,14 +134,19 @@ impl Editor {
     }
 
     /// The field in focus followed: one newly focused has its caret at its
-    /// end, as has one whose value the app changed; none, when no text
-    /// field has the focus.
+    /// end, or all its text selected, for what is typed to take its place, if
+    /// it asks for that (`data-select`: a browser's address); one whose value
+    /// the app changed has it at its end; none, when no text field has the
+    /// focus.
     pub fn follow(&mut self, document: &Document, now: Instant) {
         let focused = document.focused.filter(|&id| is_text_field(document, id));
         if focused != self.field {
             self.field = focused;
             self.value = focused.map(|id| document.value(id)).unwrap_or_default();
             self.caret_to_end(now);
+            if focused.is_some_and(|id| document.get_attribute(id, "data-select").is_some()) {
+                self.anchor = 0;
+            }
             self.scroll = (0.0, 0.0);
             return;
         }

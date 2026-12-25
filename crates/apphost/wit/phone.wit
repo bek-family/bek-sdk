@@ -329,14 +329,23 @@ interface system {
         notification-volume,
         /// The alarm's volume, in percent: "0" to "100".
         alarm-volume,
-        /// The phone buzzes as a call rings: "true" or "false".
+        /// The phone buzzes as a call rings, as a notification comes, and as
+        /// an alarm rings: "true" or "false" each.
         vibrate-calls,
+        vibrate-notifications,
+        vibrate-alarms,
         /// Muted, the phone still buzzes for calls and notifications:
         /// "true" or "false".
         vibrate-silent,
-        /// A touch felt: the phone ticks under a press and a key: "true" or
-        /// "false".
+        /// How strongly it buzzes for them, in percent: "10" to "100".
+        vibration-strength,
+        /// A touch felt: the phone ticks under a press and a gesture: "true"
+        /// or "false".
         haptics,
+        /// The same under a key of the keyboard: "true" or "false".
+        keyboard-haptics,
+        /// How strong those ticks are, in percent: "10" to "100".
+        touch-strength,
         /// The tone a call rings with: "none", or "rise", "caravan",
         /// "brook", "lantern", "swing", "orchard" or "starlight".
         ringtone,
@@ -347,11 +356,13 @@ interface system {
         /// "beeps", "dawn", "bells", "pulse", "lark" or "march".
         alarm-tone,
         /// The phone's own sounds, each "true" or "false": as a key of the
-        /// dial pad is pressed, at a tap, as the phone locks, at a
-        /// screenshot, and as a charger is plugged in. They are as loud as
+        /// dial pad is pressed, as one of the keyboard is, at a tap, as the
+        /// phone locks, at a screenshot, and as a charger is plugged in.
+        /// They are as loud as
         /// the ringtone, and not heard while the phone is muted or in Do
         /// Not Disturb.
         dial-tones,
+        keyboard-sound,
         tap-sounds,
         lock-sound,
         screenshot-sound,
