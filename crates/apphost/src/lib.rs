@@ -17,6 +17,7 @@ mod net;
 mod own;
 mod phone;
 mod pick;
+mod socket;
 mod state;
 mod storage;
 mod store;
@@ -246,13 +247,28 @@ impl App {
     }
 
     /// Whether the app should update now: something happened on its page,
-    /// the frame it asked for is due, or an answer to its `fetch` came.
+    /// the frame it asked for is due, or an answer to its `fetch` or a
+    /// message on its `socket` came.
     #[must_use]
     pub fn wants_update(&self, now: Instant) -> bool {
         let state = self.store.data();
         state.document.has_events()
             || state.requests.frame_at.is_some_and(|at| at <= now)
             || state.fetches.arrived()
+    }
+
+    /// Whether it has a connection kept open (`socket`): one that needs
+    /// `background` is then run off the screen too as something comes.
+    #[must_use]
+    pub fn is_connected(&self) -> bool {
+        self.store.data().sockets.any()
+    }
+
+    /// Whether something came of its requests or its connections since it
+    /// last ran.
+    #[must_use]
+    pub fn has_heard(&self) -> bool {
+        self.store.data().fetches.arrived()
     }
 
     /// When the frame it asked for is due, if it asked for one.

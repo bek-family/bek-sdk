@@ -14,6 +14,7 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
+use rustls::{ClientConfig, RootCertStore};
 use ureq::Agent;
 use ureq::http;
 use ureq::tls::{Certificate, RootCerts, TlsConfig};
@@ -59,6 +60,8 @@ pub struct Network {
     /// What its requests and its clones' go by, another once what they
     /// trust changes (`trust`).
     agent: Arc<Mutex<Option<Agent>>>,
+    /// The roots `trust` gave beside Mozilla's, for connections kept open.
+    trusted: Arc<Mutex<Vec<Vec<u8>>>>,
     /// A test's answers, given in the network's place.
     canned: Option<Arc<Canned>>,
     allow_local: bool,
@@ -74,6 +77,7 @@ impl Network {
     pub fn none() -> Self {
         Self {
             agent: Arc::default(),
+            trusted: Arc::default(),
             canned: None,
             allow_local: false,
             answered: Arc::new(|| {}),
@@ -100,7 +104,8 @@ impl Network {
         answered: Arc<dyn Fn() + Send + Sync>,
     ) -> Self {
         let agent = Arc::new(Mutex::new(Some(agent(trusted))));
-        Self { agent, allow_local, answered, ..Self::none() }
+        let trusted = Arc::new(Mutex::new(trusted.to_vec()));
+        Self { agent, trusted, allow_local, answered, ..Self::none() }
     }
 
     /// `trusted` (DER certificates) trusted beside Mozilla's roots from now
@@ -111,6 +116,7 @@ impl Network {
         let mut kept = self.agent.lock().unwrap_or_else(PoisonError::into_inner);
         if kept.is_some() {
             *kept = Some(agent(trusted));
+            *self.trusted.lock().unwrap_or_else(PoisonError::into_inner) = trusted.to_vec();
         }
     }
 
@@ -158,6 +164,28 @@ impl Network {
         let body = response.body_mut().with_config().limit(limit).read_to_vec();
         body.map_err(|error| format!("reading {url}: {error}"))
     }
+}
+
+/// The TLS of a connection kept open, trusting Mozilla's roots and
+/// `trusted`; one of those that is no certificate is passed over.
+fn tls(trusted: &[Vec<u8>]) -> Result<ClientConfig, String> {
+    let mut roots = RootCertStore::empty();
+    roots.add_parsable_certificates(webpki_root_certs::TLS_SERVER_ROOT_CERTS.iter().cloned());
+    roots.add_parsable_certificates(trusted.iter().map(|der| der.clone().into()));
+    let provider = Arc::new(rustls::crypto::ring::default_provider());
+    let config = ClientConfig::builder_with_provider(provider)
+        .with_safe_default_protocol_versions()
+        .map_err(|error| error.to_string())?;
+    Ok(config.with_root_certificates(roots).with_no_client_auth())
+}
+
+/// What a connection kept open goes by, and tells of itself by, as an
+/// app's requests do.
+pub struct Way {
+    pub tls: Arc<ClientConfig>,
+    pub carried: Arc<AtomicU64>,
+    pub arrived: Arc<AtomicBool>,
+    pub answered: Arc<dyn Fn() + Send + Sync>,
 }
 
 /// What requests go by: its TLS trusting Mozilla's roots and `trusted`.
@@ -291,9 +319,30 @@ impl Fetches {
         self.carried.swap(0, Ordering::AcqRel)
     }
 
-    /// Why `request` may not go, if it may not.
-    fn check(&self, request: &Request) -> Result<(), String> {
-        let origin = origin_of(&request.url)?;
+    /// What a connection kept open goes by.
+    ///
+    /// # Errors
+    ///
+    /// When there is no network: a test's canned answers open none.
+    pub fn way(&self) -> Result<Way, String> {
+        self.network.agent()?;
+        let trusted = self.network.trusted.lock().unwrap_or_else(PoisonError::into_inner);
+        Ok(Way {
+            tls: Arc::new(tls(&trusted)?),
+            carried: Arc::clone(&self.carried),
+            arrived: Arc::clone(&self.arrived),
+            answered: Arc::clone(&self.network.answered),
+        })
+    }
+
+    /// Why nothing of the app's may go to `url`, if it may not.
+    ///
+    /// # Errors
+    ///
+    /// When it is no address, not under TLS, of the local network, or of an
+    /// origin the manifest does not list.
+    pub fn check_origin(&self, url: &str) -> Result<(), String> {
+        let origin = origin_of(url)?;
         let local = is_local(&origin);
         if local && !self.network.allow_local {
             return Err(format!("{origin} is this phone or its local network"));
@@ -301,11 +350,17 @@ impl Fetches {
         // Plain http only to the local network, when that is allowed.
         let secure = origin.starts_with("https://") || (local && self.network.allow_local);
         if !secure {
-            return Err(format!("{} is not https", request.url));
+            return Err(format!("{url} is not https"));
         }
         if !self.declared.contains(&origin) {
             return Err(format!("{origin} is not among the origins the app's manifest lists"));
         }
+        Ok(())
+    }
+
+    /// Why `request` may not go, if it may not.
+    fn check(&self, request: &Request) -> Result<(), String> {
+        self.check_origin(&request.url)?;
         if request.body.len() > MAX_BODY {
             return Err(format!("a request's body is at most {} MiB", MAX_BODY >> 20));
         }

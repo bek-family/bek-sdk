@@ -27,6 +27,39 @@ interface background {
     woken: func() -> bool;
 }
 
+/// Connections kept open to a server, WebSockets, for what comes without
+/// being asked for: a message, a change. Only over TLS (wss), and only to an
+/// origin the app's manifest lists under network, its https address
+/// standing for its wss one. The app is updated as anything comes. On the
+/// phone, an app whose manifest needs background is updated so while it is
+/// open but not in front too, as a wake (background's woken says so); any
+/// other rests then, and what comes waits for it. At most 4 at once, and
+/// 8 MiB a message.
+interface socket {
+    variant event {
+        /// The server took the connection.
+        opened,
+        text(string),
+        binary(list<u8>),
+        /// It is over: why, or nothing when the server closed it. "the
+        /// server answered 401" for one never opened.
+        closed(string),
+    }
+
+    /// A connection to url begun, with headers beside the WebSocket's own;
+    /// its number, or why there is none. What is sent before it is opened
+    /// goes once it is.
+    open: func(url: string, headers: list<tuple<string, string>>) -> result<u32, string>;
+    /// A binary message sent, and one of text.
+    send: func(socket: u32, message: list<u8>) -> result<_, string>;
+    send-text: func(socket: u32, message: string) -> result<_, string>;
+    /// What came of it next, each once, in order; none while nothing waits.
+    /// After closed its number is forgotten.
+    next: func(socket: u32) -> option<event>;
+    /// The connection ended, and what waits of it dropped.
+    close: func(socket: u32);
+}
+
 /// Calls: a number dialed, the phone's call screen takes it from
 /// there, as Android's in-call screen does. Only for an app whose
 /// manifest needs telephony; another's dial does nothing.
@@ -1808,6 +1841,7 @@ world phone-app {
     include bek:host/mini-app@1.2.0;
     import notify;
     import background;
+    import socket;
     import telephony;
     import messaging;
     import location;

@@ -19,6 +19,7 @@ use crate::media::{AudioAsk, AudioView, Skip, VideoAsk, VideoState};
 use crate::net::Fetches;
 use crate::own::OwnFiles;
 use crate::pick::{PickAsk, Picks};
+use crate::socket::Sockets;
 use crate::storage::Storage;
 use crate::store::{StoreAsk, StorePictures, StoreView};
 use crate::system::{LockKind, System, SystemAsk};
@@ -134,6 +135,8 @@ pub struct AppState {
     pub storage: Storage,
     /// Its requests to the network.
     pub fetches: Fetches,
+    /// Its connections kept open (`socket`).
+    pub sockets: Sockets,
     pub context: Context,
     pub requests: Requests,
     /// What its manifest says it may do more than draw: `notify`, …
@@ -193,6 +196,7 @@ impl AppState {
             images: Images::default(),
             storage,
             fetches,
+            sockets: Sockets::default(),
             context,
             requests: Requests::default(),
             needs,

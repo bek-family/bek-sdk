@@ -22,6 +22,11 @@ render = { package = "bek-render", path = "../render" }
 package = { package = "bek-package", path = "../package" }
 ureq = { version = "3.5.2", default-features = false, features = ["rustls"] }
 webpki-root-certs = "1.0.12"
+# Connections kept open (`socket`): WebSockets, under the TLS ureq has, and
+# what their threads sleep on.
+mio = { version = "1.2.5", features = ["net", "os-poll"] }
+rustls = { version = "0.23.46", default-features = false, features = ["ring", "std", "tls12"] }
+tungstenite = { version = "0.30", default-features = false, features = ["handshake"] }
 
 [lints]
 workspace = true
