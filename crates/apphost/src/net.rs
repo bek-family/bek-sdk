@@ -302,6 +302,12 @@ impl Fetches {
         }
     }
 
+    /// Whether a request is under way, or its answer not taken yet.
+    #[must_use]
+    pub fn any(&self) -> bool {
+        !self.flying.is_empty()
+    }
+
     /// Whether an answer came since this was last taken.
     #[must_use]
     pub fn arrived(&self) -> bool {

@@ -264,6 +264,12 @@ impl App {
         self.store.data().sockets.any()
     }
 
+    /// Whether it waits for an answer to a request of its own (`fetch`).
+    #[must_use]
+    pub fn is_asking(&self) -> bool {
+        self.store.data().fetches.any()
+    }
+
     /// Whether something came of its requests or its connections since it
     /// last ran.
     #[must_use]

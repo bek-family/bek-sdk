@@ -17,7 +17,9 @@ interface notify {
 /// runs its update once then, for at most 2 s, and what it draws is not
 /// shown; it may post a notification, and ask to be woken again. Only for
 /// an app whose manifest needs background; another's wake-at wakes
-/// nothing.
+/// nothing. One woken that asks the network something, or opens a
+/// connection (socket), stays off the screen until neither is left, and is
+/// updated as a wake as anything comes.
 interface background {
     /// Wake this app at about at-millis (as now-millis counts): one time an
     /// app, a later call replacing it; 0 asks for none. The phone keeps it
@@ -32,7 +34,8 @@ interface background {
 /// origin the app's manifest lists under network, its https address
 /// standing for its wss one. The app is updated as anything comes. On the
 /// phone, an app whose manifest needs background is updated so while it is
-/// open but not in front too, as a wake (background's woken says so); any
+/// open but not in front, or stays off the screen since it was woken, as a
+/// wake (background's woken says so); any
 /// other rests then, and what comes waits for it. At most 4 at once, and
 /// 8 MiB a message.
 interface socket {

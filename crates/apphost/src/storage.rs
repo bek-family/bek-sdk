@@ -7,7 +7,8 @@
 //! was set, so that an app's update (a note kept as it is typed) does not
 //! wait for the disk; [`flush`] returns once all of it is written, before
 //! the phone sleeps or restarts. Any other app's store lasts only while it
-//! runs, in memory. Either holds 1 MiB, keys and values together.
+//! runs, in memory, and holds 1 MiB, keys and values together; a kept one
+//! holds 16 MiB, for what a person gathers over years: their messages.
 
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
@@ -19,7 +20,9 @@ use std::sync::{Mutex, OnceLock, PoisonError};
 
 /// The most a key may be: past it, `storage-set` refuses.
 const MAX_KEY: usize = 128;
-/// The most an app's store holds, its keys and values together: 1 MiB.
+/// The most an app's store holds, its keys and values together: kept, 16
+/// MiB; in memory, 1 MiB.
+const MAX_KEPT: usize = 16 << 20;
 const MAX_STORED: usize = 1 << 20;
 
 /// The store of one app: kept in a folder of its own, its values held as
@@ -60,8 +63,9 @@ impl Storage {
             return Err(format!("a key is 1 to {MAX_KEY} bytes"));
         }
         let before = self.get(key).map_or(0, |old| key.len() + old.len());
-        if self.stored() - before + key.len() + value.len() > MAX_STORED {
-            return Err(format!("an app stores at most {MAX_STORED} bytes"));
+        let most = self.most();
+        if self.stored() - before + key.len() + value.len() > most {
+            return Err(format!("an app stores at most {most} bytes"));
         }
         match self {
             Self::Kept { folder, values } => {
@@ -88,6 +92,14 @@ impl Storage {
     #[must_use]
     pub fn keys(&self) -> Vec<String> {
         self.values().keys().cloned().collect()
+    }
+
+    /// The most it may hold.
+    fn most(&self) -> usize {
+        match self {
+            Self::Kept { .. } => MAX_KEPT,
+            Self::Memory(_) => MAX_STORED,
+        }
     }
 
     /// How much it holds, its keys and values together.
@@ -262,14 +274,15 @@ mod tests {
     }
 
     #[test]
-    fn a_store_holds_a_mebibyte_its_keys_and_values_together() {
-        let mut storage = Storage::new(PathBuf::new(), false);
-        let half = "x".repeat(MAX_STORED / 2);
-        storage.set("a", &half).unwrap();
-        assert!(storage.set("b", &half).is_err(), "the keys make it more");
-        storage.set("a", &half[1..]).unwrap();
-        storage.set("b", &half[1..]).unwrap();
-        storage.set("b", &half[2..]).unwrap();
+    fn a_store_holds_so_much_its_keys_and_values_together() {
+        for mut storage in [kept("full"), Storage::new(PathBuf::new(), false)] {
+            let half = "x".repeat(storage.most() / 2);
+            storage.set("a", &half).unwrap();
+            assert!(storage.set("b", &half).is_err(), "the keys make it more");
+            storage.set("a", &half[1..]).unwrap();
+            storage.set("b", &half[1..]).unwrap();
+            storage.set("b", &half[2..]).unwrap();
+        }
     }
 
     #[test]
