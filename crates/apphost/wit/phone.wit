@@ -349,6 +349,95 @@ interface files {
     /// else a new one. None for no picture, or past the pixels an app may
     /// hold.
     image: func(path: string, max: u32, into: u32) -> option<u32>;
+    /// A picture an app has the bytes of (PNG or JPEG), as a song's cover
+    /// among its tags: shown as image shows a file's, fitted within max
+    /// pixels a side, so that an app of many holds them small.
+    picture: func(bytes: list<u8>, max: u32, into: u32) -> option<u32>;
+
+    /// The file or the folder at `from` made to be at `to`: named anew, or
+    /// moved to another folder, whole at once however large it is. Never
+    /// over what is there already; whether it was.
+    rename: func(%from: string, to: string) -> bool;
+
+    /// An entry of a folder, with when it was changed.
+    record dated-entry {
+        name: string,
+        folder: bool,
+        size: u64,
+        /// As now-millis counts; 0 when the phone does not know.
+        changed-millis: s64,
+    }
+    /// As list, each with when it was changed.
+    dated: func(path: string) -> list<dated-entry>;
+
+    /// The room of the phone's storage, in bytes: all of it, and what of it
+    /// is free.
+    record room {
+        total: u64,
+        free: u64,
+    }
+    /// None when the phone does not say.
+    space: func() -> option<room>;
+
+    /// How wide and how high the picture at path is, in pixels, turned as
+    /// its EXIF says: from its start alone, not decoded. None for no picture.
+    dimensions: func(path: string) -> option<tuple<u32, u32>>;
+
+    /// A look given to a picture as a whole.
+    enum filter {
+        plain,
+        /// Its colours stronger, or its lights golden, or its shadows blue.
+        vivid,
+        warm,
+        cool,
+        /// Without colours; and with them paler, as an old print's.
+        mono,
+        faded,
+    }
+    /// A line drawn on a picture: its colour (0xRRGGBB), how thick it is,
+    /// in thousandths of the picture's width, and where it goes, each
+    /// place in thousandths across and down the picture as it is cropped.
+    record stroke {
+        colour: u32,
+        width: u32,
+        points: list<tuple<u32, u32>>,
+    }
+    /// The part of a picture that is kept, in thousandths across and down
+    /// it: all of it is 0, 0, 1000, 1000.
+    record part {
+        left: u32,
+        top: u32,
+        width: u32,
+        height: u32,
+    }
+    /// What is done to a picture: each of the first four from -100 to 100,
+    /// 0 as it is; then turned so many quarters to the right; then a part
+    /// of it kept; then drawn on.
+    record edit {
+        light: s32,
+        contrast: s32,
+        warmth: s32,
+        sharpness: s32,
+        filter: filter,
+        turns: u8,
+        kept: part,
+        strokes: list<stroke>,
+    }
+    /// The picture at path as edit makes it, fitted within max pixels a
+    /// side, as image gives one: quick, for a slider that moves, as the
+    /// picture fitted so is kept between calls.
+    edited: func(path: string, edit: edit, max: u32, into: u32) -> option<u32>;
+    /// The light, contrast and warmth that suit the picture at path best, as
+    /// the phone finds them; none for no picture.
+    suggested: func(path: string) -> option<edit>;
+    /// The picture at path, every pixel of it, as edit makes it, written as
+    /// a new file at to (a PNG when its name ends so, else a JPEG), never
+    /// over one: a number to ask saved by, as it takes a moment; 0 when it
+    /// is not begun.
+    save-edited: func(path: string, edit: edit, to: string) -> u32;
+    /// Whether the picture of that number is written: none while it is not
+    /// yet, or for a number that is none's. Said once.
+    saved: func(id: u32) -> option<bool>;
 }
 
 /// The phone's camera: what it sees, and photos taken of it, kept in
@@ -407,6 +496,27 @@ interface camera {
     has-light: func() -> bool;
     /// The light lit while the view is shown, or not, as at first.
     light: func(on: bool);
+
+    /// A photo's pixels as it would be taken now, across and down; and a
+    /// video's; none while the phone does not know yet.
+    photo-size: func() -> option<tuple<u32, u32>>;
+    video-size: func() -> option<tuple<u32, u32>>;
+    /// How loud what the video being recorded hears is now, from 0, quiet,
+    /// to 100; none while none is recorded, or without a microphone.
+    loudness: func() -> option<u32>;
+
+    /// The codes (QR) in the view read, or not, as at first: a few times a
+    /// second while it is so.
+    read-codes: func(on: bool);
+    /// What the code in the view says, the one read last while it is so;
+    /// none while there is none.
+    code: func() -> option<string>;
+
+    /// The video being recorded paused, its next frame to follow the last
+    /// before it; and on again.
+    pause-video: func();
+    resume-video: func();
+    video-paused: func() -> bool;
 }
 
 /// The phone's microphone, recorded into a sound file: a note spoken, a
@@ -485,6 +595,11 @@ interface audio {
     /// updates the app for it, on the screen or not, as it does when the
     /// app's song ended.
     skipped: func() -> option<skip>;
+
+    /// How loud the phone plays songs and videos, in percent, and that
+    /// changed, as its volume keys do: only as the person asks for it.
+    volume: func() -> u32;
+    set-volume: func(percent: u32);
 }
 
 /// Videos: a video of the shared files, Motion JPEG in AVI as the
@@ -505,6 +620,19 @@ interface video {
     playing: func() -> bool;
     /// The video stopped.
     stop: func();
+
+    /// The video paused where it is, its picture staying, and on again from
+    /// there; playing is true meanwhile.
+    pause: func();
+    resume: func();
+    paused: func() -> bool;
+    /// How far into the video it is, and how long it is, in ms; 0 while the
+    /// phone does not know yet.
+    position: func() -> u32;
+    duration: func() -> u32;
+    /// The video moved to ms into it, paused or not; one that ended goes on
+    /// from there.
+    seek: func(ms: u32);
 }
 
 /// The phone's own settings, for its Settings app: the theme, the

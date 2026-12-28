@@ -21,6 +21,8 @@ pub struct AudioView {
     pub position_ms: u32,
     pub duration_ms: u32,
     pub ended: bool,
+    /// How loud it plays, in percent.
+    pub volume: u8,
 }
 
 /// What an app asked of the phone's sound.
@@ -33,6 +35,8 @@ pub enum AudioAsk {
     Resume,
     /// What plays moved to so many ms into it.
     Seek(u32),
+    /// The phone's songs and videos played so loud, in percent.
+    Volume(u8),
 }
 
 /// What the person asked for on their headphones, for the app whose song
@@ -49,13 +53,29 @@ pub enum VideoAsk {
     /// The video at the path played from its start.
     Play(String),
     Stop,
+    Pause,
+    Resume,
+    /// The video that plays moved to so many ms into it.
+    Seek(u32),
 }
 
-/// An app's video: the picture it plays into, and whether it plays.
+/// Where an app's video is, as the embedder says it: whether it is paused,
+/// how far into it it is and how long it is, in ms, 0 while that is not
+/// known.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct VideoClock {
+    pub paused: bool,
+    pub position_ms: u32,
+    pub duration_ms: u32,
+}
+
+/// An app's video: the picture it plays into, whether it plays, and where
+/// it is.
 #[derive(Debug, Default)]
 pub struct VideoState {
     pub view: Option<u32>,
     pub playing: bool,
+    pub clock: VideoClock,
 }
 
 /// The most asks an app may leave untaken.
@@ -113,6 +133,20 @@ impl audio::Host for AppState {
         Ok(())
     }
 
+    fn volume(&mut self) -> wasmtime::Result<u32> {
+        Ok(self.heard().map_or(0, |audio| u32::from(audio.volume)))
+    }
+
+    fn set_volume(&mut self, percent: u32) -> wasmtime::Result<()> {
+        let percent = percent.min(100) as u8;
+        // Only for what the person did: an app does not grow loud by
+        // itself.
+        if self.answering {
+            self.ask_audio(AudioAsk::Volume(percent));
+        }
+        Ok(())
+    }
+
     fn skipped(&mut self) -> wasmtime::Result<Option<audio::Skip>> {
         Ok(self.skips.pop_front().map(|skip| match skip {
             Skip::Next => audio::Skip::Next,
@@ -132,7 +166,7 @@ impl video::Host for AppState {
             let first = Bitmap::from_rgba(width, height, black);
             self.video.view = first.map(|first| self.images.insert(first));
         }
-        self.video.playing = true;
+        (self.video.playing, self.video.clock) = (true, VideoClock::default());
         self.requests.video.push(VideoAsk::Play(path));
         Ok(())
     }
@@ -146,9 +180,41 @@ impl video::Host for AppState {
     }
 
     fn stop(&mut self) -> wasmtime::Result<()> {
-        if self.video.playing && self.requests.video.len() < MAX_ASKS {
+        if self.ask_video(VideoAsk::Stop) {
             self.video.playing = false;
-            self.requests.video.push(VideoAsk::Stop);
+        }
+        Ok(())
+    }
+
+    fn pause(&mut self) -> wasmtime::Result<()> {
+        if self.ask_video(VideoAsk::Pause) {
+            self.video.clock.paused = true;
+        }
+        Ok(())
+    }
+
+    fn resume(&mut self) -> wasmtime::Result<()> {
+        if self.ask_video(VideoAsk::Resume) {
+            self.video.clock.paused = false;
+        }
+        Ok(())
+    }
+
+    fn paused(&mut self) -> wasmtime::Result<bool> {
+        Ok(self.video.playing && self.video.clock.paused)
+    }
+
+    fn position(&mut self) -> wasmtime::Result<u32> {
+        Ok(self.video.clock.position_ms)
+    }
+
+    fn duration(&mut self) -> wasmtime::Result<u32> {
+        Ok(self.video.clock.duration_ms)
+    }
+
+    fn seek(&mut self, ms: u32) -> wasmtime::Result<()> {
+        if self.ask_video(VideoAsk::Seek(ms)) {
+            self.video.clock.position_ms = ms;
         }
         Ok(())
     }
@@ -172,6 +238,15 @@ impl AppState {
         }
     }
 
+    /// What is asked of the video that plays; whether one does.
+    fn ask_video(&mut self, ask: VideoAsk) -> bool {
+        let asks = self.video.playing && self.requests.video.len() < MAX_ASKS;
+        if asks {
+            self.requests.video.push(ask);
+        }
+        asks
+    }
+
     fn ask_audio(&mut self, ask: AudioAsk) {
         if self.may("files") && self.requests.audio.len() < MAX_ASKS {
             self.requests.audio.push(ask);
@@ -184,6 +259,31 @@ mod tests {
     use super::audio::Host as _;
     use super::*;
     use crate::calls::tests::state;
+
+    #[test]
+    fn a_video_is_paused_and_moved_only_while_one_plays() {
+        let mut state = state(&["files"]);
+        video::Host::pause(&mut state).unwrap();
+        video::Host::seek(&mut state, 4_000).unwrap();
+        assert_eq!(state.requests.video, [], "none plays");
+        state.video.playing = true;
+        video::Host::pause(&mut state).unwrap();
+        video::Host::seek(&mut state, 4_000).unwrap();
+        assert_eq!(state.requests.video, [VideoAsk::Pause, VideoAsk::Seek(4_000)]);
+        assert!(video::Host::paused(&mut state).unwrap());
+        assert_eq!(video::Host::position(&mut state).unwrap(), 4_000, "at once");
+    }
+
+    #[test]
+    fn the_volume_changes_only_as_the_person_does_something() {
+        let mut state = state(&["files"]);
+        state.audio.volume = 20;
+        state.set_volume(90).unwrap();
+        assert_eq!((state.volume().unwrap(), state.requests.audio.len()), (20, 0));
+        state.answering = true;
+        state.set_volume(130).unwrap();
+        assert_eq!(state.requests.audio, [AudioAsk::Volume(100)]);
+    }
 
     #[test]
     fn what_was_asked_on_the_headphones_is_taken_once_in_order() {

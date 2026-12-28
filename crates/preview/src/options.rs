@@ -24,6 +24,8 @@ options:
   --phone <file>      the phone's contacts, calls and messages, JSON (bek-preview's phone.rs)
   --place <lat,lon>   where the phone is, degrees north and east
   --files <folder>    the phone's shared files (else a folder beside the app's store)
+  --camera <picture>  what the phone's camera sees (else it has none)
+  --offers            the phone's pickers and wallpaper are there (nothing is picked)
   --store <folder>    the repository a Store app is shown, as `bek-app index` made it
   --installed <a,b>   the apps installed from it: notes, or notes=0.1.0
   --tree              shot: the page's nodes printed after the steps
@@ -56,6 +58,10 @@ pub struct AppOptions {
     pub phone: Option<PathBuf>,
     pub place: Option<(f64, f64)>,
     pub files: Option<PathBuf>,
+    /// The picture its camera sees; and whether its pickers and wallpaper
+    /// are said to be there.
+    pub camera: Option<PathBuf>,
+    pub offers: bool,
     /// The folder of the repository its store reads, and the apps
     /// installed from it.
     pub store: Option<PathBuf>,
@@ -82,6 +88,8 @@ struct Read {
     phone: Option<PathBuf>,
     place: Option<(f64, f64)>,
     files: Option<PathBuf>,
+    camera: Option<PathBuf>,
+    offers: bool,
     store: Option<PathBuf>,
     installed: Vec<String>,
 }
@@ -108,6 +116,8 @@ pub fn parse(arguments: &[String]) -> Result<Command, String> {
         phone: read.phone,
         place: read.place,
         files: read.files,
+        camera: read.camera,
+        offers: read.offers,
         store: read.store,
         installed: read.installed,
     };
@@ -134,6 +144,8 @@ fn read(arguments: &[String]) -> Result<Read, String> {
             "--data" => read.data = Some(value()?.into()),
             "--phone" => read.phone = Some(value()?.into()),
             "--files" => read.files = Some(value()?.into()),
+            "--camera" => read.camera = Some(value()?.into()),
+            "--offers" => read.offers = true,
             "--store" => read.store = Some(value()?.into()),
             "--installed" => read.installed.extend(value()?.split(',').map(str::to_owned)),
             "--size" | "--locale" | "--text-size" | "--place" | "--density" => {

@@ -9,6 +9,8 @@
 //! dark = true        # the dark theme (light)
 //! files = "tests/files"       # the phone's shared files, copied (none)
 //! phone = "tests/phone.json"  # its contacts, calls and messages (none)
+//! camera = "tests/view.png"   # what its camera sees (it has none)
+//! offers = true               # its pickers and wallpaper are there (not)
 //! opened_with = "+998901234567"  # as another app opens it (launch)
 //! store = "tests/store"       # the repository a Store app is shown (none)
 //! installed = ["notes=0.1.0"] # the apps installed from it
@@ -17,6 +19,10 @@
 //! [network]          # what the network answers, the real one never reached:
 //!                    # how an address begins, and the file it is given
 //! "https://api.example.com/v1/forecast?" = "tests/net/forecast.json"
+//!
+//! [times]            # when its shared files were last changed (the test
+//!                    # moment), in Tashkent's time, as the phone's is
+//! "Documents/list.txt" = "2026-11-09 08:13"
 //!
 //! [[step]]
 //! tap = "Add one"    # what shows these words, a field with this placeholder, or
@@ -55,13 +61,15 @@ use std::collections::BTreeMap;
 use std::fmt::Write as _;
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime};
 
+use crate::camera::Camera;
 use crate::inspect::{Node, What};
 use crate::log::Log;
 use crate::options::AppOptions;
 use crate::published;
 use crate::session::{Action, Key, Origin, Session};
+use crate::settings::{FIXED_MILLIS, UTC_OFFSET};
 use crate::store::Store;
 
 /// A test as its file has it.
@@ -75,8 +83,13 @@ struct Written {
     dark: bool,
     files: Option<PathBuf>,
     phone: Option<PathBuf>,
+    camera: Option<PathBuf>,
+    #[serde(default)]
+    offers: bool,
     opened_with: Option<String>,
     network: Option<BTreeMap<String, PathBuf>>,
+    #[serde(default)]
+    times: BTreeMap<String, String>,
     store: Option<PathBuf>,
     #[serde(default)]
     installed: Vec<String>,
@@ -182,10 +195,18 @@ fn fresh_origin(app: &AppOptions, folder: &Path, written: &Written) -> Result<Or
     if let Some(files) = &written.files {
         copy_into(&folder.join(files), &shared)?;
     }
+    for (path, time) in &written.times {
+        let at = moment(time).ok_or(format!("{time}: a time is like 2026-11-09 08:13"))?;
+        changed_at(&shared.join(path), at)?;
+    }
     origin.files = Some(shared);
     if let Some(phone) = &written.phone {
         origin.phone = crate::phone::read(Some(&folder.join(phone)), None)?;
     }
+    if let Some(camera) = &written.camera {
+        origin.camera = Some(Camera::of(&folder.join(camera))?);
+    }
+    origin.offers = written.offers;
     if let Some(store) = &written.store {
         let language = written.locale.as_deref().unwrap_or("en").split('-').next();
         let language = language.unwrap_or("en");
@@ -216,9 +237,35 @@ fn copy_into(from: &Path, into: &Path) -> Result<(), String> {
             copy_into(&path, &target)?;
         } else {
             fs::copy(&path, &target).map_err(|error| format!("{}: {error}", path.display()))?;
+            changed_at(&target, FIXED_MILLIS)?;
         }
     }
     Ok(())
+}
+
+/// The file at `path` said to have been changed at `millis`.
+fn changed_at(path: &Path, millis: i64) -> Result<(), String> {
+    let since = Duration::from_millis(u64::try_from(millis).unwrap_or(0));
+    let file = fs::File::options().write(true).open(path);
+    file.and_then(|file| file.set_modified(SystemTime::UNIX_EPOCH + since))
+        .map_err(|error| format!("{}: {error}", path.display()))
+}
+
+/// The moment `YYYY-MM-DD HH:MM` is in Tashkent, in ms since 1970.
+fn moment(written: &str) -> Option<i64> {
+    let (day, time) = written.split_once(' ')?;
+    let number = |digits: &str| digits.parse::<i64>().ok();
+    let mut day = day.split('-').map(number);
+    let (year, month, day) = (day.next()??, day.next()??, day.next()??);
+    let (hour, minute) = time.split_once(':')?;
+    // Days since 1970-01-01 (Howard Hinnant's days_from_civil).
+    let year = if month <= 2 { year - 1 } else { year };
+    let of_era = year.rem_euclid(400);
+    let of_year = (153 * ((month + 9) % 12) + 2) / 5 + day - 1;
+    let days = year.div_euclid(400) * 146_097 + of_era * 365 + of_era / 4 - of_era / 100 + of_year
+        - 719_468;
+    let minutes = days * 24 * 60 + number(hour)? * 60 + number(minute)? - i64::from(UTC_OFFSET);
+    Some(minutes * 60_000)
 }
 
 /// One step done, and the app updated and drawn after it.
@@ -256,7 +303,8 @@ fn do_step(
 }
 
 /// The middle of what shows `words`, of a field whose placeholder they
-/// are, or of what a screen reader names so (a picture, an icon).
+/// are, or of what a screen reader names so (a picture, an icon). What is
+/// over the page is looked in first: a finger does not reach under it.
 fn place_of(nodes: &[Node], words: &str) -> Result<(f32, f32), String> {
     let shows = |node: &Node| match &node.what {
         What::Text { text } => text.trim() == words,
@@ -264,9 +312,25 @@ fn place_of(nodes: &[Node], words: &str) -> Result<(f32, f32), String> {
             .iter()
             .any(|(name, value)| (name == "placeholder" || name == "aria-label") && value == words),
     };
-    let rect = nodes.iter().filter(|node| shows(node)).find_map(|node| node.rect);
+    let first = |nodes: &[Node]| nodes.iter().filter(|node| shows(node)).find_map(|node| node.rect);
+    let rect = first(over(nodes)).or_else(|| first(nodes));
     let [x, y, width, height] = rect.ok_or(format!("nothing on the page says \"{words}\""))?;
     Ok((x + width / 2.0, y + height / 2.0))
+}
+
+/// What is over the whole page, the last of it: a sheet's nodes, a
+/// question's; none when nothing is.
+fn over(nodes: &[Node]) -> &[Node] {
+    let is_over = |node: &Node| {
+        matches!(&node.what, What::Element { tag, .. }
+            if ["x-over", "x-sheet", "x-dialog"].contains(&tag.as_str()))
+    };
+    let Some(at) = nodes.iter().rposition(is_over) else {
+        return &[];
+    };
+    let within = &nodes[at + 1..];
+    let end = within.iter().position(|node| node.depth <= nodes[at].depth);
+    &within[..end.unwrap_or(within.len())]
 }
 
 /// A step of a finger: a tap, a hold, or a move from the words it is given.
@@ -329,11 +393,12 @@ fn seen(nodes: &[Node], words: &str) -> Result<(), String> {
         What::Text { text } => text.trim() == words,
         What::Element { value, .. } => value.as_deref() == Some(words),
     };
-    if nodes.iter().any(says) {
+    // A node with no box (a page kept out of sight under another) is not seen.
+    let shown = || nodes.iter().filter(|node| node.rect.is_some());
+    if shown().any(says) {
         return Ok(());
     }
-    let texts: Vec<&str> = nodes
-        .iter()
+    let texts: Vec<&str> = shown()
         .filter_map(|node| match &node.what {
             What::Text { text } if !text.trim().is_empty() => Some(text.trim()),
             _ => None,
@@ -403,5 +468,30 @@ impl Goldens {
             Some(_) => Err(format!("the shot {name} changed: see {}", png.display())),
             None => Err(format!("no golden for {name}: look at {}, then --bless", png.display())),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_files_time_is_written_as_the_phones_clock_shows_it() {
+        assert_eq!(moment("2026-11-10 12:00"), Some(FIXED_MILLIS));
+        assert_eq!(moment("1970-01-01 05:00"), Some(0));
+        assert_eq!(moment("2026-11-10"), None);
+    }
+
+    #[test]
+    fn words_are_seen_only_where_they_are_laid_out() {
+        let text = |rect| Node {
+            id: 1,
+            depth: 0,
+            what: What::Text { text: "Lake".to_owned() },
+            rect,
+            style: String::new(),
+        };
+        assert!(seen(&[text(Some([0.0, 0.0, 40.0, 20.0]))], "Lake").is_ok());
+        assert!(seen(&[text(None)], "Lake").is_err());
     }
 }

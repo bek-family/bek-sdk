@@ -15,6 +15,9 @@ The phone's services the preview stands in for:
 - `--phone <file>`: its contacts, calls and messages, JSON (`crates/preview/src/phone.rs` shows the shape). A dial is logged, a message sent is added, a contact saved or removed is so;
 - `--place <lat,lon>`: where the phone is;
 - `--files <folder>`: the shared files, else a folder beside the app's store;
+- `--camera <picture>`: what its camera sees; a photo is that picture among the shared files, and a code (QR) in it is read;
+- `--offers`: its pickers and wallpaper are said to be there; what the app asks of them is logged, and nothing is picked;
+- a song plays without a sound and a video shows its first frame: paused, moved and as loud as the app asks, time not going on in them;
 - notifications, alarms and wakes are logged.
 
 ## The page
@@ -42,7 +45,7 @@ The page uses an API, and so can an editor, a test or an agent. It answers only 
 | `GET /api/logs?after=N` | The log's lines after line `N`: `number`, `millis`, `source` (`app` or `preview`), `text` |
 | `GET /api/store` | The app's store: `[[key, value], …]` |
 | `POST /api/tap?x=&y=` | A tap |
-| `POST /api/hold?x=&y=` | A finger held |
+| `POST /api/hold?x=&y=` | A finger held there and lifted: a tap where nothing listens for `hold` |
 | `POST /api/scroll?x=&y=&dx=&dy=` | What is under `(x, y)` scrolled; a positive `dy` shows what is further down |
 | `POST /api/drag?x=&y=&dx=&dy=` | A finger, now at `(x, y)`, moved by `(dx, dy)`: its first move decides whether it scrolls what is under it or, sideways, moves an element listening for `swipe` with it |
 | `POST /api/release` | The finger lifted after dragging: an element moved a third of its width or more is swiped (`swipe` with `left` or `right`), else put back |

@@ -28,5 +28,12 @@ mio = { version = "1.2.5", features = ["net", "os-poll"] }
 rustls = { version = "0.23.46", default-features = false, features = ["ring", "std", "tls12"] }
 tungstenite = { version = "0.30", default-features = false, features = ["handshake"] }
 
+# The codes (QR) a camera sees.
+rqrr = "0.11"
+
+# How much room the shared files' disk has.
+[target.'cfg(unix)'.dependencies]
+rustix = { version = "1", features = ["fs"] }
+
 [lints]
 workspace = true

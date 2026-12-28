@@ -65,6 +65,9 @@ pub enum CameraAsk {
     /// A video begun, and ended.
     StartVideo,
     StopVideo,
+    /// The video paused, and on again.
+    PauseVideo,
+    ResumeVideo,
 }
 
 /// The camera as an app has it: the phone's cameras, its view's picture
@@ -77,6 +80,15 @@ pub struct CameraState {
     pub sight: Sight,
     pub last: Option<String>,
     pub recording: bool,
+    /// Whether the video is paused; whether the codes in the view are read,
+    /// and what the one in it says.
+    pub paused: bool,
+    pub codes: bool,
+    pub code: Option<String>,
+    /// A photo's pixels as it would be taken, across and down; and how loud
+    /// what the video hears is, from 0 to 100.
+    pub photo: Option<(u32, u32)>,
+    pub loudness: Option<u32>,
 }
 
 /// The most asks an app may leave untaken.
@@ -110,7 +122,7 @@ impl camera::Host for AppState {
 
     fn start_video(&mut self) -> wasmtime::Result<()> {
         if !self.camera.recording && self.camera.view.is_some() {
-            self.camera.recording = true;
+            (self.camera.recording, self.camera.paused) = (true, false);
             self.ask_camera(CameraAsk::StartVideo);
         }
         Ok(())
@@ -122,6 +134,51 @@ impl camera::Host for AppState {
             self.ask_camera(CameraAsk::StopVideo);
         }
         Ok(())
+    }
+
+    fn pause_video(&mut self) -> wasmtime::Result<()> {
+        if self.camera.recording && !self.camera.paused {
+            self.camera.paused = true;
+            self.ask_camera(CameraAsk::PauseVideo);
+        }
+        Ok(())
+    }
+
+    fn resume_video(&mut self) -> wasmtime::Result<()> {
+        if self.camera.recording && self.camera.paused {
+            self.camera.paused = false;
+            self.ask_camera(CameraAsk::ResumeVideo);
+        }
+        Ok(())
+    }
+
+    fn video_paused(&mut self) -> wasmtime::Result<bool> {
+        Ok(self.camera.recording && self.camera.paused)
+    }
+
+    fn photo_size(&mut self) -> wasmtime::Result<Option<(u32, u32)>> {
+        Ok(self.camera.photo.filter(|_| self.may("camera")))
+    }
+
+    /// As large as its view: a video is what is shown, frame by frame.
+    fn video_size(&mut self) -> wasmtime::Result<Option<(u32, u32)>> {
+        let shown = self.camera.photo.and(self.camera.view);
+        let view = shown.and_then(|view| self.images.get(view));
+        Ok(view.map(|view| (view.width(), view.height())))
+    }
+
+    fn loudness(&mut self) -> wasmtime::Result<Option<u32>> {
+        Ok(self.camera.loudness.filter(|_| self.camera.recording))
+    }
+
+    fn read_codes(&mut self, on: bool) -> wasmtime::Result<()> {
+        self.camera.codes = on && self.may("camera");
+        self.camera.code = None;
+        Ok(())
+    }
+
+    fn code(&mut self) -> wasmtime::Result<Option<String>> {
+        Ok(self.camera.code.clone())
     }
 
     fn recording(&mut self) -> wasmtime::Result<bool> {

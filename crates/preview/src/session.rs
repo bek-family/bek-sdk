@@ -7,13 +7,16 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use apphost::{
-    AlarmState, App, Cameras, Canned, Engine, Glance, GlanceAsk, Network, Notice, PhoneView, Setup,
+    AlarmState, App, Cameras, Canned, Engine, Glance, GlanceAsk, Network, Notice, PhoneView,
+    Picked, Setup,
 };
 use render::{Canvas, Color, Fonts};
 use serde::Serialize;
 
+use crate::camera::Camera;
 use crate::inspect::{self, Node};
 use crate::log::{Log, Source};
+use crate::media::Media;
 use crate::recorder::Recorder;
 use crate::settings::Settings;
 use crate::store::Store;
@@ -117,6 +120,11 @@ pub struct Origin {
     pub files: Option<PathBuf>,
     /// The phone's store, for a Store app.
     pub store: Option<Store>,
+    /// The phone's camera, when a picture stands in for what it sees.
+    pub camera: Option<Camera>,
+    /// Whether the phone's pickers and its wallpaper are said to be there:
+    /// what the app asks of them is logged, and nothing is picked.
+    pub offers: bool,
 }
 
 pub struct Session {
@@ -135,6 +143,8 @@ pub struct Session {
     drag: page::Drag,
     /// What was drawn last, to draw only what changed.
     drawn: page::Drawn,
+    /// Its sound and its video.
+    media: Media,
     /// The microphone, as a computer's preview has one.
     recorder: Recorder,
 }
@@ -165,6 +175,7 @@ impl Session {
             watch,
             drag: page::Drag::default(),
             drawn: page::Drawn::default(),
+            media: Media::default(),
             recorder: Recorder::default(),
         };
         session.start();
@@ -283,6 +294,11 @@ impl Session {
         self.app.as_ref().map_or_else(Vec::new, App::stored)
     }
 
+    /// The shared files' folder.
+    fn shared(&self) -> Option<PathBuf> {
+        self.origin.files.clone().or_else(|| shared_beside(&self.origin.data))
+    }
+
     fn start(&mut self) {
         self.app = None;
         self.failure = None;
@@ -305,6 +321,7 @@ impl Session {
                     // its first update.
                     app.refresh();
                 }
+                self.begin_media(&mut app);
                 self.app = Some(app);
                 self.log.push(Source::Preview, format!("started in {:.0} ms", self.timing.start));
                 self.update();
@@ -328,14 +345,23 @@ impl Session {
                 None => Network::new(&[], true, Arc::new(|| {})),
             },
             origins: self.origin.origins.clone(),
-            shared: self.origin.files.clone().or_else(|| shared_beside(&self.origin.data)),
-            // A computer has no phone's camera.
-            cameras: Cameras::default(),
+            shared: self.shared(),
+            // A computer has no phone's camera, but a picture may stand in.
+            cameras: self.origin.camera.as_ref().map_or_else(Cameras::default, |_| Camera::ALL),
             microphone: true,
             own_files: self.origin.folder.clone(),
             // Its page is a browser's, which shows no picker of its own.
-            picker: false,
-            wallpaper: false,
+            picker: self.origin.offers,
+            wallpaper: self.origin.offers,
+        }
+    }
+
+    /// Its sound, its video and its camera as an app begun finds them.
+    fn begin_media(&mut self, app: &mut App) {
+        self.media = Media::default();
+        self.media.begin(app);
+        if let Some(camera) = &mut self.origin.camera {
+            camera.begin();
         }
     }
 
@@ -381,6 +407,7 @@ impl Session {
     }
 
     fn update(&mut self) {
+        let shared = self.shared();
         let Some(app) = &mut self.app else {
             return;
         };
@@ -407,16 +434,15 @@ impl Session {
             self.log.push(Source::App, at_a_glance(glance));
         }
         answer_store(app, self.origin.store.as_mut(), &mut self.log);
+        let seen = (&mut self.media, self.origin.camera.as_mut(), shared.as_deref());
+        answer_media(app, seen, &mut self.log);
         if let Some(system) = app.take_system_change() {
             // A Settings app's theme is the preview's, as it is the phone's.
             self.settings.dark = system.dark;
             self.log.push(Source::App, format!("system: {system:?}"));
         }
         asked_of_the_clock(app, &mut self.log);
-        if let Some(kind) = app.take_screen_lock_request() {
-            let asked = format!("system: the phone's pad asked for a screen lock: {kind:?}");
-            self.log.push(Source::App, asked);
-        }
+        asked_of_the_pad(app, &mut self.log);
         if let Err(error) = result {
             self.stop(error.to_string());
         }
@@ -457,6 +483,38 @@ fn answer_store(app: &mut App, store: Option<&mut Store>, log: &mut Log) {
     }
     app.set_store(store.view.clone());
     app.refresh();
+}
+
+/// What `app` asked of its sound, its video, its camera and what the phone
+/// offers it, done as the preview does it, and logged.
+fn answer_media(
+    app: &mut App,
+    (media, camera, shared): (&mut Media, Option<&mut Camera>, Option<&Path>),
+    log: &mut Log,
+) {
+    let mut told = media.answer(app, shared);
+    if let Some(camera) = camera {
+        told.extend(camera.answer(app, shared));
+    }
+    told.extend(refuse_offers(app));
+    for line in told {
+        log.push(Source::App, line);
+    }
+}
+
+/// What `app` asked of the phone's pickers and its wallpaper, a line for
+/// each: its pickers are closed at once with nothing picked.
+fn refuse_offers(app: &mut App) -> Vec<String> {
+    let asks = app.take_pick_asks();
+    let mut told = Vec::new();
+    for ask in &asks {
+        told.push(format!("picker {} opened (the preview picks nothing)", ask.id()));
+        app.answer_pick(ask.id(), Picked::Cancelled);
+    }
+    if let Some(picture) = app.take_wallpaper_offer() {
+        told.push(format!("wallpaper: {} offered", picture.display()));
+    }
+    told
 }
 
 /// The app's page, to act on.
@@ -523,6 +581,15 @@ fn answer_phone(app: &mut App, phone: &mut PhoneView, (log, now): (&mut Log, i64
     }
     app.set_phone(phone.clone());
     app.refresh();
+}
+
+/// The screen lock an app asked the phone's own pad for, said: a computer
+/// has no such pad.
+fn asked_of_the_pad(app: &mut App, log: &mut Log) {
+    if let Some(kind) = app.take_screen_lock_request() {
+        let asked = format!("system: the phone's pad asked for a screen lock: {kind:?}");
+        log.push(Source::App, asked);
+    }
 }
 
 /// What the app asked of the clock: to be woken in the background, an alarm.

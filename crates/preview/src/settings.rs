@@ -12,11 +12,11 @@ use serde::Serialize;
 pub const PHONE_PAGE: (u32, u32) = (402, 800);
 /// The moment time stands still at, as on the phone in a test: 2026-11-10
 /// 12:00 in Tashkent.
-const FIXED_MILLIS: i64 = 1_794_294_000_000;
+pub(crate) const FIXED_MILLIS: i64 = 1_794_294_000_000;
 /// The phone's time zone until its Settings can change it, and its offset
 /// in minutes east of UTC.
 const TIME_ZONE: &str = "Asia/Tashkent";
-const UTC_OFFSET: i32 = 5 * 60;
+pub(crate) const UTC_OFFSET: i32 = 5 * 60;
 /// The longest side a page may have: a phone's screen is far smaller.
 const MAX_SIDE: u32 = 4096;
 /// The longest a language tag may be (BCP 47's longest practical ones).

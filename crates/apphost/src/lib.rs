@@ -7,8 +7,10 @@ mod bluetooth;
 mod calls;
 mod camera;
 mod clipboard;
+mod codes;
 mod contacts;
 mod dom;
+mod edit;
 mod emergency;
 mod files;
 mod glance;
@@ -46,11 +48,12 @@ pub use bluetooth::{
 pub use calls::{CallRecord, MessageRecord, PhoneAsk, PhoneView};
 pub use camera::{CameraAsk, Cameras, PLAIN, Sight, Spot, WIDE};
 pub use clipboard::{Copied, MAX_COPIED};
+pub use codes::code_in;
 pub use contacts::{ContactRecord, Kin, ParentRecord, Picture};
 pub use emergency::{BLOOD_TYPES, EMERGENCY_CONTACTS, EmergencyContact, Medical};
 pub use files::FOLDERS as SHARED_FOLDERS;
 pub use glance::{Glance, GlanceAsk, GlanceLine};
-pub use media::{AudioAsk, AudioView, Skip, VideoAsk};
+pub use media::{AudioAsk, AudioView, Skip, VideoAsk, VideoClock};
 pub use net::{Canned, MAX_BODY, MAX_IN_FLIGHT, Network, origin_of};
 pub use package::Manifest;
 pub use pick::{MAX_PICKED, PickAsk, Picked, copy_into};
@@ -320,6 +323,25 @@ impl App {
         state.images.replace(view, frame)
     }
 
+    /// The pixels of a photo of what its camera sees now, across and down,
+    /// for its `photo-size` to say.
+    pub fn set_photo_size(&mut self, size: (u32, u32)) {
+        self.store.data_mut().camera.photo = Some(size);
+    }
+
+    /// The room of the disk its shared files are on said to be `total`
+    /// bytes, `free` of them, whatever it is: in a preview, whose computer's
+    /// is no phone's.
+    pub fn set_room(&mut self, total: u64, free: u64) {
+        self.store.data_mut().shared.room = Some((total, free));
+    }
+
+    /// How loud what its video hears is, from 0 to 100, or that nothing
+    /// hears, for its `loudness` to say.
+    pub fn set_loudness(&mut self, loudness: Option<u32>) {
+        self.store.data_mut().camera.loudness = loudness.map(|loud| loud.min(100));
+    }
+
     /// What it asked of the camera since it was last asked, in order.
     pub fn take_camera_asks(&mut self) -> Vec<CameraAsk> {
         std::mem::take(&mut self.store.data_mut().requests.camera)
@@ -335,6 +357,27 @@ impl App {
     /// the app was left.
     pub fn stop_recording(&mut self) {
         self.store.data_mut().camera.recording = false;
+    }
+
+    /// Whether it has the codes in its camera's view read.
+    #[must_use]
+    pub fn reads_codes(&self) -> bool {
+        self.store.data().camera.codes
+    }
+
+    /// What the code in its camera's view says, or that there is none, for
+    /// its `code`; an update asked for when that is new, for it to see.
+    pub fn give_code(&mut self, code: Option<String>) {
+        let camera = &mut self.store.data_mut().camera;
+        if camera.codes && camera.code != code {
+            camera.code = code;
+            self.refresh();
+        }
+    }
+
+    /// Where its video is, for its `video` to say.
+    pub fn set_video_clock(&mut self, clock: VideoClock) {
+        self.store.data_mut().video.clock = clock;
     }
 
     /// What the phone's speaker plays, for its `audio` to read.

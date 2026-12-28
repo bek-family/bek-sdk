@@ -10,10 +10,12 @@
 //! `shot` draws one screen after a few steps, for a test or a terminal.
 //! A library too, for `bek-app`, which previews an app it built.
 
+pub mod camera;
 pub mod check;
 mod http;
 pub mod inspect;
 pub mod log;
+mod media;
 pub mod options;
 pub mod phone;
 mod published;
@@ -34,6 +36,7 @@ use std::time::Instant;
 
 use apphost::Manifest;
 
+use crate::camera::Camera;
 use crate::log::Log;
 use crate::options::{AppOptions, Command};
 use crate::published::Shared;
@@ -119,7 +122,22 @@ pub fn origin(app: &AppOptions) -> Result<Origin, String> {
     let files = app.files.clone();
     let store = app.store.as_deref().map(|store| Store::open(store, language, &app.installed));
     let store = store.transpose()?;
-    Ok(Origin { identity, data, needs, origins, canned: None, folder, phone, files, store })
+    let camera = app.camera.as_deref().map(Camera::of).transpose()?;
+    let offers = app.offers;
+    let canned = None;
+    Ok(Origin {
+        identity,
+        data,
+        needs,
+        origins,
+        canned,
+        folder,
+        phone,
+        files,
+        store,
+        camera,
+        offers,
+    })
 }
 
 /// Everything an app may need (the phone's world's interfaces say which),
