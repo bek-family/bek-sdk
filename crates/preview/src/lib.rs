@@ -10,7 +10,8 @@
 //! `shot` draws one screen after a few steps, for a test or a terminal.
 //! A library too, for `bek-app`, which previews an app it built.
 
-pub mod camera;
+pub mod calling;
+mod camera;
 pub mod check;
 mod films;
 mod http;
@@ -149,7 +150,7 @@ pub fn origin(app: &AppOptions) -> Result<Origin, String> {
 
 /// Everything an app may need (the phone's world's interfaces say which),
 /// for one with no manifest.
-const ALL_NEEDS: [&str; 14] = [
+const ALL_NEEDS: [&str; 15] = [
     "store",
     "storage",
     "notify",
@@ -162,6 +163,7 @@ const ALL_NEEDS: [&str; 14] = [
     "files",
     "camera",
     "microphone",
+    "calls",
     "web",
     "links",
 ];

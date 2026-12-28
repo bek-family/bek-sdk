@@ -1,0 +1,14 @@
+name = "line"
+version = "1"
+publisher = "bek"
+needs = ["microphone", "calls"]
+
+[title]
+en = "Line"
+uz = "Aloqa"
+ru = "Линия"
+
+[about]
+en = "A voice call from the phone to itself: an example of the SDK"
+uz = "Telefondan oʻziga ovozli qoʻngʻiroq: SDK namunasi"
+ru = "Голосовой звонок с телефона самому себе: пример SDK"

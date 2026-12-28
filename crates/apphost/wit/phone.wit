@@ -2559,11 +2559,99 @@ interface bluetooth {
     forget: func(address: string);
 }
 
+/// A voice call from this device to another, as two browsers have it between
+/// them (WebRTC): the ways to one another found, through a relay where there
+/// is no other, and the voices under keys that only the two have. The app
+/// carries what the two tell each other before it, by its own server: each
+/// one's description (SDP) and its ways (candidates). The phone does the
+/// rest: its microphone, its speaker or the ear's, the echo between them.
+/// While an app has a line open it is updated off the screen too, whenever
+/// one has something to say, and the phone does not sleep. A line is for an
+/// app whose manifest needs calls and microphone, and ringing for one that
+/// needs calls; another's lines are refused, and it rings nothing.
+interface rtc {
+    /// The servers the ways are found by: their addresses ("stun:…",
+    /// "turn:…?transport=udp", "turns:…"), and who may use the relays.
+    record servers {
+        urls: list<string>,
+        username: string,
+        credential: string,
+    }
+
+    /// How far a line is.
+    enum state {
+        new,
+        /// The ways to the other are tried.
+        connecting,
+        /// The voices go.
+        connected,
+        /// Nothing comes from the other now: it may again.
+        disconnected,
+        /// There is no way to the other; the line is over.
+        failed,
+        /// The other hung up; the line is over.
+        closed,
+    }
+
+    variant event {
+        /// The line's description, for the other: the first it says.
+        described(string),
+        /// A way to it, for the other: "candidate:…", of the media line
+        /// named "0", the first.
+        candidate(string),
+        state(state),
+    }
+
+    /// How good a line is.
+    record measure {
+        /// To the other and back, in ms.
+        round-trip: u32,
+        /// How many of the other's packets were lost lately, of a thousand.
+        lost: u32,
+        /// Whether it goes through a relay.
+        relayed: bool,
+    }
+
+    /// A line offered to another: its number, or why there is none.
+    offer: func(servers: servers) -> result<u32, string>;
+    /// The line another offered, by their description, taken. A picture
+    /// they offer beside the voice is refused.
+    answer: func(offer: string, servers: servers) -> result<u32, string>;
+    /// The other took the line offered: their description.
+    answered: func(line: u32, sdp: string) -> result<_, string>;
+    /// A way to the other, as they told it, before their description or
+    /// after it.
+    candidate: func(line: u32, candidate: string);
+    /// What the line has to say next, each once, in order; none while
+    /// nothing waits. After failed or closed its number is forgotten.
+    heard: func(line: u32) -> option<event>;
+    /// Whether the other hears nothing of here, and whether they are heard
+    /// aloud, and not at the ear: each holds until it is said again.
+    mute: func(line: u32, on: bool);
+    speaker: func(line: u32, on: bool);
+    /// How good the line is, measured each second; none until it was.
+    quality: func(line: u32) -> option<measure>;
+    /// Hung up: the other is told, and the number forgotten.
+    close: func(line: u32);
+
+    /// The phone rings, as for a phone call: someone called name calls,
+    /// with their picture at a path of the app's (~/…). While the app is
+    /// what the person sees it shows them so itself; else the phone does,
+    /// over its lock too. It rings until quiet, for a minute at most.
+    ring: func(name: string, picture: option<string>);
+    /// It rings no more.
+    quiet: func();
+    /// What the person chose as it rang, once: answered, the app then
+    /// brought before them, or declined.
+    choice: func() -> option<bool>;
+}
+
 world phone-app {
     include bek:host/mini-app@1.2.0;
     import notify;
     import background;
     import socket;
+    import rtc;
     import telephony;
     import messaging;
     import location;

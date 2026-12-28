@@ -1,0 +1,18 @@
+[package]
+name = "line"
+version = "0.1.0"
+edition = "2024"
+publish = false
+description = "An example app: a voice call with both its ends in one app"
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+bek-sdk = { path = "../../crates/sdk" }
+
+[profile.release]
+opt-level = "s"
+panic = "abort"
+lto = true
+strip = true

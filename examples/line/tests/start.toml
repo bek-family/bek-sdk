@@ -1,0 +1,10 @@
+about = "There is no call until one is made, and none is made without a network"
+
+[[step]]
+see = "No call"
+
+[[step]]
+tap = "Call"
+
+[[step]]
+see = "Refused"

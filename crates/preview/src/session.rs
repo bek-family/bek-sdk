@@ -13,6 +13,7 @@ use apphost::{
 use render::{Canvas, Color, Fonts};
 use serde::Serialize;
 
+use crate::calling::Calling;
 use crate::camera::Camera;
 use crate::films;
 use crate::inspect::{self, Node};
@@ -180,6 +181,8 @@ pub struct Session {
     media: Media,
     /// The microphone, as a computer's preview has one.
     recorder: Recorder,
+    /// Its call.
+    calling: Calling,
 }
 
 impl Session {
@@ -214,6 +217,7 @@ impl Session {
             drawn: page::Drawn::default(),
             media: Media::default(),
             recorder: Recorder::default(),
+            calling: Calling::default(),
         };
         session.start();
         session
@@ -383,6 +387,7 @@ impl Session {
         self.drag = page::Drag::default();
         self.failure = None;
         self.recorder = Recorder::default();
+        self.calling = Calling::default();
         self.recorder.still = self.settings.context().fixed_millis.is_some();
         let started = Instant::now();
         let setup = self.setup();
@@ -511,6 +516,7 @@ impl Session {
         let now = self.settings.context().fixed_millis.unwrap_or_else(now_millis);
         answer_phone(app, &mut self.origin.phone, (&mut self.log, now));
         self.recorder.answer(app, &mut self.log);
+        self.calling.answer(app, &mut self.log);
         if let Some(source) = app.take_open_request() {
             let with = app.take_open_argument().map(|argument| format!(" with {argument:?}"));
             let with = with.unwrap_or_default();

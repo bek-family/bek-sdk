@@ -20,6 +20,8 @@ page = { package = "bek-page", path = "../page" }
 render = { package = "bek-render", path = "../render" }
 # An app's manifest, as its package carries it.
 package = { package = "bek-package", path = "../package" }
+# Voice calls by an app's own server (`rtc`).
+bek-rtc = { path = "../rtc" }
 ureq = { version = "3.5.2", default-features = false, features = ["rustls"] }
 webpki-root-certs = "1.0.12"
 # Connections kept open (`socket`): WebSockets, under the TLS ureq has, and

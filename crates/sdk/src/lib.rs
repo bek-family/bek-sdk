@@ -43,6 +43,7 @@ pub mod date;
 pub mod i18n;
 pub mod number;
 pub mod people;
+pub mod rtc;
 pub mod ui;
 pub mod when;
 

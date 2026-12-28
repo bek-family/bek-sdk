@@ -22,6 +22,7 @@ use crate::net::{Fetches, Transfers};
 use crate::own::OwnFiles;
 use crate::pick::{PickAsk, Picks};
 use crate::recorder::{RecorderAsk, RecorderState};
+use crate::rtc::Lines;
 use crate::socket::Sockets;
 use crate::storage::Storage;
 use crate::store::{StoreAsk, StorePictures, StoreView};
@@ -182,6 +183,8 @@ pub struct AppState {
     pub transfers: Transfers,
     /// Its connections kept open (`socket`).
     pub sockets: Sockets,
+    /// Its lines to other devices, and who calls by it (`rtc`).
+    pub lines: Lines,
     pub context: Context,
     pub requests: Requests,
     /// What its manifest says it may do more than draw: `notify`, …
@@ -251,6 +254,7 @@ impl AppState {
             fetches,
             transfers: Transfers::default(),
             sockets: Sockets::default(),
+            lines: Lines::default(),
             context,
             requests: Requests::default(),
             needs,

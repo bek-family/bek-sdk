@@ -222,6 +222,7 @@ dependencies = [
  "bek-package",
  "bek-page",
  "bek-render",
+ "bek-rtc",
  "fluent-bundle",
  "image",
  "mio",

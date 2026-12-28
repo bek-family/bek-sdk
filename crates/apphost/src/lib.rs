@@ -28,6 +28,7 @@ mod pick;
 mod private;
 mod radio;
 mod recorder;
+mod rtc;
 mod socket;
 mod state;
 mod storage;
@@ -74,6 +75,7 @@ pub use pick::{MAX_PICKED, PickAsk, Picked, copy_into};
 pub use private::{own_folder, own_path};
 pub use radio::{WifiDoing, WifiTrouble};
 pub use recorder::{RecorderAsk, Recording};
+pub use rtc::{FRAME, MAX_LINES, RINGS_FOR, Ring, VOICE_RATE, Voice};
 pub use state::{
     AlarmAnswer, AlarmManner, AlarmRequest, AlarmState, CatalogEntry, Context, Notice,
 };
@@ -288,8 +290,9 @@ impl App {
     }
 
     /// Whether the app should update now: something happened on its page,
-    /// the frame it asked for is due, an answer to its `fetch` or a message
-    /// on its `socket` came, or its `transfer` went on.
+    /// the frame it asked for is due, an answer to its `fetch`, a message
+    /// on its `socket` or word of its line (`rtc`) came, or its `transfer`
+    /// went on.
     #[must_use]
     pub fn wants_update(&self, now: Instant) -> bool {
         let state = self.store.data();
@@ -304,6 +307,34 @@ impl App {
     #[must_use]
     pub fn is_connected(&self) -> bool {
         self.store.data().sockets.any()
+    }
+
+    /// Whether it has a line to another device open (`rtc`), the voices on
+    /// it or not yet: it is run off the screen too as something comes, and
+    /// the device is kept awake.
+    #[must_use]
+    pub fn is_calling(&self) -> bool {
+        self.store.data().lines.any()
+    }
+
+    /// The voices of its line, for the embedder to give the microphone to
+    /// and play, while the two are connected.
+    #[must_use]
+    pub fn voice(&self) -> Option<Voice> {
+        self.store.data().lines.voice()
+    }
+
+    /// Who calls the person by it, while it rings.
+    #[must_use]
+    pub fn ringing(&self) -> Option<&Ring> {
+        self.store.data().lines.ringing(Instant::now())
+    }
+
+    /// The person answered who it rings for, or did not: it rings no more,
+    /// and an update is asked for, for it to hear.
+    pub fn choose(&mut self, answered: bool) {
+        self.store.data_mut().lines.choose(answered);
+        self.refresh();
     }
 
     /// Whether it waits for an answer to a request of its own (`fetch`,
