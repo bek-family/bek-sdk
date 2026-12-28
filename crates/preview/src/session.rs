@@ -739,7 +739,10 @@ fn at_a_glance(glance: GlanceAsk) -> String {
 /// A notification posted or cancelled, as the log says it.
 fn said(notice: &Notice) -> String {
     match notice {
-        Notice::Post { id, title, text } => format!("notification {id}: {title}: {text}"),
+        Notice::Post { id, title, text, opens } => {
+            let opens = opens.as_ref().map(|opens| format!(" (opens {opens})"));
+            format!("notification {id}: {title}: {text}{}", opens.unwrap_or_default())
+        }
         Notice::Cancel { id } => format!("notification {id} cancelled"),
     }
 }

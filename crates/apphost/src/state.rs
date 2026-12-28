@@ -62,8 +62,9 @@ pub struct CatalogEntry {
 /// What an app asked of its notifications.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Notice {
-    /// A notification posted: its number, its title and its text.
-    Post { id: u32, title: String, text: String },
+    /// A notification posted: its number, its title and its text, and what
+    /// the app is opened with as it is tapped, if it is of something.
+    Post { id: u32, title: String, text: String, opens: Option<String> },
     /// The app's notification of that number taken away.
     Cancel { id: u32 },
 }

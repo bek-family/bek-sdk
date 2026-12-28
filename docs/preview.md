@@ -18,7 +18,7 @@ The phone's services the preview stands in for:
 - `--camera <picture>`: what its camera sees; a photo is that picture among the shared files, and a code (QR) in it is read;
 - `--offers`: its pickers and wallpaper are said to be there; what the app asks of them is logged, and nothing is picked;
 - a song plays without a sound and a video shows its first frame (the camera's AVI; an MP4, QuickTime or Matroska one when the computer has `ffmpeg`): paused, moved, as loud and as quick as the app asks, time not going on in them; the microphone hears a low hum, kept as a WAV file or, for a path ending `.ogg`, as a voice message (Ogg Opus);
-- notifications, alarms and wakes are logged.
+- notifications (with what each opens), alarms and wakes are logged; `--open <argument>` opens the app as a tap on one does.
 
 ## The page
 

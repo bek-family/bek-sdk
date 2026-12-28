@@ -585,6 +585,13 @@ impl App {
         keys.filter_map(|key| storage.get(&key).map(|value| (key, value))).collect()
     }
 
+    /// Its notifications numbered on from `last`: that of the last the phone
+    /// still shows of it, posted before it was started. To be told before
+    /// its first update.
+    pub fn number_notices_from(&mut self, last: u32) {
+        self.store.data_mut().posted = last;
+    }
+
     /// What it posted and cancelled of its notifications since it was last
     /// asked, in order.
     pub fn take_notices(&mut self) -> Vec<Notice> {

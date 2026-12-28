@@ -9,6 +9,12 @@ package bek:phone@0.1.0;
 interface notify {
     /// A notification of title and text; its number, to cancel it by.
     post: func(title: string, text: string) -> u32;
+    /// The same, of something of the app's: a chat, by its number. Tapped,
+    /// it opens the app with opens, which it reads with launch's argument,
+    /// as it starts or, open already, at its next update, asked for then.
+    /// The phone keeps it when the app is closed. opens: 4096 bytes at most;
+    /// longer, it opens the app and no more.
+    post-for: func(title: string, text: string, opens: string) -> u32;
     /// The app's notification of that number taken away.
     cancel: func(id: u32);
     /// The phone quiet until at-millis (as now-millis counts), for a time of

@@ -8,7 +8,7 @@ use crate::state::AppState;
 
 /// The longest app name and argument an app may give.
 const MAX_NAME: usize = 64;
-const MAX_ARGUMENT: usize = 4096;
+pub const MAX_ARGUMENT: usize = 4096;
 
 /// Whether a link to `address` is one to the web, no longer than an app may
 /// be opened with.
