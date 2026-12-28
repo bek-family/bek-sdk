@@ -30,7 +30,6 @@ pub use ripple::{Ripple, control_at};
 pub use scrolling::scroll_at;
 
 use bek_dom::css::Env;
-use bek_dom::style::Position;
 use bek_dom::{Document, NodeId};
 use render::{Canvas, Fonts, Rect};
 
@@ -263,29 +262,13 @@ pub fn buttons(document: &Document, viewport: Viewport) -> Vec<(String, (f32, f3
 }
 
 /// An element's box where it is shown on the screen, by the last layout:
-/// moved by every container around it that is scrolled, as far as that
-/// one can scroll; but not by those around a fixed one (it or one around
-/// it), which stays where it is as they scroll, as it is drawn.
+/// moved by every container around it that is scrolled, as it is drawn; but
+/// one that is fixed, or kept in sight (`sticky`), is where it is kept.
 #[must_use]
 pub fn on_screen(document: &Document, id: NodeId, viewport: Viewport) -> Option<Rect> {
-    let layout = document.last_layout()?;
-    let box_ = layout.rect_of(id)?;
-    let (mut left, mut top) = (box_.x, box_.y);
-    let fixed = |id| {
-        document.scrolls_root()
-            && document.computed(id).is_some_and(|style| style.position == Position::Fixed)
-    };
-    let mut around = (!fixed(id)).then(|| document.parent(id)).flatten();
-    while let Some(container) = around {
-        if let Some(&(sx, sy)) = document.scroll.get(&container) {
-            let (most_x, most_y) = document.max_scroll(container);
-            left -= sx.clamp(0.0, most_x);
-            top -= sy.clamp(0.0, most_y);
-        }
-        around = (!fixed(container)).then(|| document.parent(container)).flatten();
-    }
+    let box_ = document.seen_at(id)?;
     let scale = viewport.factor();
-    let (x, y) = (viewport.rect.x + left * scale, viewport.rect.y + top * scale);
+    let (x, y) = (viewport.rect.x + box_.x * scale, viewport.rect.y + box_.y * scale);
     Some(Rect::new(x, y, box_.w * scale, box_.h * scale))
 }
 

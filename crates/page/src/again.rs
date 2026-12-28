@@ -334,14 +334,17 @@ mod tests {
     const FEW: usize = 32;
 
     /// A list that scrolls between a bar and a round button over it, its
-    /// rows cut to their width, and a field.
+    /// rows cut to their width and each eight of them under a number kept in
+    /// sight, and a field.
     fn document() -> Document {
         use std::fmt::Write as _;
         let mut document = Document::new();
-        let rows = (0..40).fold(String::new(), |mut rows, at| {
-            let _ = write!(rows, "<div class='row'><b>Row {at} of many words</b><i></i></div>");
-            rows
-        });
+        let row = |at| format!("<div class='row'><b>Row {at} of many words</b><i></i></div>");
+        let mut rows = String::new();
+        for day in 0..5 {
+            let of_day: String = (day * 8..day * 8 + 8).map(row).collect();
+            let _ = write!(rows, "<section><u>{day}</u>{of_day}</section>");
+        }
         let markup = format!(
             "<input id='field' value='typed'><div id='list'>{rows}</div><div id='over'></div>"
         );
@@ -349,6 +352,8 @@ mod tests {
         let sheet = "body { margin: 0; display: flex; flex-direction: column; height: 100vh; } \
             #field { height: 30px; } \
             #list { flex: 1; min-height: 0; overflow-y: auto; background: #ffffff; } \
+            u { display: block; width: 30px; height: 18px; margin: 0 auto; \
+                border-radius: 9px; position: sticky; top: 3px; background: #1c2733b0; } \
             .row { display: flex; margin: 7px; padding: 5px; border-radius: 9px; \
                    background: #dde6f5; box-shadow: 0 2px 5px #00000040; } \
             .row b { overflow: hidden; width: 90px; white-space: nowrap; } \
