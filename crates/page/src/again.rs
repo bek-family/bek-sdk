@@ -14,10 +14,9 @@ use render::{Canvas, Cells, Color, Fonts, Rect};
 
 use crate::bounds::{bounds, moved_by};
 use crate::painter::Painter;
+use crate::places::{area, gathered};
 use crate::{Editor, Images, Viewport, lay_out};
 
-/// The most places drawn apart: more are drawn as the one box around them.
-const PLACES: usize = 6;
 /// How much of the page may have changed for drawing only that to be worth
 /// it.
 const WORTH: f32 = 0.7;
@@ -59,7 +58,7 @@ struct Last {
     /// What the canvas it drew on was left as.
     stamp: u64,
     look: Look,
-    items: Vec<Item>,
+    list: List,
 }
 
 /// What all of a page is drawn by: another, and it is drawn whole.
@@ -112,63 +111,70 @@ impl Drawn {
         ground: Color,
     ) -> Change {
         self.lay_out(document, viewport, fonts, images);
-        let items = listed(document, viewport.factor());
+        let list = List::of(document, viewport);
         let (text, pictures) = (fonts.text_scale(), images.replaced());
         let contrast = fonts.high_contrast();
         let look = Look { viewport, text, contrast, ground, pictures };
         let field = editor.as_ref().and_then(|(editor, _)| editor.field());
         let kept = self.last.take();
         let kept = kept.filter(|kept| canvas.stamp() == Some(kept.stamp) && kept.look == look);
-        let changes = kept.and_then(|kept| Changes::of(&kept.items, &items, viewport));
-        let mut change = Change::default();
-        let places = if let Some(changes) = changes {
-            if let Some(moved) = changes.moved {
-                change.moved = Some((canvas.cells(moved.area), moved.by));
-                if !self.elsewhere {
-                    canvas.shift(moved.area, moved.by);
-                }
+        let changes = kept.and_then(|kept| Changes::of(&kept.list, &list, viewport));
+        let changes = changes.and_then(|changes| changes.worth(list.fields(field), viewport));
+        let (change, places) = if let Some((moved, places)) = changes {
+            if let Some(moved) = moved.filter(|_| !self.elsewhere) {
+                canvas.shift(moved.area, moved.by);
             }
-            let edited = items.iter().filter(|item| is_field(item, field));
-            let edited = edited.map(|item| bounds(item, viewport));
-            let places = gathered(changes.places.into_iter().chain(edited), viewport.rect);
-            change.places = places.iter().map(|place| canvas.cells(*place)).collect();
-            places
+            let moved = moved.map(|moved| (canvas.cells(moved.area), moved.by));
+            let cells = places.iter().map(|place| canvas.cells(*place)).collect();
+            (Change { moved, places: cells }, places)
         } else {
             canvas.clear(ground);
-            change = Change::whole(canvas);
-            vec![viewport.rect]
+            (Change::whole(canvas), vec![viewport.rect])
         };
         let (origin, scale) = ((viewport.rect.x, viewport.rect.y), viewport.factor());
         let mut painter = Painter { canvas, fonts, images, origin, scale, editor };
         for place in &places {
             painter.canvas.push_clip(*place);
             painter.canvas.fill(*place, 0.0, ground);
-            painter.items(&items, viewport);
+            painter.items(&list);
             painter.canvas.pop_clip();
         }
         let canvas = painter.canvas;
         let same = canvas.stamp().filter(|_| places.is_empty());
         let stamp = same.unwrap_or_else(|| canvas.name());
-        self.last = Some(Last { stamp, look, items });
+        self.last = Some(Last { stamp, look, list });
         change
     }
 }
 
-/// What `document` draws, scrolled by whole pixels of the screen, so that
-/// what scrolls can be moved as it is drawn.
-pub(crate) fn listed(document: &mut Document, scale: f32) -> Vec<Item> {
-    let exact = document.scroll.clone();
-    let whole = |at: f32| if at < END { (at * scale).round() / scale } else { at };
-    for (x, y) in document.scroll.values_mut() {
-        (*x, *y) = (whole(*x), whole(*y));
-    }
-    let items = document.display_list();
-    document.scroll = exact;
-    items
+/// What a page draws, and how far each of it reaches on the canvas.
+pub(crate) struct List {
+    pub items: Vec<Item>,
+    pub reach: Vec<Rect>,
 }
 
-fn is_field(item: &Item, field: Option<bek_dom::NodeId>) -> bool {
-    matches!(item, Item::Field { node, .. } if Some(*node) == field)
+impl List {
+    /// What `document` draws, scrolled by whole pixels of the screen, so
+    /// that what scrolls can be moved as it is drawn.
+    pub fn of(document: &mut Document, viewport: Viewport) -> Self {
+        let (exact, scale) = (document.scroll.clone(), viewport.factor());
+        let whole = |at: f32| if at < END { (at * scale).round() / scale } else { at };
+        for (x, y) in document.scroll.values_mut() {
+            (*x, *y) = (whole(*x), whole(*y));
+        }
+        let items = document.display_list();
+        document.scroll = exact;
+        let reach = items.iter().map(|item| bounds(item, viewport)).collect();
+        Self { items, reach }
+    }
+
+    /// How far `field`, if it is one, reaches.
+    fn fields(&self, field: Option<bek_dom::NodeId>) -> impl Iterator<Item = Rect> {
+        let is_it =
+            move |item: &Item| matches!(item, Item::Field { node, .. } if Some(*node) == field);
+        let all = self.items.iter().zip(&self.reach);
+        all.filter(move |(item, _)| is_it(item)).map(|(_, reach)| *reach)
+    }
 }
 
 /// What is moved as it is: what is in an area, by whole pixels.
@@ -189,8 +195,8 @@ struct Changes {
 impl Changes {
     /// The changes from `old` to `new`; none when they are not of the same
     /// things in the same order.
-    fn of(old: &[Item], new: &[Item], viewport: Viewport) -> Option<Self> {
-        if old.len() != new.len() {
+    fn of(old: &List, new: &List, viewport: Viewport) -> Option<Self> {
+        if old.items.len() != new.items.len() {
             return None;
         }
         let mut changes = Self::default();
@@ -198,7 +204,8 @@ impl Changes {
         // not move with the rest, which that must not take along.
         let mut clips = vec![(viewport.rect, viewport.rect)];
         let mut still = Vec::new();
-        for (was, is) in old.iter().zip(new) {
+        let reach = old.reach.iter().zip(&new.reach);
+        for ((was, is), (was_to, is_to)) in old.items.iter().zip(&new.items).zip(reach) {
             match (was, is) {
                 (Item::Clip(was), Item::Clip(is)) => {
                     clips.push((viewport.place(was), viewport.place(is)));
@@ -209,8 +216,7 @@ impl Changes {
                 }
                 _ => {
                     let &(old_clip, new_clip) = clips.last()?;
-                    let seen = [(was, old_clip), (is, new_clip)]
-                        .map(|(item, clip)| bounds(item, viewport).intersection(&clip));
+                    let seen = [was_to.intersection(&old_clip), is_to.intersection(&new_clip)];
                     if seen.iter().all(Rect::is_empty) {
                         continue;
                     }
@@ -224,8 +230,19 @@ impl Changes {
             }
         }
         changes.uncover(&still, viewport);
-        let area: f32 = changes.places.iter().map(|place| place.width * place.height).sum();
-        (area < viewport.rect.width * viewport.rect.height * WORTH).then_some(changes)
+        Some(changes)
+    }
+
+    /// What moved, and the places to be drawn again, those of what is
+    /// `edited` among them; none when drawing all of the page costs no more.
+    fn worth(
+        self,
+        edited: impl Iterator<Item = Rect>,
+        viewport: Viewport,
+    ) -> Option<(Option<Moved>, Vec<Rect>)> {
+        let places = gathered(self.places.into_iter().chain(edited), viewport.rect);
+        let most = area(&viewport.rect) * WORTH;
+        (places.iter().map(area).sum::<f32>() < most).then_some((self.moved, places))
     }
 
     /// Whether `is` is `was` as it was, or moved with the rest that moves.
@@ -296,35 +313,6 @@ fn is_ground(item: &Item, area: Rect, viewport: Viewport) -> bool {
         && plain.y <= area.y
         && plain.right() >= area.right()
         && plain.bottom() >= area.bottom()
-}
-
-/// `places`, each of whole pixels within `page`, those that meet made one:
-/// no more than a few.
-fn gathered(places: impl Iterator<Item = Rect>, page: Rect) -> Vec<Rect> {
-    let mut apart: Vec<Rect> = Vec::new();
-    for place in places {
-        let (left, top) = (place.x.floor() - 1.0, place.y.floor() - 1.0);
-        let (right, bottom) = (place.right().ceil() + 1.0, place.bottom().ceil() + 1.0);
-        let mut place = Rect::new(left, top, right - left, bottom - top).intersection(&page);
-        if place.is_empty() {
-            continue;
-        }
-        while let Some(at) = apart.iter().position(|other| !other.intersection(&place).is_empty()) {
-            place = around(apart.swap_remove(at), place);
-        }
-        apart.push(place);
-    }
-    if apart.len() > PLACES {
-        return apart.into_iter().reduce(around).into_iter().collect();
-    }
-    apart
-}
-
-/// The box around both.
-fn around(one: Rect, other: Rect) -> Rect {
-    let (x, y) = (one.x.min(other.x), one.y.min(other.y));
-    let (right, bottom) = (one.right().max(other.right()), one.bottom().max(other.bottom()));
-    Rect::new(x, y, right - x, bottom - y)
 }
 
 #[cfg(test)]

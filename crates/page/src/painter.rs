@@ -10,8 +10,7 @@ use bek_dom::svg::{Shape, Step};
 use bek_dom::values as css_color;
 use render::{Canvas, Color, Corners, Fonts, Gradient, Outline, Pen, Rect, Shadow};
 
-use crate::Viewport;
-use crate::bounds::bounds;
+use crate::again::List;
 use crate::edit::Editor;
 use crate::images::Images;
 use crate::{color, controls, text};
@@ -30,12 +29,12 @@ pub struct Painter<'a> {
 }
 
 impl Painter<'_> {
-    /// `items` of the page shown at `viewport`, but those out of the clip
-    /// in force, which would draw nothing.
-    pub fn items(&mut self, items: &[Item], viewport: Viewport) {
+    /// What of `list` is within the clip in force: the rest would draw
+    /// nothing.
+    pub fn items(&mut self, list: &List) {
         let mut hidden = 0;
-        for item in items {
-            let seen = !bounds(item, viewport).intersection(&self.canvas.clip_rect()).is_empty();
+        for (item, reach) in list.items.iter().zip(&list.reach) {
+            let seen = !reach.intersection(&self.canvas.clip_rect()).is_empty();
             match item {
                 Item::Clip(_) if hidden > 0 || !seen => hidden += 1,
                 Item::Unclip if hidden > 0 => hidden -= 1,

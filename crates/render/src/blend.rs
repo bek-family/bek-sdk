@@ -62,10 +62,8 @@ pub(crate) fn blend_stretched(
         let (before, rest) = line.split_at_mut((from - first) as usize);
         let (alike, after) = rest.split_at_mut((to - from) as usize);
         lay(before, &covered[first.min(across.at) as usize..], color);
-        if let Some(&coverage) = covered.get(across.at as usize).filter(|&&coverage| coverage > 0) {
-            for pixel in alike {
-                over(pixel, color, coverage);
-            }
+        if let Some(&coverage) = covered.get(across.at as usize) {
+            Ink::of(color, coverage).lay(alike);
         }
         lay(after, &covered[to.saturating_sub(across.more) as usize..], color);
     }
@@ -75,20 +73,45 @@ pub(crate) fn blend_stretched(
 fn lay(pixels: &mut [[u8; 4]], covered: &[u8], color: Color) {
     for (pixel, &coverage) in pixels.iter_mut().zip(covered) {
         if coverage > 0 {
-            over(pixel, color, coverage);
+            Ink::of(color, coverage).lay(std::slice::from_mut(pixel));
         }
     }
 }
 
-/// `color`, `coverage` of it, over a premultiplied pixel.
-fn over(pixel: &mut [u8; 4], color: Color, coverage: u8) {
-    let alpha = u32::from(color.alpha) * u32::from(coverage) / 255;
-    let keep = 255 - alpha;
-    let source = [color.red, color.green, color.blue];
-    for (channel, value) in pixel.iter_mut().zip(source) {
-        *channel = ((u32::from(value) * alpha + u32::from(*channel) * keep) / 255) as u8;
+/// A color as much as a coverage lets of it, to be laid over premultiplied
+/// pixels: what it adds to each channel, and how much of what is there it
+/// keeps, both 255 times over. In numbers small enough for many pixels to be
+/// done at once: most of a wide shadow is one coverage along a row.
+#[derive(Clone, Copy)]
+struct Ink {
+    adds: [u16; 4],
+    keeps: u16,
+}
+
+impl Ink {
+    fn of(color: Color, coverage: u8) -> Self {
+        let alpha = u16::from(color.alpha) * u16::from(coverage) / 255;
+        let adds = [color.red, color.green, color.blue, 255].map(|value| u16::from(value) * alpha);
+        Self { adds, keeps: 255 - alpha }
     }
-    pixel[3] = (alpha + u32::from(pixel[3]) * keep / 255) as u8;
+
+    fn lay(self, pixels: &mut [[u8; 4]]) {
+        // So faint that nothing of it is seen, as most of a shadow's edge is.
+        if self.keeps == 255 {
+            return;
+        }
+        for pixel in pixels {
+            for (channel, adds) in pixel.iter_mut().zip(self.adds) {
+                *channel = part(adds + u16::from(*channel) * self.keeps);
+            }
+        }
+    }
+}
+
+/// A 255th of `sum`, at most 255 times 255, rounded down: without a
+/// division, which would be done one at a time.
+fn part(sum: u16) -> u8 {
+    ((sum + 1 + (sum >> 8)) >> 8) as u8
 }
 
 #[cfg(test)]
@@ -97,16 +120,21 @@ mod tests {
 
     #[test]
     fn full_coverage_paints_the_color() {
-        let mut pixel = [0, 0, 0, 255];
-        over(&mut pixel, Color::WHITE, 255);
-        assert_eq!(pixel, [255, 255, 255, 255]);
+        let mut pixels = [[0, 0, 0, 255]];
+        Ink::of(Color::WHITE, 255).lay(&mut pixels);
+        assert_eq!(pixels, [[255, 255, 255, 255]]);
+    }
+
+    #[test]
+    fn a_255th_is_the_division_it_stands_for() {
+        assert!((0..=255 * 255).all(|sum: u16| u16::from(part(sum)) == sum / 255));
     }
 
     #[test]
     fn half_coverage_mixes_halfway() {
-        let mut pixel = [0, 0, 0, 255];
-        over(&mut pixel, Color::WHITE, 128);
-        assert_eq!(pixel, [128, 128, 128, 255]);
+        let mut pixels = [[0, 0, 0, 255]; 3];
+        Ink::of(Color::WHITE, 128).lay(&mut pixels);
+        assert_eq!(pixels, [[128, 128, 128, 255]; 3]);
     }
 
     #[test]

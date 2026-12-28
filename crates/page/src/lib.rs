@@ -11,6 +11,7 @@ mod edit;
 mod flick;
 mod images;
 mod painter;
+mod places;
 pub mod reading;
 mod ripple;
 mod scrolling;
@@ -33,6 +34,7 @@ use bek_dom::style::Position;
 use bek_dom::{Document, NodeId};
 use render::{Canvas, Fonts, Rect};
 
+use crate::again::List;
 use crate::painter::Painter;
 use crate::text::Measure;
 
@@ -115,12 +117,12 @@ fn paint(
     editor: Option<(&mut Editor, std::time::Instant)>,
 ) {
     lay_out(document, viewport, fonts, images);
-    let items = again::listed(document, viewport.factor());
+    let list = List::of(document, viewport);
     canvas.push_clip(viewport.rect);
     let origin = (viewport.rect.x, viewport.rect.y);
     let scale = viewport.factor();
     let mut painter = Painter { canvas, fonts, images, origin, scale, editor };
-    painter.items(&items, viewport);
+    painter.items(&list);
     painter.canvas.pop_clip();
 }
 
