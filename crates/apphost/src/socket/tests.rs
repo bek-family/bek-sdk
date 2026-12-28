@@ -76,6 +76,7 @@ fn a_connection_let_go_ends_at_the_server() {
     let mut sockets = Sockets::default();
     let id = sockets.open(&fetches, &format!("ws://{host}/"), Vec::new()).unwrap();
     assert_eq!(wait(&mut sockets, id), SocketEvent::Opened);
+    assert!(sockets.any() && !sockets.opening());
     sockets.close(id);
     served.join().unwrap();
     assert!(sockets.send(id, Message::text("x")).is_err());
@@ -116,6 +117,20 @@ fn only_a_listed_origin_is_reached_and_plainly_only_the_local_network() {
     assert!(refused(&local, "ws://example.com/").contains("not https"));
     assert!(refused(&local, "https://example.com/").contains("not a wss address"));
     assert!(refused(&fetches("127.0.0.1:9", false), "ws://127.0.0.1:9/").contains("local"));
+}
+
+#[test]
+fn a_connection_is_being_opened_until_its_server_answers() {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let host = format!("127.0.0.1:{}", listener.local_addr().unwrap().port());
+    let mut sockets = Sockets::default();
+    assert!(!sockets.opening());
+    let id = sockets.open(&fetches(&host, true), &format!("ws://{host}/"), Vec::new()).unwrap();
+    let (tcp, _) = listener.accept().unwrap();
+    assert!(sockets.any() && sockets.opening(), "taken, and not answered");
+    drop(tcp);
+    assert!(matches!(wait(&mut sockets, id), SocketEvent::Closed(_)));
+    assert!(!sockets.any() && !sockets.opening());
 }
 
 #[test]

@@ -302,6 +302,13 @@ impl App {
             || state.transfers.moved()
     }
 
+    /// The device slept `missed` that the monotonic clock did not count: the
+    /// frame the app asked for is due that much sooner.
+    pub fn slept(&mut self, missed: Duration) {
+        let due = &mut self.store.data_mut().requests.frame_at;
+        *due = due.map(|at| at.checked_sub(missed).unwrap_or(at));
+    }
+
     /// Whether it has a connection kept open (`socket`): one that needs
     /// `background` is then run off the screen too as something comes.
     #[must_use]
@@ -352,11 +359,13 @@ impl App {
     }
 
     /// Whether it waits for an answer to a request of its own (`fetch`,
-    /// `transfer`), or for a picture it has written.
+    /// `transfer`), for a connection to open (`socket`), or for a picture it
+    /// has written.
     #[must_use]
     pub fn is_asking(&self) -> bool {
         let state = self.store.data();
-        state.fetches.any() || state.transfers.any() || self.is_making()
+        let network = state.fetches.any() || state.transfers.any() || state.sockets.opening();
+        network || self.is_making()
     }
 
     /// Whether a picture is being made for it on another thread: one it has

@@ -61,11 +61,13 @@ impl SocketEvent {
     }
 }
 
-/// What came and the app has not taken.
+/// What came and the app has not taken, and whether anything has come yet:
+/// that it is open, or why it is not.
 #[derive(Default)]
 struct Waiting {
     events: VecDeque<SocketEvent>,
     bytes: usize,
+    answered: bool,
 }
 
 /// What a connection's thread tells the app by.
@@ -81,6 +83,7 @@ impl Teller {
         let mut waiting = self.waiting.lock().unwrap_or_else(PoisonError::into_inner);
         waiting.bytes += event.bytes();
         waiting.events.push_back(event);
+        waiting.answered = true;
         drop(waiting);
         self.arrived.store(true, Ordering::Release);
         (self.answered)();
@@ -119,6 +122,15 @@ impl Sockets {
     #[must_use]
     pub fn any(&self) -> bool {
         !self.open.is_empty()
+    }
+
+    /// Whether a connection of the app's is being opened: its server has not
+    /// answered yet.
+    #[must_use]
+    pub fn opening(&self) -> bool {
+        self.open
+            .values()
+            .any(|socket| !socket.waiting.lock().unwrap_or_else(PoisonError::into_inner).answered)
     }
 
     /// A connection to `url` begun on a thread of its own, let through by
