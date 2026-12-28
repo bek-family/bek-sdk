@@ -12,9 +12,12 @@ use bek_dom::Document;
 use bek_dom::paint::Item;
 use render::{Canvas, Cells, Color, Fonts, Rect};
 
-use crate::bounds::{bounds, moved_by};
+use crate::bounds::moved_by;
+use crate::layers::Layers;
+use crate::list::List;
 use crate::painter::Painter;
 use crate::places::{area, gathered};
+use crate::under::Under;
 use crate::{Editor, Images, Viewport, lay_out};
 
 /// How much of the page may have changed for drawing only that to be worth
@@ -23,13 +26,17 @@ const WORTH: f32 = 0.7;
 /// How far from whole pixels a move may be, as far as its numbers are
 /// rounded.
 const WHOLE: f32 = 0.03;
-/// Scrolled further than any page is: to its end, which drawing finds.
-const END: f32 = 1.0e7;
-
+/// How much of it must be drawn anew each time for what is under that to be
+/// worth keeping.
+const WIDE: f32 = 0.1;
 /// What a page drew last, to draw only what changes of it.
 #[derive(Default)]
 pub struct Drawn {
     last: Option<Last>,
+    /// What it draws on canvases of their own.
+    layers: Layers,
+    /// What is under a thing that moves from one drawing to the next.
+    under: Option<Under>,
     /// How large the text was drawn as the page was last laid out: drawn
     /// otherwise now, it is laid out again.
     text: Option<f32>,
@@ -82,6 +89,12 @@ impl Drawn {
         Self { elsewhere: true, ..Self::default() }
     }
 
+    /// Whether nothing of what was under a thing that moved is kept.
+    #[cfg(test)]
+    pub(crate) fn is_light(&self) -> bool {
+        self.under.is_none()
+    }
+
     /// The page laid out, again if its text is drawn larger or smaller
     /// than when it last was, which its tree does not show.
     fn lay_out(
@@ -121,64 +134,50 @@ impl Drawn {
         let contrast = fonts.high_contrast();
         let look = Look { viewport, text, contrast, ground, pictures };
         let field = editor.as_ref().and_then(|(editor, _)| editor.field());
-        let kept = self.last.take();
-        let kept = kept.filter(|kept| canvas.stamp() == Some(kept.stamp) && kept.look == look);
-        let changes = kept.and_then(|kept| Changes::of(&kept.list, &list, viewport));
-        let changes = changes.and_then(|changes| changes.worth(list.fields(field), viewport));
-        let (change, places) = if let Some((moved, places)) = changes {
-            if let Some(moved) = moved.filter(|_| !self.elsewhere) {
-                canvas.shift(moved.area, moved.by);
-            }
-            let moved = moved.map(|moved| (canvas.cells(moved.area), moved.by));
-            let cells = places.iter().map(|place| canvas.cells(*place)).collect();
-            (Change { moved, places: cells }, places)
-        } else {
-            canvas.clear(ground);
-            (Change::whole(canvas), vec![viewport.rect])
-        };
-        let (origin, scale) = ((viewport.rect.x, viewport.rect.y), viewport.factor());
-        let mut painter = Painter { canvas, fonts, images, origin, scale, editor };
-        for place in &places {
-            painter.canvas.push_clip(*place);
-            painter.canvas.fill(*place, 0.0, ground);
-            painter.items(&list);
-            painter.canvas.pop_clip();
+        let kept = self.last.take().filter(|kept| kept.look == look);
+        if kept.is_none() {
+            (self.layers, self.under) = (Layers::default(), None);
         }
+        let first = kept.as_ref().and_then(|kept| kept.list.first_unlike(&list));
+        let kept = kept.filter(|kept| canvas.stamp() == Some(kept.stamp));
+        let changes = kept.and_then(|kept| Changes::of(&kept.list, &list, viewport));
+        let changes = changes.and_then(|changes| {
+            changes.worth(list.fields(field).map(|(_, reach)| reach), viewport)
+        });
+        let (change, places) = self.moved(canvas, changes, (viewport, ground));
+        let (origin, scale) = ((viewport.rect.x, viewport.rect.y), viewport.factor());
+        let layers = &mut self.layers;
+        let mut painter = Painter { canvas, fonts, images, layers, origin, scale, editor };
+        let wide = places.iter().map(area).sum::<f32>() > area(&viewport.rect) * WIDE;
+        let first = first.filter(|_| wide);
+        self.under = painter.places(&list, &places, (self.under.take(), first, ground));
         let canvas = painter.canvas;
         let same = canvas.stamp().filter(|_| places.is_empty());
         let stamp = same.unwrap_or_else(|| canvas.name());
+        self.layers.keep(&list.items);
         self.last = Some(Last { stamp, look, list });
         change
     }
-}
 
-/// What a page draws, and how far each of it reaches on the canvas.
-pub(crate) struct List {
-    pub items: Vec<Item>,
-    pub reach: Vec<Rect>,
-}
-
-impl List {
-    /// What `document` draws, scrolled by whole pixels of the screen, so
-    /// that what scrolls can be moved as it is drawn.
-    pub fn of(document: &mut Document, viewport: Viewport) -> Self {
-        let (exact, scale) = (document.scroll.clone(), viewport.factor());
-        let whole = |at: f32| if at < END { (at * scale).round() / scale } else { at };
-        for (x, y) in document.scroll.values_mut() {
-            (*x, *y) = (whole(*x), whole(*y));
+    /// The canvas with what moved on it moved, or, when nothing is known of
+    /// what is on it, bare; what is to be told of that, and the places to be
+    /// drawn.
+    fn moved(
+        &self,
+        canvas: &mut Canvas,
+        changes: Option<(Option<Moved>, Vec<Rect>)>,
+        (viewport, ground): (Viewport, Color),
+    ) -> (Change, Vec<Rect>) {
+        let Some((moved, places)) = changes else {
+            canvas.clear(ground);
+            return (Change::whole(canvas), vec![viewport.rect]);
+        };
+        if let Some(moved) = moved.filter(|_| !self.elsewhere) {
+            canvas.shift(moved.area, moved.by);
         }
-        let items = document.display_list();
-        document.scroll = exact;
-        let reach = items.iter().map(|item| bounds(item, viewport)).collect();
-        Self { items, reach }
-    }
-
-    /// How far `field`, if it is one, reaches.
-    fn fields(&self, field: Option<bek_dom::NodeId>) -> impl Iterator<Item = Rect> {
-        let is_it =
-            move |item: &Item| matches!(item, Item::Field { node, .. } if Some(*node) == field);
-        let all = self.items.iter().zip(&self.reach);
-        all.filter(move |(item, _)| is_it(item)).map(|(_, reach)| *reach)
+        let moved = moved.map(|moved| (canvas.cells(moved.area), moved.by));
+        let cells = places.iter().map(|place| canvas.cells(*place)).collect();
+        (Change { moved, places: cells }, places)
     }
 }
 
@@ -199,10 +198,10 @@ struct Changes {
 
 impl Changes {
     /// The changes from `old` to `new`; none when they are not of the same
-    /// things in the same order.
+    /// things in the same order, but for some come or gone together.
     fn of(old: &List, new: &List, viewport: Viewport) -> Option<Self> {
         if old.items.len() != new.items.len() {
-            return None;
+            return Self::between(old, new, viewport);
         }
         let mut changes = Self::default();
         // The clips in force, as they were and as they are; and what does
@@ -236,6 +235,20 @@ impl Changes {
         }
         changes.uncover(&still, viewport);
         Some(changes)
+    }
+
+    /// The changes when something is there that was not, or is no longer: all
+    /// that is between what is alike before it and after it. None when that
+    /// is not whole: a clip begins in it and does not end.
+    fn between(old: &List, new: &List, viewport: Viewport) -> Option<Self> {
+        let alike = |(was, is): &(&Item, &Item)| was == is;
+        let before = old.items.iter().zip(&new.items).take_while(alike).count();
+        let most = old.items.len().min(new.items.len()) - before;
+        let ends = old.items.iter().rev().zip(new.items.iter().rev());
+        let after = ends.take(most).take_while(alike).count();
+        let mut places = old.seen(before..old.items.len() - after, viewport)?;
+        places.extend(new.seen(before..new.items.len() - after, viewport)?);
+        Some(Self { moved: None, places })
     }
 
     /// What moved, and the places to be drawn again, those of what is

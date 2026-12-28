@@ -26,6 +26,7 @@ mod shown;
 mod span;
 mod spin;
 mod text;
+mod through;
 
 pub use bands::on_drawing_thread;
 pub use bitmap::Bitmap;

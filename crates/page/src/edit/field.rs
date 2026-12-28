@@ -27,7 +27,7 @@ impl Field {
     /// The field `id` as the page's last layout has it; none when it is
     /// not a text field there.
     pub fn of(document: &Document, id: NodeId) -> Option<Self> {
-        document.display_list().into_iter().find_map(|item| match item {
+        let found = crate::layers::find(document.display_list(), &mut |item| match item {
             Item::Field {
                 rect,
                 node,
@@ -38,16 +38,13 @@ impl Field {
                 readonly,
                 max_chars,
                 ..
-            } if node == id => Some(Self {
-                rect,
-                font,
-                multiline,
-                password,
-                readonly: readonly || disabled,
-                max_chars,
-            }),
+            } if node == id => {
+                let readonly = readonly || disabled;
+                Some((Self { rect, font, multiline, password, readonly, max_chars }, rect))
+            }
             _ => None,
-        })
+        });
+        found.map(|(field, rect)| Self { rect, ..field })
     }
 
     /// `value` laid out as the field shows it, in `style`: a text area's

@@ -10,9 +10,9 @@ use bek_dom::svg::{Shape, Step};
 use bek_dom::values as css_color;
 use render::{Canvas, Color, Corners, Fonts, Gradient, Outline, Pen, Rect, Shadow};
 
-use crate::again::List;
 use crate::edit::Editor;
 use crate::images::Images;
+use crate::layers::{Layer, Layers};
 use crate::{color, controls, text};
 
 /// What a page is drawn with, where on the canvas its top-left is, and how
@@ -21,6 +21,8 @@ pub struct Painter<'a> {
     pub canvas: &'a mut Canvas,
     pub fonts: &'a mut Fonts,
     pub images: &'a Images,
+    /// What it draws on canvases of their own, as it was drawn last.
+    pub layers: &'a mut Layers,
     pub origin: (f32, f32),
     pub scale: f32,
     /// The field in focus's caret and selection, and the time they are
@@ -29,11 +31,11 @@ pub struct Painter<'a> {
 }
 
 impl Painter<'_> {
-    /// What of `list` is within the clip in force: the rest would draw
-    /// nothing.
-    pub fn items(&mut self, list: &List) {
+    /// What of `items`, each with how far it reaches, is within the clip in
+    /// force: the rest would draw nothing.
+    pub fn items<'i>(&mut self, items: impl Iterator<Item = (&'i Item, &'i Rect)>) {
         let mut hidden = 0;
-        for (item, reach) in list.items.iter().zip(&list.reach) {
+        for (item, reach) in items {
             let seen = !reach.intersection(&self.canvas.clip_rect()).is_empty();
             match item {
                 Item::Clip(_) if hidden > 0 || !seen => hidden += 1,
@@ -67,6 +69,11 @@ impl Painter<'_> {
                 self.image(rect, *handle, (*opacity, *fit), *radius);
             }
             Item::Shape { rect, shape } => self.shape(rect, shape),
+            Item::Layer { .. } => {
+                if let Some(layer) = Layer::of(item) {
+                    self.layer(&layer);
+                }
+            }
             control => controls::draw(self, control),
         }
     }

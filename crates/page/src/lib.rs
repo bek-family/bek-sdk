@@ -10,6 +10,8 @@ mod drag;
 mod edit;
 mod flick;
 mod images;
+mod layers;
+mod list;
 mod painter;
 mod places;
 pub mod reading;
@@ -17,6 +19,7 @@ mod ripple;
 mod scrolling;
 mod slide;
 mod text;
+mod under;
 mod watching;
 
 pub use again::{Change, Drawn};
@@ -33,7 +36,8 @@ use bek_dom::css::Env;
 use bek_dom::{Document, NodeId};
 use render::{Canvas, Fonts, Rect};
 
-use crate::again::List;
+use crate::layers::Layers;
+use crate::list::List;
 use crate::painter::Painter;
 use crate::text::Measure;
 
@@ -121,8 +125,9 @@ fn paint(
     canvas.push_clip(viewport.rect);
     let origin = (viewport.rect.x, viewport.rect.y);
     let scale = viewport.factor();
-    let mut painter = Painter { canvas, fonts, images, origin, scale, editor };
-    painter.items(&list);
+    let layers = &mut Layers::default();
+    let mut painter = Painter { canvas, fonts, images, layers, origin, scale, editor };
+    painter.items(list.all());
     painter.canvas.pop_clip();
 }
 

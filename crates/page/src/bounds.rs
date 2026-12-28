@@ -6,6 +6,7 @@ use bek_dom::paint::Item;
 use render::Rect;
 
 use crate::Viewport;
+use crate::layers::Layer;
 
 /// How far a control's marks — a tick, a slider's handle, a list item's
 /// number — reach past its box, in the page's pixels.
@@ -41,6 +42,7 @@ pub fn bounds(item: &Item, viewport: Viewport) -> Rect {
             if paragraph.wrap { place } else { Rect { width: viewport.rect.width + tall, ..place } }
         }
         Item::Unclip => viewport.rect,
+        Item::Layer { .. } => Layer::of(item).map_or(viewport.rect, |layer| layer.reach(viewport)),
         other => {
             rect_of(other).map_or(viewport.rect, |rect| viewport.place(rect).outset(MARKS * scale))
         }
@@ -63,7 +65,8 @@ fn rect_of(item: &Item) -> Option<&layout::Rect> {
         | Item::Range { rect, .. }
         | Item::Progress { rect, .. }
         | Item::Shape { rect, .. }
-        | Item::Marker { rect, .. } => Some(rect),
+        | Item::Marker { rect, .. }
+        | Item::Layer { rect, .. } => Some(rect),
     }
 }
 
@@ -84,29 +87,12 @@ fn alike(was: &Item, is: &Item) -> bool {
     if let (Item::Text { paragraph: was, .. }, Item::Text { paragraph: is, .. }) = (was, is) {
         return was == is;
     }
+    if let (Some(was), Some(is)) = (Layer::of(was), Layer::of(is)) {
+        return was.is_as(&is);
+    }
     let mut there = is.clone();
-    if let (Some(to), Some(from)) = (rect_in(&mut there), rect_of(was)) {
+    if let (Some(to), Some(from)) = (there.rect_mut(), rect_of(was)) {
         *to = *from;
     }
     *was == there
-}
-
-fn rect_in(item: &mut Item) -> Option<&mut layout::Rect> {
-    match item {
-        Item::Unclip => None,
-        Item::Clip(rect)
-        | Item::Shadow { rect, .. }
-        | Item::Fill { rect, .. }
-        | Item::Gradient { rect, .. }
-        | Item::Border { rect, .. }
-        | Item::Text { rect, .. }
-        | Item::Image { rect, .. }
-        | Item::Field { rect, .. }
-        | Item::Select { rect, .. }
-        | Item::Check { rect, .. }
-        | Item::Range { rect, .. }
-        | Item::Progress { rect, .. }
-        | Item::Shape { rect, .. }
-        | Item::Marker { rect, .. } => Some(rect),
-    }
 }
