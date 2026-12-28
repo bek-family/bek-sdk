@@ -1,5 +1,5 @@
 line-title = Aloqa
-line-about = Oʻziga qoʻngʻiroq: ikki telefon orasida ilova serveri tashiydigan gaplar bu yerda bir uchidan ikkinchisiga oʻtadi.
+line-about = Telefondan oʻziga qoʻngʻiroq: ikkala uchi ham shu yerda
 line-call = Qoʻngʻiroq qilish
 line-hang-up = Tugatish
 line-ring = Jiringlatish

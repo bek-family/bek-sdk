@@ -1,4 +1,4 @@
-about = "There is no call until one is made, and none is made without a network"
+about = "A call to itself connects, and is over once it is hung up"
 
 [[step]]
 see = "No call"
@@ -7,4 +7,16 @@ see = "No call"
 tap = "Call"
 
 [[step]]
-see = "Refused"
+see = "Hang up"
+
+[[step]]
+wait = 2000
+
+[[step]]
+see = "Connected"
+
+[[step]]
+tap = "Hang up"
+
+[[step]]
+see = "No call"

@@ -1,5 +1,5 @@
 line-title = Line
-line-about = A call to itself: what an app's server would carry between two phones goes from one end to the other here.
+line-about = A call from the phone to itself, both its ends here
 line-call = Call
 line-hang-up = Hang up
 line-ring = Ring
