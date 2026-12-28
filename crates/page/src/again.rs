@@ -101,16 +101,21 @@ impl Drawn {
     /// The page drawn on `canvas`, over `ground`, which the rest of the
     /// canvas is too: whole, or, when the canvas is as this left it, where
     /// the page changed since. The field in focus is drawn with the
-    /// editor's caret and selection, when there is one, at the time given.
+    /// editor's caret and selection, when there is one, at the time given;
+    /// its app is told where they are, if they are elsewhere than before.
     pub fn draw(
         &mut self,
         document: &mut Document,
         viewport: Viewport,
         (canvas, fonts, images): (&mut Canvas, &mut Fonts, &Images),
-        editor: Option<(&mut Editor, Instant)>,
+        mut editor: Option<(&mut Editor, Instant)>,
         ground: Color,
     ) -> Change {
         self.lay_out(document, viewport, fonts, images);
+        if let Some((editor, now)) = &mut editor {
+            editor.follow(document, *now);
+            editor.tell(document);
+        }
         let list = List::of(document, viewport);
         let (text, pictures) = (fonts.text_scale(), images.replaced());
         let contrast = fonts.high_contrast();

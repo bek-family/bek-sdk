@@ -36,6 +36,7 @@
 //! ```
 
 mod app;
+mod caret;
 mod controls;
 mod days;
 mod dom;
@@ -51,6 +52,7 @@ mod place;
 mod wheel;
 
 pub use app::{App, start, step};
+pub use caret::Caret;
 pub use controls::{
     FieldKind, Weight, button, chip, chips, field, iconed_button, progress, search, slider, switch,
     tab, tabs,

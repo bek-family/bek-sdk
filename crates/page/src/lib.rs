@@ -107,6 +107,7 @@ pub fn draw_editing(
     now: std::time::Instant,
 ) {
     editor.follow(document, now);
+    editor.tell(document);
     paint(document, viewport, (canvas, fonts, images), Some((editor, now)));
 }
 

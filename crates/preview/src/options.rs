@@ -3,7 +3,7 @@
 use std::path::PathBuf;
 use std::time::Duration;
 
-use crate::session::{Action, Key};
+use crate::session::Action;
 use crate::settings::{self, Settings};
 
 pub const USAGE: &str = "\
@@ -39,7 +39,8 @@ options:
 
 steps (shot):
   tap:X,Y   hold:X,Y   scroll:X,Y,DX,DY   press:X,Y   drag:X,Y,DX,DY   release
-  pinch:X,Y,SCALE[,TURN]   back   type:TEXT   key:enter|backspace   wait:MS";
+  pinch:X,Y,SCALE[,TURN]   back   type:TEXT   wait:MS
+  key:enter|backspace|left|right|start|end (the last four with shift+ to select)";
 
 /// The port the page is on when none is named.
 const DEFAULT_PORT: u16 = 7300;
@@ -250,8 +251,7 @@ fn step(text: &str) -> Result<Step, String> {
         ("release", _) if rest.is_empty() => Action::Release,
         ("back", _) if rest.is_empty() => Action::Back,
         ("type", _) => Action::Type(rest.to_owned()),
-        ("key", _) if rest == "enter" => Action::Key(Key::Enter),
-        ("key", _) if rest == "backspace" => Action::Key(Key::Backspace),
+        ("key", _) => Action::Key(rest.parse()?),
         ("wait", _) => {
             let millis = rest.parse().map_err(|_| format!("{text}: wait:MS"))?;
             return Ok(Step::Wait(Duration::from_millis(millis)));
@@ -264,6 +264,7 @@ fn step(text: &str) -> Result<Step, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::session::Key;
 
     fn parsed(line: &str) -> Result<Command, String> {
         parse(&line.split_whitespace().map(str::to_owned).collect::<Vec<_>>())

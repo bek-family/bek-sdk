@@ -32,7 +32,8 @@
 //! [[step]]
 //! swipe_right = "Milk"  # or right, and lifted
 //! [[step]]
-//! hold = "Milk"      # a finger held on these words, and lifted
+//! hold = "Milk"      # a finger held on these words, and lifted; on a field's
+//!                    # text, the word there is selected
 //! [[step]]
 //! drag = ["Milk", 30, -80]  # moved from them, right and down (and again,
 //!                    # by each two more), and lifted
@@ -50,9 +51,10 @@
 //! [[step]]
 //! see = "1"          # some text, or a field's value, is these words
 //! [[step]]
-//! type = "milk"      # typed into the field in focus
+//! type = "milk"      # typed into the field in focus, where its caret is
 //! [[step]]
-//! key = "enter"      # or "backspace"
+//! key = "enter"      # or "backspace"; "left", "right", "start" or "end", the
+//!                    # caret's moves, and "shift+left"…, selecting
 //! [[step]]
 //! back = true
 //! [[step]]
@@ -79,7 +81,7 @@ use crate::inspect::{Node, What};
 use crate::log::Log;
 use crate::options::AppOptions;
 use crate::published;
-use crate::session::{Action, Key, Origin, Session};
+use crate::session::{Action, Origin, Session};
 use crate::settings::{FIXED_MILLIS, UTC_OFFSET};
 use crate::store::Store;
 
@@ -299,11 +301,7 @@ fn do_step(
         "release" => session.act(Action::Release),
         "see" => seen(&session.nodes(), text()?)?,
         "type" => session.act(Action::Type(text()?.to_owned())),
-        "key" => session.act(Action::Key(match text()? {
-            "enter" => Key::Enter,
-            "backspace" => Key::Backspace,
-            other => return Err(format!("no key {other}: enter or backspace")),
-        })),
+        "key" => session.act(Action::Key(text()?.parse()?)),
         "back" => session.act(Action::Back),
         "wait" => {
             let ms = value.as_integer().and_then(|ms| u64::try_from(ms).ok());

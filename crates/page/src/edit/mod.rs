@@ -12,6 +12,7 @@
 
 mod field;
 mod motion;
+mod told;
 
 use std::time::{Duration, Instant};
 
@@ -91,6 +92,7 @@ pub struct Editor {
     moved: Instant,
     /// Whether the page has the keyboard: no caret shows when it has not.
     active: bool,
+    told: told::Told,
 }
 
 impl Editor {
@@ -104,6 +106,7 @@ impl Editor {
             scroll: (0.0, 0.0),
             moved: now,
             active: true,
+            told: told::Told::default(),
         }
     }
 
@@ -136,7 +139,8 @@ impl Editor {
     /// The field in focus followed: one newly focused has its caret at its
     /// end, or all its text selected, for what is typed to take its place, if
     /// it asks for that (`data-select`: a browser's address); one whose value
-    /// the app changed has it at its end; none, when no text field has the
+    /// the app changed has it at its end; either where the app asks for it
+    /// to be, if it does (`data-caret`); none, when no text field has the
     /// focus.
     pub fn follow(&mut self, document: &Document, now: Instant) {
         let focused = document.focused.filter(|&id| is_text_field(document, id));
@@ -148,12 +152,16 @@ impl Editor {
                 self.anchor = 0;
             }
             self.scroll = (0.0, 0.0);
+            self.put_as_asked(document, true, now);
             return;
         }
         if let Some(id) = focused {
             let value = document.value(id);
-            if value != self.value {
+            let changed = value != self.value;
+            if changed {
                 self.value = value;
+            }
+            if !self.put_as_asked(document, changed, now) && changed {
                 self.caret_to_end(now);
             }
         }
@@ -174,9 +182,9 @@ impl Editor {
         let Some(field) = Field::of(document, id) else {
             return false;
         };
-        match action {
+        let done = match action {
             Action::Move { to, select } => {
-                let target = motion::target(self, &field, fonts, to);
+                let target = motion::target(self, &field, fonts, (to, select));
                 self.move_to(target, select, now)
             }
             Action::Insert(text) => {
@@ -194,7 +202,9 @@ impl Editor {
                 document.submit(id);
                 true
             }
-        }
+        };
+        self.tell(document);
+        done
     }
 
     /// The text selected, for the clipboard: none when nothing is, or in a
@@ -213,6 +223,7 @@ impl Editor {
         let field = Field::of(document, self.field?)?;
         let text = self.selected_text(document).filter(|_| !field.readonly)?;
         self.replace(document, &field, "", now);
+        self.tell(document);
         Some(text)
     }
 
@@ -254,7 +265,27 @@ impl Editor {
             }
             _ => self.act(document, fonts, Action::SelectAll, now),
         };
+        self.tell(document);
         true
+    }
+
+    /// A finger's tap at `at` on the screen, the `count`th in a row: as a
+    /// [`Editor::press`] on a text field; elsewhere nothing, and the field in
+    /// focus keeps it. Whether it was on a text field.
+    pub fn tap(
+        &mut self,
+        (document, viewport, fonts): (&mut Document, Viewport, &mut Fonts),
+        at: (f32, f32),
+        count: u32,
+        now: Instant,
+    ) -> bool {
+        let under = crate::element_at(document, viewport, fonts, at);
+        let usable = |id: &NodeId| {
+            let element = document.node(*id).and_then(bek_dom::Node::element);
+            element.is_some_and(bek_dom::Element::is_focusable) && is_text_field(document, *id)
+        };
+        under.as_ref().is_some_and(usable)
+            && self.press((document, viewport, fonts), at, (count, false), now)
     }
 
     /// A menu asked for at `at` on the screen (the second button): the
@@ -502,7 +533,7 @@ impl Editor {
             return false;
         }
         if self.anchor == self.caret {
-            let to = motion::target(self, field, fonts, erase.motion());
+            let to = motion::target(self, field, fonts, (erase.motion(), false));
             self.anchor = to;
         }
         self.replace(document, field, "", now)

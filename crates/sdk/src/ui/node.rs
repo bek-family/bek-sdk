@@ -5,6 +5,8 @@
 
 use std::rc::Rc;
 
+use super::Caret;
+
 /// What makes the app's message from an event's value (a field's text,
 /// "true" or "false" for a switch, a number for a slider; for a tap, where on
 /// it, "12.5 40").
@@ -202,6 +204,34 @@ impl<M> Node<M> {
     #[must_use]
     pub fn from_end(self) -> Self {
         self.attr("data-scroll", "end")
+    }
+
+    /// Of a text field: sends what `make` makes of where its caret is, or of
+    /// what is selected, as it is given the keyboard and each time that
+    /// changes: after what is typed is told (`input`), and as a finger moves
+    /// it. What it was told last is where it is for as long as the field is
+    /// not in use: an emoji of the app's own panel goes there.
+    #[must_use]
+    pub fn on_caret(self, make: impl Fn(Caret) -> M + 'static) -> Self {
+        self.on("caret", move |told| make(Caret::told(told)))
+    }
+
+    /// Of a text field: its caret put there, or that much selected, as
+    /// `caret` changes, as the app gives the field another text, and as the
+    /// field is given the keyboard. With none given, the caret goes to the
+    /// end of a text the app changes. An app that gives one keeps it as
+    /// [`Node::on_caret`] tells it.
+    #[must_use]
+    pub fn caret(self, caret: Caret) -> Self {
+        self.attr("data-caret", caret.said())
+    }
+
+    /// Of a text field: the phone's keyboard is not put up for it, and it
+    /// keeps its caret: the app shows a panel of its own in the keyboard's
+    /// place.
+    #[must_use]
+    pub fn without_keyboard(self) -> Self {
+        self.attr("inputmode", "none")
     }
 
     /// A finger put on it and moved, any way, sends what `make` makes of

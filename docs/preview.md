@@ -53,8 +53,8 @@ The page uses an API, and so can an editor, a test or an agent. It answers only 
 | `POST /api/release` | The finger lifted after dragging: an element moved a third of its width or more is swiped (`swipe` with `left` or `right`), one moved 56 pixels to the left is told `swipe-left`, else put back |
 | `POST /api/pinch?x=&y=&scale=&turn=` | Two fingers put down about `(x, y)`, moved until they are `scale` times as far apart and turned by `turn` degrees clockwise (none, left out), and lifted: told to what listens for `pinch` there. On the preview's page, the wheel with Ctrl held |
 | `POST /api/back` | The phone's Back |
-| `POST /api/type` | The body's text typed at the end of the field in focus |
-| `POST /api/key?name=` | `backspace` or `enter` |
+| `POST /api/type` | The body's text typed in the field in focus where its caret is, over what is selected: as on the phone, the caret is where the field was tapped, at its end when the app gave it the focus, and a hold selects the word there. It shows on the preview's page, and not in a shot or a test |
+| `POST /api/key?name=` | `backspace`, `enter`, or a move of the caret, `left`, `right`, `start` or `end`, with `shift+` before it to select (written `%2B` in an address) |
 | `POST /api/reload` | The app started again, its store kept |
 | `POST /api/reset` | The app started again with its store emptied |
 | `POST /api/settings?…` | Any of `size=402x800`, `dark=true`, `locale=uz-UZ`, `fixed_time=true`, `text_size=115` |

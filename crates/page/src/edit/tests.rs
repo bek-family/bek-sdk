@@ -378,3 +378,106 @@ fn a_selections_ends_are_on_their_lines_and_go_with_what_is_scrolled() {
     assert!(end.y > start.y + 100.0 && end.bottom() <= field.bottom() + 1.0);
     assert!(start.bottom() < field.y, "its start is scrolled out of sight");
 }
+
+impl Page {
+    /// What the app was told of the caret since it was last asked.
+    fn told(&mut self) -> Vec<String> {
+        let events = self.document.take_events().into_iter();
+        events.filter(|event| event.kind == "caret").map(|event| event.value).collect()
+    }
+
+    /// The field's value and its caret as its app gives them.
+    fn given(&mut self, name: &str, value: &str, caret: &str) {
+        let id = self.id(name);
+        self.document.set_attribute(id, "value", value).unwrap();
+        self.document.set_attribute(id, "data-caret", caret).unwrap();
+        self.draw();
+    }
+}
+
+#[test]
+fn an_app_that_listens_is_told_where_the_caret_is_once_as_it_goes_elsewhere() {
+    let mut page = Page::new();
+    let name = page.id("name");
+    page.document.listen(name, "caret").unwrap();
+    page.focus("name");
+    assert_eq!(page.told(), ["0 0"]);
+    page.typed("salom dunyo");
+    assert_eq!(page.told(), ["11 11"], "with what was typed");
+    page.go(Motion::WordLeft, true);
+    assert_eq!(page.told(), ["6 11"], "what is selected, its start first");
+    page.draw();
+    assert!(page.told().is_empty(), "not again while it is there");
+    assert!(page.editor.let_go(page.now));
+    page.draw();
+    assert_eq!(page.told(), ["11 11"]);
+    page.focus("notes");
+    page.typed("a");
+    assert!(page.told().is_empty(), "another field's is its own");
+}
+
+#[test]
+fn an_app_that_writes_in_the_field_itself_puts_the_caret_after_it() {
+    let mut page = Page::new();
+    page.focus("name");
+    page.typed("salom dunyo");
+    page.given("name", "salom 👍 dunyo", "7 7");
+    assert_eq!(page.editor.selection(), (7, 7), "and not at the end");
+    page.typed("!");
+    assert_eq!(page.value("name"), "salom 👍! dunyo");
+    page.given("name", "salom 👍! dunyo", "0 5");
+    assert_eq!(page.editor.selection(), (0, 5), "a word of it selected");
+    page.given("name", "ab", "9");
+    assert_eq!(page.editor.selection(), (2, 2), "no further than its end");
+    page.focus("notes");
+    page.given("name", "ab", "1");
+    page.focus("name");
+    assert_eq!(page.editor.selection(), (1, 1), "there as it is given the keyboard again");
+}
+
+#[test]
+fn an_app_that_says_what_it_was_told_does_not_move_a_caret_gone_on_since() {
+    let mut page = Page::new();
+    let name = page.id("name");
+    page.document.listen(name, "caret").unwrap();
+    page.focus("name");
+    page.typed("salom");
+    assert_eq!(page.told(), ["0 0", "5 5"]);
+    let field = page.ends().field;
+    assert!(page.finger(false, (field.x, field.center_y())));
+    page.given("name", "salom", "5 5");
+    assert_eq!(page.editor.selection(), (0, 0));
+    assert_eq!(page.told(), ["0 0"], "and it is told where it is");
+}
+
+#[test]
+fn an_emoji_of_several_characters_is_one_to_backspace_and_to_the_arrows() {
+    let mut page = Page::new();
+    page.focus("name");
+    for emoji in ["👍🏽", "❤️", "👨‍👩‍👧", "🇺🇿"] {
+        page.typed(&format!("a{emoji}"));
+        page.go(Motion::Left, false);
+        assert_eq!(page.editor.caret(), 1, "over all of {emoji}");
+        page.go(Motion::Right, false);
+        page.act(Action::Erase(Erase::Back));
+        assert_eq!(page.value("name"), "a", "{emoji}");
+        page.act(Action::Erase(Erase::Back));
+    }
+    page.typed("🇺🇿🇺🇿");
+    page.act(Action::Erase(Erase::Back));
+    assert_eq!(page.value("name"), "🇺🇿", "one flag of two");
+}
+
+#[test]
+fn the_arrows_with_shift_stretch_what_is_selected_a_letter_at_a_time() {
+    let mut page = Page::new();
+    page.focus("name");
+    page.typed("salom");
+    page.go(Motion::Left, true);
+    page.go(Motion::Left, true);
+    assert_eq!(page.editor.selection(), (3, 5));
+    page.go(Motion::Right, true);
+    assert_eq!(page.editor.selection(), (4, 5));
+    page.go(Motion::Left, false);
+    assert_eq!(page.editor.selection(), (4, 4), "without it, to its end");
+}

@@ -14,7 +14,7 @@ use std::time::Duration;
 
 use crate::http::{self, Method, Request, Response};
 use crate::published::Shared;
-use crate::session::{Action, Key};
+use crate::session::Action;
 use crate::settings::{self, Settings};
 
 /// The longest a reader waits for a new version before it is answered
@@ -186,11 +186,7 @@ fn action(request: &Request, current: impl FnOnce() -> Settings) -> Result<Actio
         },
         "/api/back" => Action::Back,
         "/api/type" => Action::Type(String::from_utf8_lossy(&request.body).into_owned()),
-        "/api/key" => Action::Key(match request.query("name") {
-            Some("backspace") => Key::Backspace,
-            Some("enter") => Key::Enter,
-            _ => return Err("the key is backspace or enter".to_owned()),
-        }),
+        "/api/key" => Action::Key(request.query("name").unwrap_or_default().parse()?),
         "/api/reload" => Action::Reload,
         "/api/reset" => Action::Reset,
         "/api/settings" => Action::Set(changed_settings(request, current())?),

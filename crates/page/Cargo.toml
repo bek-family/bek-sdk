@@ -13,6 +13,7 @@ publish.workspace = true
 # nothing of a renderer: the page draws its display list with `render`.
 bek-dom = { git = "https://github.com/bek-family/bek-host", rev = "3e78803ab77feda56e24a75fe1ccee04f1b6fae5" }
 render = { package = "bek-render", path = "../render" }
+unicode-segmentation = "1.13.3"
 
 [lints]
 workspace = true

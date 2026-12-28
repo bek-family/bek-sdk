@@ -3,6 +3,7 @@
 
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::str::FromStr;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -10,6 +11,7 @@ use apphost::{
     AlarmState, App, Cameras, Canned, Engine, Glance, GlanceAsk, Network, Notice, PhoneView,
     Picked, Setup, System,
 };
+use page::Motion;
 use render::{Canvas, Color, Fonts};
 use serde::Serialize;
 
@@ -31,11 +33,11 @@ const PATIENCE: Duration = Duration::from_secs(10);
 /// How many times over a page is drawn again at once for what its app does
 /// as it is told what shows of it.
 const SHOWINGS: usize = 8;
-/// The color under a page that paints none: the phone's, in each theme.
 /// How far apart two fingers are put down for a pinch, in the page's pixels.
 const FINGERS_APART: f32 = 100.0;
 /// How far they turn between two moves at most, in degrees.
 const TURNED_AT_ONCE: f32 = 45.0;
+/// The color under a page that paints none: the phone's, in each theme.
 const LIGHT_BASE: Color = Color::WHITE;
 const DARK_BASE: Color = Color::BLACK;
 
@@ -103,10 +105,37 @@ pub enum Action {
 /// A key of the keyboard that is not a letter.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Key {
-    /// The last letter of the field in focus taken away.
+    /// What is selected in the field in focus taken away, else the letter
+    /// before its caret.
     Backspace,
-    /// The field in focus sent, as a phone keyboard's action key does.
+    /// The field in focus sent, as a phone keyboard's action key does; a new
+    /// line in a text area.
     Enter,
+    /// Its caret moved; with `select`, what is selected stretched with it.
+    Go { to: Motion, select: bool },
+}
+
+impl FromStr for Key {
+    type Err = String;
+
+    fn from_str(name: &str) -> Result<Self, String> {
+        let (select, to) = name.strip_prefix("shift+").map_or((false, name), |to| (true, to));
+        let to = match to {
+            "backspace" if !select => return Ok(Key::Backspace),
+            "enter" if !select => return Ok(Key::Enter),
+            "left" => Motion::Left,
+            "right" => Motion::Right,
+            "start" => Motion::Start,
+            "end" => Motion::End,
+            _ => {
+                return Err(format!(
+                    "no key {name}: enter, backspace, left, right, start or end, \
+                     the last four with shift+ before them too"
+                ));
+            }
+        };
+        Ok(Key::Go { to, select })
+    }
 }
 
 /// How long the app's last start, update and drawing took, in
@@ -175,6 +204,10 @@ pub struct Session {
     drag: page::Drag,
     /// Where on the page a finger was put down or moved to last.
     finger: (f32, f32),
+    /// The caret of the field in focus, and when the person last did
+    /// anything.
+    editor: page::Editor,
+    acted: Instant,
     /// What was drawn last, to draw only what changed.
     drawn: page::Drawn,
     /// Its sound and its video.
@@ -206,6 +239,8 @@ impl Session {
             origin,
             settings,
             app: None,
+            editor: page::Editor::new(Instant::now()),
+            acted: Instant::now(),
             failure: None,
             fonts,
             canvas,
@@ -384,6 +419,7 @@ impl Session {
 
     fn start(&mut self) {
         self.app = None;
+        self.editor = page::Editor::new(Instant::now());
         self.drag = page::Drag::default();
         self.failure = None;
         self.recorder = Recorder::default();
@@ -495,8 +531,11 @@ impl Session {
 
     fn on_page(&mut self, act: impl FnOnce(&mut OnPage<'_>)) {
         let viewport = self.settings.viewport();
+        self.acted = Instant::now();
         if let Some(app) = &mut self.app {
-            act(&mut OnPage { app, fonts: &mut self.fonts, viewport, drag: &mut self.drag });
+            let editor = (&mut self.editor, self.acted);
+            let (fonts, drag) = (&mut self.fonts, &mut self.drag);
+            act(&mut OnPage { app, fonts, viewport, drag, editor });
         }
     }
 
@@ -555,8 +594,17 @@ impl Session {
         let ground = if self.settings.dark { DARK_BASE } else { LIGHT_BASE };
         if let Some(app) = &mut self.app {
             let (document, images) = app.page();
+            // As it was when the person last did anything, the caret shows
+            // and does not blink; and not at all where time stands still.
+            let editor = (&mut self.editor, self.acted);
+            let shown = !self.settings.fixed_time;
+            if !shown {
+                editor.0.follow(document, editor.1);
+                editor.0.tell(document);
+            }
             let parts = (&mut self.canvas, &mut self.fonts, images);
-            self.drawn.draw(document, self.settings.viewport(), parts, None, ground);
+            let editor = shown.then_some(editor);
+            self.drawn.draw(document, self.settings.viewport(), parts, editor, ground);
         } else {
             self.canvas.clear(ground);
         }
@@ -630,6 +678,8 @@ struct OnPage<'a> {
     fonts: &'a mut Fonts,
     viewport: page::Viewport,
     drag: &'a mut page::Drag,
+    /// The caret of the field in focus, and the time it is moved at.
+    editor: (&'a mut page::Editor, Instant),
 }
 
 impl OnPage<'_> {
@@ -639,13 +689,20 @@ impl OnPage<'_> {
         if self.drag.has_finger() {
             self.release();
         } else {
-            page::tap(self.app.page().0, self.viewport, self.fonts, at);
+            let document = self.app.page().0;
+            page::tap(document, self.viewport, self.fonts, at);
+            let (editor, now) = &mut self.editor;
+            editor.tap((document, self.viewport, self.fonts), at, 1, *now);
         }
     }
 
-    /// Held on what listens for no hold, a finger taps as it is lifted.
+    /// Held on what listens for no hold, a finger taps as it is lifted; on a
+    /// field's text, it selects the word there.
     fn hold(&mut self, at: (f32, f32)) {
-        if !page::hold(self.app.page().0, self.viewport, self.fonts, at) {
+        let document = self.app.page().0;
+        let held = page::hold(document, self.viewport, self.fonts, at);
+        let (editor, now) = &mut self.editor;
+        if !held && !editor.tap((document, self.viewport, self.fonts), at, 2, *now) {
             self.tap(at);
         }
     }
@@ -684,26 +741,20 @@ impl OnPage<'_> {
     }
 
     fn type_text(&mut self, text: &str) {
-        let document = self.app.page().0;
-        if let Some(field) = document.focused {
-            let value = document.value(field) + text;
-            let _ = document.type_text(field, &value);
-        }
+        self.edit(page::Action::Insert(text.to_owned()));
+    }
+
+    fn edit(&mut self, action: page::Action) {
+        let (editor, now) = &mut self.editor;
+        editor.act(self.app.page().0, self.fonts, action, *now);
     }
 
     fn key(&mut self, key: Key) {
-        let document = self.app.page().0;
-        let Some(field) = document.focused else {
-            return;
-        };
-        match key {
-            Key::Backspace => {
-                let mut value = document.value(field);
-                value.pop();
-                let _ = document.type_text(field, &value);
-            }
-            Key::Enter => document.submit(field),
-        }
+        self.edit(match key {
+            Key::Backspace => page::Action::Erase(page::Erase::Back),
+            Key::Enter => page::Action::Enter,
+            Key::Go { to, select } => page::Action::Move { to, select },
+        });
     }
 }
 

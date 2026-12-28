@@ -261,14 +261,19 @@ async function sendScroll() {
   sendScroll();
 }
 
-// Keys: letters typed into the field in focus; Backspace, Enter, and Esc for Back.
+// Keys: letters typed into the field in focus where its caret is; Backspace,
+// Enter, those that move the caret (with Shift, selecting), and Esc for Back.
+
+const moves = { ArrowLeft: 'left', ArrowRight: 'right', Home: 'start', End: 'end' };
 
 ui.screen.addEventListener('keydown', (event) => {
   if (event.ctrlKey || event.metaKey || event.altKey) return;
   if (event.key === 'Escape') act('/api/back');
   else if (event.key === 'Backspace') act('/api/key?name=backspace');
   else if (event.key === 'Enter') act('/api/key?name=enter');
-  else if (event.key.length === 1) act('/api/type', event.key);
+  else if (moves[event.key]) {
+    act(`/api/key?name=${encodeURIComponent((event.shiftKey ? 'shift+' : '') + moves[event.key])}`);
+  } else if (event.key.length === 1) act('/api/type', event.key);
   else return;
   event.preventDefault();
 });

@@ -274,6 +274,7 @@ version = "0.1.0"
 dependencies = [
  "bek-dom",
  "bek-render",
+ "unicode-segmentation",
 ]
 
 [[package]]
@@ -321,6 +322,7 @@ dependencies = [
 name = "bek-sdk"
 version = "0.1.0"
 dependencies = [
+ "unicode-segmentation",
  "wit-bindgen 0.60.0",
 ]
 

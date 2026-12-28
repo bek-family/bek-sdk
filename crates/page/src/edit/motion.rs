@@ -2,12 +2,14 @@
 //! start or the end; and what Backspace and Delete reach.
 
 use render::Fonts;
+use unicode_segmentation::UnicodeSegmentation;
 
 use super::{Editor, Field, byte_of, char_of, shown};
 
 /// Where the caret moves to.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Motion {
+    /// A letter along, or an emoji, of however many characters it is.
     Left,
     Right,
     /// To the start of the word before it, or of its own.
@@ -47,18 +49,31 @@ impl Erase {
     }
 }
 
-/// The character `motion` takes the caret of `editor` before.
-pub(super) fn target(editor: &Editor, field: &Field, fonts: &mut Fonts, motion: Motion) -> usize {
+/// The character `motion` takes the caret of `editor` before, what is
+/// selected stretched with it if `select`.
+pub(super) fn target(
+    editor: &Editor,
+    field: &Field,
+    fonts: &mut Fonts,
+    (motion, select): (Motion, bool),
+) -> usize {
     let (caret, length) = (editor.caret, editor.length());
     let (from, to) = editor.selection();
-    let selected = from != to;
+    let selected = from != to && !select;
     let chars: Vec<char> = editor.value.chars().collect();
     match motion {
         // With text selected, the arrows go to its ends, as browsers do.
         Motion::Left if selected => from,
         Motion::Right if selected => to,
-        Motion::Left => caret.saturating_sub(1),
-        Motion::Right => (caret + 1).min(length),
+        Motion::Left | Motion::Right if field.password => {
+            if motion == Motion::Left {
+                caret.saturating_sub(1)
+            } else {
+                (caret + 1).min(length)
+            }
+        }
+        Motion::Left => caret - letter(&chars[..caret], true),
+        Motion::Right => caret + letter(&chars[caret..], false),
         Motion::WordLeft if field.password => 0,
         Motion::WordRight if field.password => length,
         Motion::WordLeft => word_start(&chars, caret),
@@ -89,6 +104,15 @@ fn on_lines(editor: &Editor, field: &Field, fonts: &mut Fonts, motion: Motion) -
         _ => paragraph.offset_at(place.x, middle + place.height),
     };
     char_of(&text, byte)
+}
+
+/// How many of `chars` their last letter is, or their first: an emoji of
+/// several, a flag, a letter with its marks, is one.
+fn letter(chars: &[char], last: bool) -> usize {
+    let text: String = chars.iter().collect();
+    let mut letters = text.graphemes(true);
+    let letter = if last { letters.next_back() } else { letters.next() };
+    letter.map_or(0, |letter| letter.chars().count())
 }
 
 /// Whether `c` is part of a word.
