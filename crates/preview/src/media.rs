@@ -1,12 +1,15 @@
 //! The phone's sound and its video, stood in for: a song an app plays is
 //! said to play, paused, moved and stopped as it asks, and its volume kept,
-//! but nothing is heard; a video shows its first frame, when it is one the
-//! phone's camera recorded, and is as far into it as the app moves it. Time
-//! does not go on in either, so a screen is the same each time.
+//! but nothing is heard; a voice message (Ogg Opus) is said to be as long as
+//! it is. A video shows its first frame, when it is one the phone's camera
+//! recorded, and is as far into it as the app moves it. Time does not go on
+//! in either, so a screen is the same each time.
 
 use std::fs;
+use std::path::Path;
 
 use apphost::{App, AudioAsk, AudioView, VideoAsk, VideoClock};
+use sound::OpusReader;
 
 /// How loud the phone is at first, in percent.
 const VOLUME: u8 = 60;
@@ -45,7 +48,7 @@ impl Media {
         let mut said: Vec<String> = sound.iter().map(|ask| format!("audio: {ask:?}")).collect();
         said.extend(moves.iter().map(|ask| format!("video: {ask:?}")));
         for ask in sound {
-            self.hear(ask);
+            self.hear(app, ask);
         }
         for ask in moves {
             self.show(app, ask);
@@ -56,17 +59,28 @@ impl Media {
         said
     }
 
-    fn hear(&mut self, ask: AudioAsk) {
-        let volume = self.audio.volume;
+    fn hear(&mut self, app: &App, ask: AudioAsk) {
+        if let AudioAsk::Play(path) = &ask {
+            let duration_ms = app.file_at(path).map_or(0, |file| voice_length(&file));
+            self.audio.duration_ms = duration_ms;
+        }
+        self.turn(ask);
+    }
+
+    fn turn(&mut self, ask: AudioAsk) {
+        let (volume, duration_ms) = (self.audio.volume, self.audio.duration_ms);
         match ask {
             AudioAsk::Play(path) => {
-                self.audio = AudioView { playing: Some(path), volume, ..AudioView::default() };
+                let playing = Some(path);
+                self.audio = AudioView { playing, volume, duration_ms, ..AudioView::default() };
             }
             AudioAsk::Stop => self.audio = AudioView { volume, ..AudioView::default() },
             AudioAsk::Pause => self.audio.paused = true,
             AudioAsk::Resume => self.audio.paused = false,
             AudioAsk::Seek(ms) => self.audio.position_ms = ms,
             AudioAsk::Volume(percent) => self.audio.volume = percent,
+            // Said in the log: no time goes on for it to be quicker.
+            AudioAsk::Speed(_) => {}
         }
     }
 
@@ -91,6 +105,13 @@ impl Media {
             VideoAsk::Seek(ms) => self.video.position_ms = ms.min(self.video.duration_ms),
         }
     }
+}
+
+/// How long the voice message in `file` is, in ms; 0 for another song.
+fn voice_length(file: &Path) -> u32 {
+    let voice = OpusReader::open(file).ok().flatten();
+    let frames = voice.map_or(0, |voice| voice.frames());
+    u32::try_from(frames * 1000 / u64::from(sound::RATE)).unwrap_or(u32::MAX)
 }
 
 /// How long an AVI is, in ms, from its main header: how long a frame
@@ -121,14 +142,14 @@ mod tests {
     #[test]
     fn a_song_plays_as_it_is_asked_as_loud_as_before() {
         let mut media = Media::default();
-        media.hear(AudioAsk::Volume(35));
-        media.hear(AudioAsk::Play("Music/a.mp3".to_owned()));
-        media.hear(AudioAsk::Seek(4_000));
-        media.hear(AudioAsk::Pause);
+        media.turn(AudioAsk::Volume(35));
+        media.turn(AudioAsk::Play("Music/a.mp3".to_owned()));
+        media.turn(AudioAsk::Seek(4_000));
+        media.turn(AudioAsk::Pause);
         assert_eq!(media.audio.playing.as_deref(), Some("Music/a.mp3"));
         assert_eq!((media.audio.position_ms, media.audio.volume), (4_000, 35));
         assert!(media.audio.paused);
-        media.hear(AudioAsk::Stop);
+        media.turn(AudioAsk::Stop);
         assert_eq!((media.audio.playing, media.audio.volume), (None, 35));
     }
 

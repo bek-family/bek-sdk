@@ -1,19 +1,23 @@
 //! The phone's microphone as the preview has it: it hears a low hum, and
-//! records that into the file the app asked for. A test's clock stands
-//! still, and so does a recording then: it is [`HELD`] long from its start.
+//! records that into the file the app asked for, WAV or Ogg Opus as it is
+//! named. A test's clock stands still, and so does a recording then: it is
+//! [`HELD`] long from its start.
 
 use std::f32::consts::TAU;
 use std::fs;
+use std::io;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use apphost::{App, RecorderAsk, Recording};
+use sound::OpusWriter;
 
 use crate::log::{Log, Source};
 
 /// How long a recording is while the clock stands still.
 const HELD: Duration = Duration::from_secs(8);
-/// Samples a second, the hum's pitch, and how loud it is of the most.
+/// A WAV file's samples a second, the hum's pitch, and how loud it is of
+/// the most.
 const RATE: u32 = 16_000;
 const PITCH: f32 = 180.0;
 const LOUD: f32 = 0.2;
@@ -78,7 +82,9 @@ impl Recorder {
             return;
         };
         let ms = millis(self.length(&going));
-        let kept = fs::write(&going.file, hum(ms));
+        let voice = going.file.extension().is_some_and(|kind| kind == "ogg");
+        let bytes = if voice { voiced(ms) } else { Ok(hum(ms)) };
+        let kept = bytes.and_then(|bytes| fs::write(&going.file, bytes));
         if let Err(error) = &kept {
             log.push(Source::Preview, format!("{}: {error}", going.file.display()));
         }
@@ -107,17 +113,27 @@ fn said(ask: &RecorderAsk) -> String {
     }
 }
 
+/// The hum's samples, `ms` of it at `rate` a second.
+fn samples(rate: u32, ms: u32) -> impl ExactSizeIterator<Item = i16> {
+    (0..rate / 1000 * ms).map(move |at| {
+        let turn = (at % rate) as f32 * PITCH / rate as f32;
+        ((turn * TAU).sin() * LOUD * f32::from(i16::MAX)) as i16
+    })
+}
+
 /// A WAV file of the hum, `ms` long.
 fn hum(ms: u32) -> Vec<u8> {
-    let samples = RATE / 1000 * ms;
-    let sound = (0..samples).flat_map(|at| {
-        let turn = (at % RATE) as f32 * PITCH / RATE as f32;
-        let sample = (turn * TAU).sin() * LOUD * f32::from(i16::MAX);
-        (sample as i16).to_le_bytes()
-    });
-    let mut wav = head(samples * 2);
-    wav.extend(sound);
+    let sound = samples(RATE, ms);
+    let mut wav = head(sound.len() as u32 * 2);
+    wav.extend(sound.flat_map(i16::to_le_bytes));
     wav
+}
+
+/// A voice message of the hum, `ms` long: Ogg Opus.
+fn voiced(ms: u32) -> io::Result<Vec<u8>> {
+    let mut voice = OpusWriter::new(Vec::new())?;
+    voice.push(&samples(sound::RATE, ms).collect::<Vec<i16>>())?;
+    voice.finish()
 }
 
 /// The head of a WAV file of `bytes` of sound: one channel, 16 bits.
@@ -145,5 +161,15 @@ mod tests {
         assert_eq!((&wav[..4], &wav[8..16]), (b"RIFF".as_slice(), b"WAVEfmt ".as_slice()));
         assert_eq!(wav.len(), 44 + 32_000);
         assert_eq!(wav[40..44], 32_000_u32.to_le_bytes());
+    }
+
+    #[test]
+    fn a_voice_message_of_it_is_as_long_and_far_smaller() {
+        let file = std::env::temp_dir().join(format!("bek-voiced-{}.ogg", std::process::id()));
+        fs::write(&file, voiced(1500).unwrap()).unwrap();
+        let voice = sound::OpusReader::open(&file).unwrap().expect("it is Ogg Opus");
+        assert_eq!(voice.frames(), 72_000);
+        assert!(fs::metadata(&file).unwrap().len() < 10_000);
+        fs::remove_file(file).unwrap();
     }
 }

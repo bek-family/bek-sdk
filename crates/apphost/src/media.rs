@@ -39,6 +39,9 @@ pub enum AudioAsk {
     Seek(u32),
     /// The phone's songs and videos played so loud, in percent.
     Volume(u8),
+    /// What plays played so quick from here on, in percent of its own speed
+    /// and at its own pitch; the next song is at its own again.
+    Speed(u32),
 }
 
 /// What the person asked for on their headphones, for the app whose song
@@ -82,6 +85,8 @@ pub struct VideoState {
 
 /// The most asks an app may leave untaken.
 const MAX_ASKS: usize = 16;
+/// The slowest and the quickest a song plays, in percent of its own speed.
+const SPEEDS: (u32, u32) = (50, 200);
 /// A video's picture before its first frame: black, as wide as a frame is
 /// to its height.
 const FIRST: (u32, u32) = (16, 9);
@@ -133,6 +138,11 @@ impl audio::Host for AppState {
 
     fn seek(&mut self, ms: u32) -> wasmtime::Result<()> {
         self.ask_audio(AudioAsk::Seek(ms));
+        Ok(())
+    }
+
+    fn speed(&mut self, percent: u32) -> wasmtime::Result<()> {
+        self.ask_audio(AudioAsk::Speed(percent.clamp(SPEEDS.0, SPEEDS.1)));
         Ok(())
     }
 
@@ -310,8 +320,8 @@ mod tests {
         assert!(!state.play("Music/song.mp3".to_owned()).unwrap());
         assert_eq!((state.playing().unwrap(), state.requests.audio.len()), (None, 0));
         assert!(state.play("~/a.ogg".to_owned()).unwrap());
-        state.seek(300).unwrap();
-        let asked = [AudioAsk::Play("~/a.ogg".to_owned()), AudioAsk::Seek(300)];
+        state.speed(900).unwrap();
+        let asked = [AudioAsk::Play("~/a.ogg".to_owned()), AudioAsk::Speed(200)];
         assert_eq!(std::mem::take(&mut state.requests.audio), asked);
         state.stop().unwrap();
         assert_eq!(state.requests.audio, [], "the song is another's");

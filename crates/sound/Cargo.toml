@@ -1,0 +1,16 @@
+[package]
+name = "bek-sound"
+description = "Sound as apps send it to one another: Ogg Opus written as it is heard and read back, and sound played quicker at its own pitch"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+# libopus in Rust alone, with nothing under it: no C to build for the phone.
+opus-pure = "0.2.7"
+
+[lints]
+workspace = true

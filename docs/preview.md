@@ -17,7 +17,7 @@ The phone's services the preview stands in for:
 - `--files <folder>`: the shared files, else a folder beside the app's store; the app's own (`~/…`) are in `files` in its store's folder;
 - `--camera <picture>`: what its camera sees; a photo is that picture among the shared files, and a code (QR) in it is read;
 - `--offers`: its pickers and wallpaper are said to be there; what the app asks of them is logged, and nothing is picked;
-- a song plays without a sound and a video shows its first frame: paused, moved and as loud as the app asks, time not going on in them;
+- a song plays without a sound and a video shows its first frame: paused, moved, as loud and as quick as the app asks, time not going on in them; the microphone hears a low hum, kept as a WAV file or, for a path ending `.ogg`, as a voice message (Ogg Opus);
 - notifications, alarms and wakes are logged.
 
 ## The page

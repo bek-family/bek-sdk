@@ -628,8 +628,10 @@ interface recorder {
     /// Whether the phone has a microphone for the app to record with.
     offered: func() -> bool;
     /// What the microphone hears recorded, from now until stop, into a new
-    /// WAV file at path in the shared files, its folders made; whether it
-    /// was asked to. Not while another goes on, nor over a file there.
+    /// file at path in the shared files, its folders made; whether it was
+    /// asked to. A name ending .wav is a WAV file; one ending .ogg a voice
+    /// message as messengers send it: Ogg Opus, one channel at 48 kHz, some
+    /// 180 KB a minute. Not while another goes on, nor over a file there.
     start: func(path: string) -> bool;
     /// The recording held, and on again from there.
     pause: func();
@@ -652,9 +654,9 @@ interface recorder {
 /// and it hears of, pauses and stops nothing else. What another app plays
 /// of its own is none to this one.
 interface audio {
-    /// The song at path in the shared files (WAV, MP3, FLAC, Ogg Vorbis,
-    /// M4A) played from its start, in the place of what played; whether it
-    /// was asked to. What plays says whether it does.
+    /// The song at path in the shared files (WAV, MP3, FLAC, Ogg Vorbis or
+    /// Opus, M4A) played from its start, in the place of what played;
+    /// whether it was asked to. What plays says whether it does.
     play: func(path: string) -> bool;
     /// What plays stopped.
     stop: func();
@@ -675,6 +677,11 @@ interface audio {
     duration: func() -> u32;
     /// What plays moved to ms into it, paused or not.
     seek: func(ms: u32);
+    /// What plays played percent as quick as it is, from 50 to 200, at its
+    /// own pitch, from here on: a voice message at 150, say. Asked after
+    /// play, as each song begins at its own speed. How far it is and how
+    /// long it is are the song's own, whatever its speed.
+    speed: func(percent: u32);
 
     /// What the person asked for on their headphones.
     enum skip {

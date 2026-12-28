@@ -1,7 +1,8 @@
 //! The phone's microphone recorded into a sound file, for an app whose
-//! manifest needs `microphone`, and `files` unless it is one of its own. The embedder says whether the
-//! device has a microphone, records what the app asks for, says how the
-//! recording goes on, and once it ended how long it is.
+//! manifest needs `microphone`, and `files` unless it is one of its own. The
+//! embedder says whether the device has a microphone, records what the app
+//! asks for, a WAV file or a voice message (Ogg Opus) by its name, says how
+//! the recording goes on, and once it ended how long it is.
 
 use std::fs;
 use std::path::PathBuf;
@@ -21,7 +22,7 @@ pub struct Recording {
 /// What an app asked of the microphone.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum RecorderAsk {
-    /// A recording begun, into the WAV file here.
+    /// A recording begun, into the file here: WAV or Ogg Opus, as it is named.
     Start(PathBuf),
     Pause,
     Resume,
@@ -36,6 +37,9 @@ pub struct RecorderState {
     pub going: Option<Recording>,
     pub ended: Option<u32>,
 }
+
+/// What a recording is kept as, by its file's name: WAV, or Ogg Opus.
+const KINDS: [&str; 2] = ["wav", "ogg"];
 
 /// The most asks an app may leave untaken.
 const MAX_ASKS: usize = 8;
@@ -52,7 +56,7 @@ impl recorder::Host for AppState {
             return Ok(false);
         };
         let made = file.parent().is_some_and(|folder| fs::create_dir_all(folder).is_ok());
-        let named = file.extension().is_some_and(|kind| kind == "wav");
+        let named = file.extension().is_some_and(|kind| KINDS.iter().any(|known| kind == *known));
         if !made || !named {
             return Ok(false);
         }
@@ -141,15 +145,15 @@ mod tests {
         app.shared = Shared::new(Some(folder.clone()));
         app.recorder.offered = true;
         let start = |app: &mut AppState, path: &str| recorder::Host::start(app, path.to_owned());
-        assert!(!start(&mut app, "a.mp3").unwrap(), "only a WAV file is made");
-        assert!(start(&mut app, "a.wav").unwrap() && !start(&mut app, "b.wav").unwrap());
+        assert!(!start(&mut app, "a.mp3").unwrap(), "only WAV and Ogg Opus are made");
+        assert!(start(&mut app, "a.ogg").unwrap() && !start(&mut app, "b.wav").unwrap());
         for _ in 0..2 {
             recorder::Host::pause(&mut app).unwrap();
         }
         assert!(recorder::Host::now(&mut app).unwrap().is_some_and(|now| now.paused));
         recorder::Host::resume(&mut app).unwrap();
         recorder::Host::stop(&mut app).unwrap();
-        let (file, asked) = (folder.join("a.wav"), std::mem::take(&mut app.requests.recorder));
+        let (file, asked) = (folder.join("a.ogg"), std::mem::take(&mut app.requests.recorder));
         let once = [RecorderAsk::Start(file), RecorderAsk::Pause, RecorderAsk::Resume];
         assert_eq!((&asked[..3], &asked[3..]), (&once[..], &[RecorderAsk::Stop][..]));
         (app.recorder.going, app.recorder.ended) = (None, Some(1500));
