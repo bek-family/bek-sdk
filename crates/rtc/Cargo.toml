@@ -1,0 +1,33 @@
+[package]
+name = "bek-rtc"
+description = "A call's line between two phones as browsers have it: ICE, DTLS-SRTP and Opus, with nothing of the system but its sockets"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+# What an address of this device is, and what its line's thread sleeps on.
+if-addrs = "0.16"
+mio = { version = "1.2.5", features = ["net", "os-poll"] }
+# A voice as it is sent; libopus in Rust alone.
+opus-pure = "0.2.7"
+# A relay reached under TLS, where a network lets nothing else through.
+rustls = { version = "0.23.46", default-features = false, features = ["std", "tls12"] }
+# The echo taken out of what the microphone hears, as in WebRTC.
+sonora = "0.3"
+# ICE, DTLS and SRTP, in Rust alone.
+str0m = { version = "0.26", default-features = false, features = ["rust-crypto"] }
+# The way through a relay (TURN).
+turn-client-proto = "0.8"
+
+[dev-dependencies]
+# A relay of the tests' own, and its certificate.
+rcgen = { version = "0.14", default-features = false, features = ["crypto", "ring"] }
+rustls = { version = "0.23.46", default-features = false, features = ["ring"] }
+turn-server-proto = "0.8"
+
+[lints]
+workspace = true
