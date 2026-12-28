@@ -9,6 +9,11 @@ use render::{Canvas, Color, Rect};
 
 use crate::list::List;
 use crate::painter::Painter;
+use crate::places::area;
+
+/// How much of the page is drawn for what is under a thing to be kept the
+/// first time that changes: about all of it is drawn then as it is.
+const MOST: f32 = 0.5;
 
 /// The page as far as a thing that is another each time, a sheet that
 /// rises, a menu that grows: drawn once, and not again as that moves over it.
@@ -30,9 +35,11 @@ impl Painter<'_> {
         places: &[Rect],
         (under, first, ground): (Option<Under>, Option<usize>, Color),
     ) -> Option<Under> {
+        let drawn = places.iter().map(area).sum::<f32>();
+        let most = drawn > area(&self.canvas.bounds()) * MOST;
         let under = first.and_then(|first| {
             let under = under.filter(|under| first >= under.count);
-            self.under(under, (list, first), ground)
+            self.under(under, (list, first), (ground, most))
         });
         for place in places {
             self.canvas.push_clip(*place);
@@ -48,11 +55,12 @@ impl Painter<'_> {
         &mut self,
         was: Option<Under>,
         (list, first): (&List, usize),
-        ground: Color,
+        (ground, most): (Color, bool),
     ) -> Option<Under> {
         let layer = list.has_layer(first);
         match was {
             Some(Under { canvas: Some(_), .. }) => return was,
+            _ if layer && most => {}
             Some(_) if layer => {}
             _ => return layer.then_some(Under { count: first, canvas: None }),
         }

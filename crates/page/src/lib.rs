@@ -12,6 +12,7 @@ mod flick;
 mod images;
 mod layers;
 mod list;
+mod moves;
 mod painter;
 mod places;
 pub mod reading;
@@ -29,6 +30,7 @@ pub use drag::{Drag, Way};
 pub use edit::{Ability, Action, BLINK, Editor, End, Ends, Erase, Motion};
 pub use flick::Flick;
 pub use images::Images;
+pub use moves::Moves;
 pub use ripple::{Ripple, control_at};
 pub use scrolling::scroll_at;
 

@@ -209,7 +209,7 @@ interface dom {
     /// Something the user did, delivered to a node that listens for it.
     record event {
         /// "click", "input", "change", "submit", "focus", "blur",
-        /// "pointerdown", "pointerup".
+        /// "pointerdown", "pointerup", "animationend", "transitionend".
         kind: string,
         /// The node it happened on: the deepest one under the finger, or the
         /// control.
@@ -219,7 +219,9 @@ interface dom {
         current: node,
         /// For `input` and `change`, the control's new value: a field's text,
         /// "true" or "false" for a checkbox or radio, a number for a range.
-        /// Empty otherwise.
+        /// For `animationend` the animation's name, for `transitionend` the
+        /// property's; both are told to the element itself only. Empty
+        /// otherwise.
         value: string,
         /// For `click` and pointer events, where, relative to `current`'s
         /// box. 0 otherwise.

@@ -23,7 +23,7 @@ The phone's services the preview stands in for:
 
 ## The page
 
-The page at `http://127.0.0.1:7300` shows the app in a phone. A click taps, a drag or the wheel scrolls, keys type into the field in focus, Esc is Back. The toolbar starts the app again (its store kept) or resets it (its store emptied), and changes the theme, the phone's language, the text's size (as a phone's font size setting, `--text-size`), the page's size, whether time stands still, and the zoom.
+The page at `http://127.0.0.1:7300` shows the app in a phone. A click taps, a drag or the wheel scrolls, keys type into the field in focus, Esc is Back. The toolbar starts the app again (its store kept) or resets it (its store emptied), and changes the theme, the phone's language, the text's size (as a phone's font size setting, `--text-size`), the page's size, whether time stands still, and the zoom. What the app's CSS moves (`transition`, `animation`) moves there as on the phone; where time stands still, as in `shot` and `bek-app test`, it is at once as it ends, and the app is told that it ended.
 
 Beside the phone:
 - **Elements:** the page's nodes. Inspect picks one on the screen; each shows its box and its computed style.

@@ -28,6 +28,8 @@ use crate::watch::Watch;
 
 /// How often the component and the app's own files are looked at.
 const WATCH_EVERY: Duration = Duration::from_millis(250);
+/// How long a frame of a page that moves by itself stays, as on the phone.
+const FRAME: Duration = Duration::from_millis(16);
 /// The longest a screen waits for the pictures the app has made for it.
 const PATIENCE: Duration = Duration::from_secs(10);
 /// How many times over a page is drawn again at once for what its app does
@@ -210,6 +212,10 @@ pub struct Session {
     acted: Instant,
     /// What was drawn last, to draw only what changed.
     drawn: page::Drawn,
+    /// The time the page moves by, and when it is next to be drawn for what
+    /// moves by itself.
+    moves: page::Moves,
+    moves_at: Option<Instant>,
     /// Its sound and its video.
     media: Media,
     /// The microphone, as a computer's preview has one.
@@ -250,6 +256,8 @@ impl Session {
             drag: page::Drag::default(),
             finger: (0.0, 0.0),
             drawn: page::Drawn::default(),
+            moves: page::Moves::new(Instant::now()),
+            moves_at: None,
             media: Media::default(),
             recorder: Recorder::default(),
             calling: Calling::default(),
@@ -300,14 +308,16 @@ impl Session {
     }
 
     /// Looks for a new build, or a change of its own files (`ui/`, `i18n/`),
-    /// and for an update the app asked for: whether either came.
+    /// for an update the app asked for, and for the next frame of what moves
+    /// on its page: whether any came.
     pub fn tick(&mut self, now: Instant) -> bool {
         if self.watch.changed() {
             self.log.push(Source::Preview, "a new build, or its own files changed: started again");
             self.start();
             return true;
         }
-        self.app.as_ref().is_some_and(|app| app.wants_update(now))
+        self.moves_at.is_some_and(|at| at <= now)
+            || self.app.as_ref().is_some_and(|app| app.wants_update(now))
     }
 
     /// The app updated if it has something to answer, and again as the
@@ -344,10 +354,11 @@ impl Session {
     }
 
     /// How long until the next look for a build, or the frame the app
-    /// asked for, whichever is first.
+    /// asked for or its page moves in, whichever is first.
     #[must_use]
     pub fn next_wake(&self, now: Instant) -> Duration {
         let frame = self.app.as_ref().and_then(App::next_frame);
+        let frame = frame.into_iter().chain(self.moves_at).min();
         frame.map_or(WATCH_EVERY, |at| at.saturating_duration_since(now).min(WATCH_EVERY))
     }
 
@@ -591,6 +602,7 @@ impl Session {
 
     fn draw(&mut self) {
         let started = Instant::now();
+        self.moves_at = None;
         let ground = if self.settings.dark { DARK_BASE } else { LIGHT_BASE };
         if let Some(app) = &mut self.app {
             let (document, images) = app.page();
@@ -604,7 +616,10 @@ impl Session {
             }
             let parts = (&mut self.canvas, &mut self.fonts, images);
             let editor = shown.then_some(editor);
+            // Where time stands still, what moves has.
+            self.moves.tell(document, started, shown.then_some(1.0));
             self.drawn.draw(document, self.settings.viewport(), parts, editor, ground);
+            self.moves_at = self.moves.next(document).map(|at| at.max(started + FRAME));
         } else {
             self.canvas.clear(ground);
         }

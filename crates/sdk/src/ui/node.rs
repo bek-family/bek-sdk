@@ -197,6 +197,21 @@ impl<M> Node<M> {
         self.attr("data-near-sight", near.to_string()).on("sight", move |is| make(is == "true"))
     }
 
+    /// Sends what `make` makes of its name as an animation of the element's
+    /// (`animation` in its CSS) ends, and at once where the person wants no
+    /// motion: when to take away what has gone out. Not of what is in it.
+    #[must_use]
+    pub fn on_animation_end(self, make: impl Fn(&str) -> M + 'static) -> Self {
+        self.on("animationend", make)
+    }
+
+    /// The same as a `transition` of the element's ends, of the property that
+    /// it is of: `opacity`, `transform`, `background-color` or `color`.
+    #[must_use]
+    pub fn on_transition_end(self, make: impl Fn(&str) -> M + 'static) -> Self {
+        self.on("transitionend", make)
+    }
+
     /// Begun at its end, and kept there as more comes, while it is there: a
     /// conversation's messages. Scrolled up from it, what is seen stays where
     /// it is as earlier messages come above; brought back to its end, it keeps
