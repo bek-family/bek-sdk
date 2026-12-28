@@ -117,6 +117,9 @@ pub struct Origin {
     /// The folder it is written in, whose own files (`ui/`, `i18n/`) it is
     /// given as they are now; else its package's.
     pub folder: Option<PathBuf>,
+    /// The folder of fonts behind the phone's own typefaces, emoji among
+    /// them, if it has one.
+    pub fonts: Option<PathBuf>,
     /// The phone's calls, messages, contacts and place it is given, and
     /// its shared files (else a folder beside its store).
     pub phone: PhoneView,
@@ -167,6 +170,9 @@ impl Session {
         let (width, height) = settings.screen();
         let canvas = Canvas::new(width, height);
         let mut fonts = Fonts::new();
+        if let Some(folder) = &origin.fonts {
+            fonts.more_in(folder);
+        }
         fonts.set_text_scale(settings.text_scale());
         let mut session = Self {
             engine,

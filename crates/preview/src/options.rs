@@ -19,6 +19,8 @@ options:
   --dark              the dark theme
   --locale <tag>      the phone's language (en-US)
   --text-size <n>     the text's size, in percent (100), as a phone's font size setting
+  --fonts <folder>    the fonts of emoji and of the letters the phone's own typefaces have
+                      not (else this computer's Noto fonts, if it has them)
   --density <n>       the screen's pixels a pixel of the page is, in percent (100): 325
   --fixed-time        time stands still at the phone's test moment (always, for shot)
   --phone <file>      the phone's contacts, calls and messages, JSON (bek-preview's phone.rs)
@@ -42,6 +44,14 @@ steps (shot):
 /// The port the page is on when none is named.
 const DEFAULT_PORT: u16 = 7300;
 
+/// Where a computer has the fonts the phone has (Noto, its emoji among
+/// them): Debian's folder and Ubuntu's, Arch's, Fedora's.
+const NOTO: [&str; 3] = [
+    "/usr/share/fonts/truetype/noto",
+    "/usr/share/fonts/noto",
+    "/usr/share/fonts/google-noto-color-emoji-fonts",
+];
+
 /// What to do.
 #[derive(Debug, PartialEq)]
 pub enum Command {
@@ -58,6 +68,9 @@ pub struct AppOptions {
     pub manifest: Option<PathBuf>,
     pub data: Option<PathBuf>,
     pub settings: Settings,
+    /// The fonts behind the phone's own typefaces, emoji among them; none
+    /// for a test, whose screens are the same on every computer.
+    pub fonts: Option<PathBuf>,
     /// The file of the phone's contacts, calls and messages; where the
     /// phone is; and its shared files.
     pub phone: Option<PathBuf>,
@@ -93,6 +106,7 @@ struct Read {
     manifest: Option<PathBuf>,
     data: Option<PathBuf>,
     settings: Settings,
+    fonts: Option<PathBuf>,
     tree: bool,
     phone: Option<PathBuf>,
     place: Option<(f64, f64)>,
@@ -124,6 +138,7 @@ pub fn parse(arguments: &[String]) -> Result<Command, String> {
         manifest: read.manifest,
         data: read.data,
         settings: read.settings,
+        fonts: read.fonts.or_else(noto),
         phone: read.phone,
         place: read.place,
         files: read.files,
@@ -146,6 +161,11 @@ pub fn parse(arguments: &[String]) -> Result<Command, String> {
     Ok(Command::Shot { app, out, steps, tree: read.tree })
 }
 
+/// This computer's folder of Noto fonts; none without one.
+fn noto() -> Option<PathBuf> {
+    NOTO.map(PathBuf::from).into_iter().find(|folder| folder.is_dir())
+}
+
 fn read(arguments: &[String]) -> Result<Read, String> {
     let mut read = Read::default();
     let mut arguments = arguments.iter();
@@ -163,7 +183,7 @@ fn read(arguments: &[String]) -> Result<Read, String> {
             "--installed" => read.installed.extend(value()?.split(',').map(str::to_owned)),
             "--system" => read.system.extend(value()?.split(',').map(str::to_owned)),
             "--open" => read.opened_with = Some(value()?.clone()),
-            "--size" | "--locale" | "--text-size" | "--place" | "--density" => {
+            "--size" | "--locale" | "--text-size" | "--place" | "--density" | "--fonts" => {
                 described(&mut read, argument, value()?)?;
             }
             "--dark" => read.settings.dark = true,
@@ -178,7 +198,7 @@ fn read(arguments: &[String]) -> Result<Read, String> {
 }
 
 /// An option whose value says something of its own: the page's size, the
-/// language, the text's size, or the phone's place.
+/// language, the text's size, the folder of its fonts, or the phone's place.
 fn described(read: &mut Read, option: &str, value: &str) -> Result<(), String> {
     match option {
         "--size" => {
@@ -191,6 +211,10 @@ fn described(read: &mut Read, option: &str, value: &str) -> Result<(), String> {
         }
         "--locale" if settings::is_locale(value) => value.clone_into(&mut read.settings.locale),
         "--locale" => return Err(format!("{value} is not a language tag")),
+        "--fonts" => {
+            let folder = Some(PathBuf::from(value)).filter(|folder| folder.is_dir());
+            read.fonts = Some(folder.ok_or(format!("{value}: no folder of fonts"))?);
+        }
         "--text-size" => {
             read.settings.text_size =
                 settings::text_size(value).ok_or(format!("{value}: a text size is 50 to 300"))?;
@@ -250,6 +274,18 @@ mod tests {
         assert!(app.settings.dark);
         assert!(!app.settings.fixed_time);
         assert_eq!(port, DEFAULT_PORT);
+        assert_eq!(app.fonts, noto(), "this computer's");
+    }
+
+    #[test]
+    fn fonts_named_are_taken_before_this_computers() {
+        let folder = std::env::temp_dir();
+        let Ok(Command::Shot { app, .. }) =
+            parsed(&format!("shot app.wasm out.png --fonts {}", folder.display()))
+        else {
+            panic!("shot");
+        };
+        assert_eq!(app.fonts, Some(folder));
     }
 
     #[test]
@@ -281,6 +317,7 @@ mod tests {
         assert!(parsed("a.wasm b.wasm").is_err());
         assert!(parsed("app.wasm --port").is_err());
         assert!(parsed("app.wasm --colour red").is_err());
+        assert!(parsed("app.wasm --fonts /no/such/folder").is_err());
         assert!(parsed("shot app.wasm out.png tap:1").is_err());
         assert!(parsed("shot app.wasm").is_err());
     }

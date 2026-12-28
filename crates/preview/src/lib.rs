@@ -121,7 +121,7 @@ pub fn origin(app: &AppOptions) -> Result<Origin, String> {
     let written = written_manifest(app).and_then(|path| fs::canonicalize(path).ok());
     let folder = written.and_then(|path| path.parent().map(Path::to_owned));
     let phone = phone::read(app.phone.as_deref(), app.place)?;
-    let files = app.files.clone();
+    let (files, fonts) = (app.files.clone(), app.fonts.clone());
     let store = app.store.as_deref().map(|store| Store::open(store, language, &app.installed));
     let store = store.transpose()?;
     let system = system::phone(app.settings.system(), &app.system, store.as_ref())?;
@@ -136,6 +136,7 @@ pub fn origin(app: &AppOptions) -> Result<Origin, String> {
         origins,
         canned,
         folder,
+        fonts,
         phone,
         files,
         store,

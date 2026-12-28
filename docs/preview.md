@@ -9,7 +9,7 @@ bek-preview app.component.wasm                     # live, at http://127.0.0.1:7
 bek-preview shot app.component.wasm out.png tap:268,244 --tree   # one screen, after the steps
 ```
 
-The app's manifest is `--manifest <manifest.toml>`, or the one its package carries (bek-host's ADR-1), or the `manifest.toml` of the folder it was built in, the nearest above its component. That folder's `ui/` and `i18n/` are the app's own files, read as they are now. Its store is kept in a folder of the temporary one, or `--data <folder>`. `bek-preview --help` lists every option; `bek-app preview` builds an app and shows it so.
+The app's manifest is `--manifest <manifest.toml>`, or the one its package carries (bek-host's ADR-1), or the `manifest.toml` of the folder it was built in, the nearest above its component. That folder's `ui/` and `i18n/` are the app's own files, read as they are now. Its store is kept in a folder of the temporary one, or `--data <folder>`. Emoji, and the letters the phone's own typefaces have not, are drawn with the computer's Noto fonts where it has them, as the phone draws them with its own, or with the fonts of `--fonts <folder>`; `bek-app test` draws with none of them, so that a screen it holds to its golden is the same on every computer. `bek-preview --help` lists every option; `bek-app preview` builds an app and shows it so.
 
 The phone's services the preview stands in for:
 - `--phone <file>`: its contacts, calls and messages, JSON (`crates/preview/src/phone.rs` shows the shape). A dial is logged, a message sent is added, a contact saved or removed is so;
