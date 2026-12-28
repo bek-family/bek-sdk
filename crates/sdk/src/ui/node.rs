@@ -25,6 +25,8 @@ pub struct Node<M> {
     /// Whether the keyboard is given to it (to the field in it) when it
     /// shows.
     pub(crate) focus: bool,
+    /// The class it goes out in as it goes from the view.
+    pub(crate) leaves: Option<String>,
 }
 
 impl<M> Node<M> {
@@ -32,7 +34,8 @@ impl<M> Node<M> {
     #[must_use]
     pub fn new(tag: &'static str) -> Self {
         let (attrs, children, handlers) = (Vec::new(), Vec::new(), Vec::new());
-        Self { tag, attrs, text: None, children, handlers, key: None, focus: false }
+        let (text, key, leaves) = (None, None, None);
+        Self { tag, attrs, text, children, handlers, key, focus: false, leaves }
     }
 
     /// The keyboard given to it, or to the field in it, when it shows: a
@@ -210,6 +213,17 @@ impl<M> Node<M> {
     #[must_use]
     pub fn on_transition_end(self, make: impl Fn(&str) -> M + 'static) -> Self {
         self.on("transitionend", make)
+    }
+
+    /// As it goes from the view it stays on the page in `class` too, until
+    /// the animation that class gives it in its CSS ends; nothing on it is
+    /// told to the app any more. A menu that fades as it is shut. Among
+    /// siblings that come and go it is to have a `key`, and what holds it is
+    /// to stay: with that, it is gone at once.
+    #[must_use]
+    pub fn leaves(mut self, class: impl Into<String>) -> Self {
+        self.leaves = Some(class.into());
+        self
     }
 
     /// Begun at its end, and kept there as more comes, while it is there: a

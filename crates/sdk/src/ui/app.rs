@@ -7,7 +7,7 @@ use std::cell::RefCell;
 
 use super::dom::{Dom, HostDom, Id};
 use super::node::Node;
-use super::patch::{self, Handlers, Mounted};
+use super::patch::{self, Handlers, LEFT, Mounted};
 
 /// An app written with widgets, as Flutter's are: a state, its view, and
 /// what each message does to it.
@@ -94,6 +94,11 @@ impl<A: App> Runtime<A> {
         }
     }
 
+    /// The animation of `id` ended: whether it was going out, and is gone.
+    fn has_left(&self, dom: &mut impl Dom, id: Id) -> bool {
+        self.page.as_ref().is_some_and(|page| page.has_left(dom, id))
+    }
+
     /// An event of `kind` that happened on `target` and was delivered to
     /// `current` with `value`: the message it makes given to the app.
     /// Whether it made one. One that happened on a control of its own
@@ -165,6 +170,9 @@ pub fn step<A: App>() {
         }
         for event in &events {
             let (target, current) = (event.target, event.current);
+            if event.kind == LEFT && runtime.has_left(&mut HostDom, target) {
+                continue;
+            }
             let place = match event.kind.as_str() {
                 "click" => Some(format!("{} {}", event.x, event.y)),
                 "point" | "hold" | "finger" | "pinch" => {

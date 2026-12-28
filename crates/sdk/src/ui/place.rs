@@ -4,7 +4,7 @@
 
 use super::dom::{Dom, HostDom, Id};
 use super::node::Node;
-use super::patch::{self, Handlers, Mounted};
+use super::patch::{self, Handlers, LEFT, Mounted};
 
 /// An element of the page that shows a view.
 pub struct Place<M> {
@@ -51,6 +51,9 @@ impl<M> Place<M> {
     /// page's `events` have them; for a tap, `value` is where on it.
     #[must_use]
     pub fn hears(&self, kind: &str, (target, current): (u32, u32), value: &str) -> Option<M> {
+        if kind == LEFT && self.view.as_ref()?.has_left(&mut HostDom, target) {
+            return None;
+        }
         let own = self.handlers.get(&current)?;
         if target != current && self.inside_another(target, current) {
             return None;

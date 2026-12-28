@@ -1,12 +1,16 @@
 //! The page kept as the newest description says: a node new to it made,
-//! one gone released, one kept changed only where it differs. Children are
-//! matched by their keys when they have them, wherever they moved, and
-//! else by their places.
+//! one gone released (once it has gone out, if that is to be seen), one
+//! kept changed only where it differs. Children are matched by their keys
+//! when they have them, wherever they moved, and else by their places.
 
+use std::cell::RefCell;
 use std::collections::{HashMap, VecDeque};
 
 use super::dom::{Dom, Id};
 use super::node::{Handler, Node};
+
+/// What tells that one going out has gone.
+pub(crate) const LEFT: &str = "animationend";
 
 /// A node as it is on the page.
 pub(crate) struct Mounted {
@@ -19,6 +23,10 @@ pub(crate) struct Mounted {
     /// The events listened for on it.
     kinds: Vec<&'static str>,
     children: Vec<Mounted>,
+    /// The class it goes out in, if it does not go at once.
+    leaves: Option<String>,
+    /// Those that were its children and are going out yet.
+    leaving: RefCell<Vec<Id>>,
 }
 
 impl Mounted {
@@ -36,6 +44,36 @@ impl Mounted {
             return Some(self.id);
         }
         self.children.iter().find_map(Mounted::first_field)
+    }
+
+    /// The animation of `id` ended: whether it was one going out, which is
+    /// then no more on the page.
+    pub(crate) fn has_left(&self, dom: &mut impl Dom, id: Id) -> bool {
+        let mut leaving = self.leaving.borrow_mut();
+        if let Some(at) = leaving.iter().position(|left| *left == id) {
+            leaving.remove(at);
+            dom.release(id);
+            return true;
+        }
+        self.children.iter().any(|child| child.has_left(dom, id))
+    }
+
+    /// Gone from the view: off the page at once, or, when it has a class to
+    /// go out in, once its animation ends.
+    fn leave(self, dom: &mut impl Dom, leaving: &mut Vec<Id>) {
+        let Some(class) = self.leaves else {
+            return dom.release(self.id);
+        };
+        let was = self.attrs.iter().find(|(name, _)| name == "class");
+        let classes = was.map_or_else(|| class.clone(), |(_, was)| format!("{was} {class}"));
+        dom.set_attribute(self.id, "class", &classes);
+        for kind in self.kinds.iter().filter(|kind| **kind != LEFT) {
+            dom.unlisten(self.id, kind);
+        }
+        if !self.kinds.contains(&LEFT) {
+            dom.listen(self.id, LEFT);
+        }
+        leaving.push(self.id);
     }
 
     /// The elements from this one down to `target`, both counted; none
@@ -84,6 +122,8 @@ pub(crate) fn mount<M>(dom: &mut impl Dom, node: Node<M>, handlers: &mut Handler
         text: node.text,
         kinds,
         children,
+        leaves: node.leaves,
+        leaving: RefCell::default(),
     }
 }
 
@@ -110,9 +150,21 @@ pub(crate) fn patch<M>(
     }
     let kinds = listen(dom, id, &new.handlers, &old.kinds);
     keep(handlers, id, new.handlers);
-    let children = patch_children(dom, id, old.children, new.children, handlers);
-    let (key, focus, tag, attrs, text) = (new.key, new.focus, new.tag, new.attrs, new.text);
-    Mounted { id, key, focus, tag, attrs, text, kinds, children }
+    let mut leaving = old.leaving.into_inner();
+    let (before, after) = (old.children, new.children);
+    let children = patch_children(dom, id, (before, after), handlers, &mut leaving);
+    Mounted {
+        id,
+        key: new.key,
+        focus: new.focus,
+        tag: new.tag,
+        attrs: new.attrs,
+        text: new.text,
+        kinds,
+        children,
+        leaves: new.leaves,
+        leaving: RefCell::new(leaving),
+    }
 }
 
 fn patch_attributes(
@@ -138,24 +190,24 @@ fn patch_attributes(
 fn patch_children<M>(
     dom: &mut impl Dom,
     id: Id,
-    old: Vec<Mounted>,
-    new: Vec<Node<M>>,
+    (old, new): (Vec<Mounted>, Vec<Node<M>>),
     handlers: &mut Handlers<M>,
+    leaving: &mut Vec<Id>,
 ) -> Vec<Mounted> {
     if old.iter().any(|child| child.key.is_some()) || new.iter().any(|child| child.key.is_some()) {
-        return by_keys(dom, id, old, new, handlers);
+        return by_keys(dom, id, (old, new), handlers, leaving);
     }
-    by_places(dom, id, old, new, handlers)
+    by_places(dom, id, (old, new), handlers, leaving)
 }
 
 /// The children matched by their places: each kept one changed, a new one
-/// made at the end, one no longer there released.
+/// made at the end, one no longer there let go.
 fn by_places<M>(
     dom: &mut impl Dom,
     id: Id,
-    old: Vec<Mounted>,
-    new: Vec<Node<M>>,
+    (old, new): (Vec<Mounted>, Vec<Node<M>>),
     handlers: &mut Handlers<M>,
+    leaving: &mut Vec<Id>,
 ) -> Vec<Mounted> {
     let mut old = old.into_iter();
     let mut children = Vec::with_capacity(new.len());
@@ -170,7 +222,7 @@ fn by_places<M>(
         children.push(mounted);
     }
     for gone in old {
-        dom.release(gone.id);
+        gone.leave(dom, leaving);
     }
     children
 }
@@ -178,13 +230,13 @@ fn by_places<M>(
 /// The children matched by their keys, wherever they were, those without
 /// one by their places among those without: each kept one changed and,
 /// if it is out of its place, moved; a new one made in its place; one no
-/// longer there released.
+/// longer there let go.
 fn by_keys<M>(
     dom: &mut impl Dom,
     id: Id,
-    old: Vec<Mounted>,
-    new: Vec<Node<M>>,
+    (old, new): (Vec<Mounted>, Vec<Node<M>>),
     handlers: &mut Handlers<M>,
+    leaving: &mut Vec<Id>,
 ) -> Vec<Mounted> {
     let mut order: Vec<Id> = old.iter().map(|child| child.id).collect();
     let (mut keyed, mut placed) = (HashMap::new(), VecDeque::new());
@@ -203,7 +255,7 @@ fn by_keys<M>(
         .collect();
     for gone in keyed.into_values().chain(placed) {
         order.retain(|kept| *kept != gone.id);
-        dom.release(gone.id);
+        gone.leave(dom, leaving);
     }
     let mut children = Vec::with_capacity(pairs.len());
     for (at, (was, child)) in pairs.into_iter().enumerate() {
@@ -400,5 +452,34 @@ pub(crate) mod tests {
         dom.calls.clear();
         patch(&mut dom, mounted, Node::new("input"), 1, &mut handlers);
         assert_eq!(dom.calls, ["unset #2 checked", "unlisten #2 change"]);
+    }
+    /// A page, and a menu over it that goes out when it is shut.
+    fn page(menu: bool) -> Node<()> {
+        let menu = menu.then(|| {
+            Node::new("div").key("menu").class("menu").leaves("fades").text("Reply").on_tap(())
+        });
+        Node::new("x-page").child(Node::new("p").text("Hello")).child_if(menu)
+    }
+
+    #[test]
+    fn what_goes_out_is_on_the_page_until_its_animation_ends() {
+        let (mut dom, mut handlers) = (Recorded::default(), Handlers::new());
+        // #2 the page, #3 its words, #4 the menu.
+        let mounted = mount(&mut dom, page(true), &mut handlers);
+        (dom.calls, handlers) = (Vec::new(), Handlers::new());
+        let shut = patch(&mut dom, mounted, page(false), 1, &mut handlers);
+        assert_eq!(
+            dom.calls,
+            ["set #4 class=\"menu fades\"", "unlisten #4 click", "listen #4 animationend"]
+        );
+        assert!(handlers.is_empty(), "it is tapped no more");
+        dom.calls.clear();
+        // Opened again meanwhile it is another, over the one that goes.
+        let open = patch(&mut dom, shut, page(true), 1, &mut handlers);
+        assert!(dom.calls.contains(&"append #5 to #2".to_owned()), "{:?}", dom.calls);
+        assert!(!open.has_left(&mut dom, 5), "that one stays");
+        dom.calls.clear();
+        assert!(open.has_left(&mut dom, 4) && !open.has_left(&mut dom, 4));
+        assert_eq!(dom.calls, ["release #4"]);
     }
 }
