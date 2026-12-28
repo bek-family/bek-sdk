@@ -6,18 +6,24 @@
 //! a photo to swipe to the next one), it moves that element with it, and
 //! swipes it when lifted far enough along; to the left over one that listens
 //! for that alone (`swipe-left`: a message to answer), it moves it a little
-//! way (`data-swipe-most`), and no further. Over one that listens for where
-//! a finger is along it (`point`: a list's letters at its edge), any way it
-//! goes it says so, from its top to its foot, and `up` once it is lifted.
+//! way (`data-swipe-most`), and no further; to the right over a page that
+//! goes back so (`turn`), and nothing on it that scrolls sideways, it turns
+//! it back to the one it was opened on ([`crate::turn`]). Over one that
+//! listens for where a finger is along it (`point`: a list's letters at its
+//! edge), any way it goes it says so, from its top to its foot, and `up`
+//! once it is lifted.
 //! One that listens for the finger itself (`finger`: a microphone held to
 //! speak) has it from the moment it is put down ([`Drag::put`]), moved or
 //! not. Two fingers are told, as they come apart or together, to what
 //! listens for that (`pinch`: a photo seen from nearer).
 
+use std::time::Instant;
+
 use bek_dom::{Document, NodeId};
 use render::{Fonts, Rect};
 
 use crate::Viewport;
+use crate::turn::Finger;
 
 /// The part of its width an element is moved along to be swiped; less, and
 /// it goes back.
@@ -59,6 +65,8 @@ pub enum Drag {
     /// Moving `element` to the left, by `most` at most, the finger gone
     /// `moved` so far.
     Pulling { element: NodeId, moved: f32, most: f32 },
+    /// Turning a page back to the one it was opened on.
+    Turning(Finger),
     /// Sliding the slider `element`, last to `x` in the page's pixels.
     Sliding { element: NodeId, x: f32 },
     /// Telling `element` where along it the finger is.
@@ -142,6 +150,15 @@ impl Drag {
         true
     }
 
+    /// The way it scrolls what is under it, if it does.
+    #[must_use]
+    pub fn way(&self) -> Option<Way> {
+        match self {
+            Drag::Scrolling { way, .. } => Some(*way),
+            _ => None,
+        }
+    }
+
     /// Whether an element of the page has the finger, or both: it is to be
     /// told of all they do.
     #[must_use]
@@ -159,6 +176,7 @@ impl Drag {
                 document.shift = None;
                 true
             }
+            Drag::Turning(finger) => finger.lifted(document, true, Instant::now()),
             Drag::Pointing { element } => tell_lifted(document, "point", element),
             Drag::Touching { element, .. } => tell_lifted(document, "finger", element),
             Drag::Pinching { element, .. } => tell_lifted(document, "pinch", element),
@@ -178,15 +196,17 @@ impl Drag {
         at: (f32, f32),
         by: (f32, f32),
     ) -> bool {
+        let focused = document.focused;
         if *self == Drag::Begun {
             *self = begun(document, viewport, fonts, at, by);
         }
+        let blurred = document.focused != focused;
         match self {
             // Two fingers are told of together (`pinched`).
             Drag::Begun | Drag::Pinching { .. } => false,
             Drag::Scrolling { at, way } => {
                 let (dx, dy) = way.of(by);
-                crate::scroll_at(document, viewport, *at, (-dx, -dy))
+                crate::scroll_at(document, viewport, *at, (-dx, -dy)) || blurred
             }
             Drag::Sliding { element, x } => {
                 *x = viewport.to_page(at.0, at.1).0;
@@ -210,6 +230,10 @@ impl Drag {
                 document.shift = Some((*element, moved.clamp(-*most, 0.0)));
                 true
             }
+            Drag::Turning(finger) => {
+                let by = (by.0 / viewport.factor(), by.1 / viewport.factor());
+                finger.moved(document, by, Instant::now())
+            }
         }
     }
 
@@ -230,6 +254,7 @@ impl Drag {
                 }
                 return true;
             }
+            Drag::Turning(finger) => return finger.lifted(document, false, Instant::now()),
             Drag::Begun | Drag::Scrolling { .. } => return false,
         };
         document.shift = None;
@@ -294,7 +319,8 @@ fn taking(document: &Document, under: NodeId) -> Option<NodeId> {
 /// What a finger's first move, by `by` to `at`, makes it do: tell the
 /// element it was put down on, or one around it, that listens for it where
 /// the finger is along it; swipe one that listens for swipes, that way,
-/// when it went more sideways than up or down; else scroll.
+/// when it went more sideways than up or down, or turn back the page; else
+/// scroll.
 fn begun(
     document: &mut Document,
     viewport: Viewport,
@@ -303,6 +329,10 @@ fn begun(
     by: (f32, f32),
 ) -> Drag {
     let from = (at.0 - by.0, at.1 - by.1);
+    // The finger before was never said to be lifted.
+    if let Some(turn) = &mut document.turn {
+        turn.lifted.get_or_insert(false);
+    }
     let under = crate::element_at(document, viewport, fonts, from);
     let page_x = viewport.to_page(from.0, from.1).0;
     // One its host did not say was put down.
@@ -320,12 +350,19 @@ fn begun(
         return Drag::Sliding { element, x: page_x };
     }
     if by.0.abs() <= by.1.abs() {
+        crate::scrolling::blur(document, under);
         return Drag::Scrolling { at: from, way: Way::UpAndDown };
     }
-    let mut at = under;
+    let (mut at, mut scrolls) = (under, false);
     while let Some(element) = at {
         if listens(document, element, "swipe") {
             return Drag::Swiping { element, moved: 0.0 };
+        }
+        scrolls |= document.max_scroll(element).0 > 0.0;
+        let turns = by.0 > 0.0 && !scrolls && listens(document, element, "turn");
+        // One page at a time.
+        if turns && document.turn.is_none() {
+            return Drag::Turning(Finger::on(element));
         }
         if by.0 < 0.0 && listens(document, element, "swipe-left") {
             return Drag::Pulling { element, moved: 0.0, most: left_most(document, element) };

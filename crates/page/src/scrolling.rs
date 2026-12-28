@@ -30,6 +30,21 @@ pub fn scroll_at(
     document.scroll_at(x, y, dx / scale, dy / scale)
 }
 
+/// What is under a finger scrolled by it up or down: if it is to
+/// (`data-scroll-blurs`), the keyboard is taken from the field that has it.
+pub(crate) fn blur(document: &mut Document, under: Option<NodeId>) {
+    let mut at = under;
+    while let Some(id) = at {
+        if document.get_attribute(id, "data-scroll-blurs").is_some() {
+            if let Some(field) = document.focused {
+                document.user_blur(field);
+            }
+            return;
+        }
+        at = document.parent(id);
+    }
+}
+
 /// What an app asked to see scrolled to (`data-scroll-top`, at the top of
 /// what scrolls it, a list's first contact of a letter; `data-scroll-middle`,
 /// in its middle, the choice made among a list's), on a page `seen` high.

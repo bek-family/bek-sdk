@@ -173,11 +173,6 @@ pub fn at_scale(style: SpanStyle, scale: f32) -> SpanStyle {
     }
 }
 
-/// A placeholder's look: the field's own, faded.
-pub fn faded(style: SpanStyle) -> SpanStyle {
-    SpanStyle { color: style.color.with_alpha(style.color.alpha / 2), ..style }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

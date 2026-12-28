@@ -2,12 +2,11 @@
 //! its text scrolled to keep the caret in sight.
 
 use bek_dom::paint::Item;
-use render::{CaretPlace, Color, Rect};
+use render::{CaretPlace, Color, Rect, SpanStyle};
 
 use crate::color;
 use crate::edit::{Field, byte_of, caret_box, shown};
 use crate::painter::Painter;
-use crate::text;
 
 /// How much of the caret's colour is under what is selected.
 const SELECTED: u8 = 0x47;
@@ -19,7 +18,7 @@ pub fn field(painter: &mut Painter<'_>, item: &Item) {
     let Some((field, value, placeholder)) = field_of(item) else {
         return;
     };
-    let caret_color = caret_color_of(item);
+    let (caret_color, hint) = colors_of(item);
     let Some((editor, now)) = painter.editor.take() else {
         return;
     };
@@ -27,7 +26,7 @@ pub fn field(painter: &mut Painter<'_>, item: &Item) {
     let style = painter.style(&field.font);
     let empty = value.is_empty();
     let text = if empty { placeholder.to_owned() } else { shown(value, field.password) };
-    let look = if empty { text::faded(style) } else { style };
+    let look = if empty { SpanStyle { color: hint, ..style } } else { style };
     let paragraph = field.lay_out(painter.fonts, &text, (look, place.width));
     let caret = paragraph.caret(if empty { 0 } else { byte_of(&text, editor.caret()) });
     let width = (CARET * painter.scale).max(1.0);
@@ -55,12 +54,12 @@ pub fn field(painter: &mut Painter<'_>, item: &Item) {
     painter.editor = Some((editor, now));
 }
 
-/// The colour of a field item's caret.
-fn caret_color_of(item: &Item) -> Color {
-    let Item::Field { caret, .. } = item else {
-        return Color::BLACK;
+/// The colours of a field item's caret and of its placeholder.
+fn colors_of(item: &Item) -> (Color, Color) {
+    let Item::Field { caret, hint, .. } = item else {
+        return (Color::BLACK, Color::BLACK);
     };
-    color::of(*caret)
+    (color::of(*caret), color::of(*hint))
 }
 
 /// A field item as its editor sees it, with its value and placeholder.

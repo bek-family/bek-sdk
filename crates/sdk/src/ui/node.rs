@@ -181,6 +181,29 @@ impl<M> Node<M> {
         self.attr("data-swipe-most", most.to_string()).on("swipe-left", move |_| message.clone())
     }
 
+    /// Of a page over the one it was opened on: a finger moving it to the
+    /// right turns it back. It `Begins` as the finger has gone a little way:
+    /// the app then shows the page as it does when Back takes it off, in the
+    /// class of an animation of its CSS that takes it to the right
+    /// (`transform`), and the one under it as it is then, but keeps the page.
+    /// That animation, and all that began with it, go as the finger does.
+    /// Let go far enough or fast it goes on, and is `Away`: the app takes the
+    /// page off, with nothing more to be seen of it. Else it is `Back` where
+    /// it was: the app takes the class off. Where the person wants no motion
+    /// `Away` alone is sent. What scrolls sideways on the page has the finger
+    /// first, and the keyboard is put away.
+    #[must_use]
+    pub fn on_turned_back(self, make: impl Fn(TurnedBack) -> M + 'static) -> Self {
+        self.on("turn", move |how| make(TurnedBack::told(how)))
+    }
+
+    /// Of what scrolls: a finger that scrolls it up or down puts the keyboard
+    /// away, for more of it to be seen: what was found, a conversation.
+    #[must_use]
+    pub fn scroll_blurs(self) -> Self {
+        self.attr("data-scroll-blurs", "true")
+    }
+
     /// Of what scrolls: sends what `make` makes of whether its end is seen,
     /// or within `near` pixels of what is. Told as it first shows, and then
     /// only when that changes. The button that brings a conversation down to
@@ -379,6 +402,26 @@ impl Seen {
     }
 }
 
+/// What becomes of a page that a finger turns back.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TurnedBack {
+    Begins,
+    /// It is gone, to the right.
+    Away,
+    /// It is where it was.
+    Back,
+}
+
+impl TurnedBack {
+    fn told(how: &str) -> Self {
+        match how {
+            "begins" => Self::Begins,
+            "away" => Self::Away,
+            _ => Self::Back,
+        }
+    }
+}
+
 /// The way a finger swiped something: the way it moved it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Swipe {
@@ -467,6 +510,15 @@ mod tests {
         let node: Node<u8> = Node::new("p").on_swipe_left(72.0, 7);
         assert_eq!(node.get("data-swipe-most"), Some("72"));
         assert_eq!((node.handlers[0].0, (node.handlers[0].1)("")), ("swipe-left", 7));
+    }
+
+    #[test]
+    fn a_page_turned_back_says_what_becomes_of_it() {
+        let node: Node<TurnedBack> = Node::new("div").on_turned_back(|how| how).scroll_blurs();
+        let (kind, make) = &node.handlers[0];
+        assert_eq!((*kind, node.get("data-scroll-blurs")), ("turn", Some("true")));
+        let told = ["begins", "away", "back"].map(|how| make(how));
+        assert_eq!(told, [TurnedBack::Begins, TurnedBack::Away, TurnedBack::Back]);
     }
 
     #[test]

@@ -5,6 +5,8 @@ use std::time::{Duration, Instant};
 
 use bek_dom::{Clock, Document};
 
+use crate::turn::{self, Turning};
+
 /// How long a frame stays on a screen, about; and how long after the first
 /// frame of a movement the second may come and be in time.
 const FRAME: Duration = Duration::from_millis(16);
@@ -20,12 +22,17 @@ pub struct Moves {
     begins: bool,
     /// Whether something moved as the page was last drawn.
     moving: bool,
+    /// The page a finger turns back, which has its time from that; and the
+    /// moment the page was last told.
+    turning: Turning,
+    moment: Duration,
 }
 
 impl Moves {
     #[must_use]
     pub fn new(now: Instant) -> Self {
-        Self { began: now, told: now, begins: false, moving: false }
+        let (turning, moment) = (Turning::default(), Duration::ZERO);
+        Self { began: now, told: now, begins: false, moving: false, turning, moment }
     }
 
     /// The time told to a page about to be drawn, each time it is. Each
@@ -33,14 +40,22 @@ impl Moves {
     /// nothing moves, and the page is as it ends: for who wants no motion,
     /// and where time stands still. The first frame of a movement takes the
     /// longest, as the page was changed for it: the time that took is not
-    /// counted, or it would begin with a leap.
+    /// counted, or it would begin with a leap. While a finger turns the page
+    /// back, its time goes as the finger does.
     pub fn tell(&mut self, document: &mut Document, now: Instant, pace: Option<f32>) {
         let since = now.saturating_duration_since(self.told);
         if std::mem::take(&mut self.begins) && since > LATE {
             self.began += since.saturating_sub(FRAME);
         }
         self.told = now;
-        let now = now.saturating_duration_since(self.began);
+        if let Some(moment) = self.turning.moment(document, now, pace) {
+            // Let go, it goes on from there.
+            self.began = now.checked_sub(moment).unwrap_or(self.began);
+            self.moment = moment;
+        } else {
+            self.moment = now.saturating_duration_since(self.began);
+        }
+        let now = self.moment;
         document.set_clock(pace.map(|pace| Clock { now, pace }));
     }
 
@@ -50,7 +65,10 @@ impl Moves {
     /// only: until then it is the same.
     #[must_use]
     pub fn next(&mut self, document: &Document) -> Option<Instant> {
-        let next = document.moves_at().and_then(|at| self.began.checked_add(at));
+        let next = match turn::draws(document, self.moment) {
+            Some(draws) => draws.then_some(self.told),
+            None => document.moves_at().and_then(|at| self.began.checked_add(at)),
+        };
         let moving = next.is_some_and(|next| next <= self.told);
         self.begins = moving && !self.moving;
         self.moving = moving;

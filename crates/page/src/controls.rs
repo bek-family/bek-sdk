@@ -7,9 +7,9 @@ use bek_dom::paint::Item;
 use bek_dom::style::ListStyle;
 use render::{Align, Color, Flow, Rect, Span, SpanStyle};
 
+use crate::color;
 use crate::edit::HIDDEN;
 use crate::painter::Painter;
-use crate::{color, text};
 
 mod edited;
 
@@ -54,7 +54,8 @@ pub fn draw(painter: &mut Painter<'_>, item: &Item) {
 
 /// A text field: the one being edited with its caret, another as it is.
 fn text_field(painter: &mut Painter<'_>, item: &Item) {
-    let Item::Field { rect, node, value, placeholder, font, multiline, password, .. } = item else {
+    let Item::Field { rect, node, value, placeholder, hint, font, multiline, password, .. } = item
+    else {
         return;
     };
     let editing = painter.editor.as_ref().is_some_and(|(editor, _)| editor.field() == Some(*node));
@@ -62,28 +63,24 @@ fn text_field(painter: &mut Painter<'_>, item: &Item) {
         edited::field(painter, item);
     } else {
         let place = painter.place(rect);
-        field(painter, place, (value, placeholder), font, (*multiline, *password));
+        let shown = if value.is_empty() { (&**placeholder, *hint) } else { (&**value, font.color) };
+        let hidden = *password && !value.is_empty();
+        field(painter, place, shown, font, (*multiline, hidden));
     }
 }
 
-/// A field's value, or its placeholder faded; one line in the middle of
-/// its box, or a text area's lines from its top.
+/// A field's value, or its placeholder, in its colour; one line in the
+/// middle of its box, or a text area's lines from its top.
 fn field(
     painter: &mut Painter<'_>,
     rect: Rect,
-    (value, placeholder): (&str, &str),
+    (text, color): (&str, bek_dom::values::Color),
     font: &layout::Font,
-    (multiline, password): (bool, bool),
+    (multiline, hidden): (bool, bool),
 ) {
-    let mut style = painter.style(font);
-    let shown: String = if value.is_empty() {
-        style = text::faded(style);
-        placeholder.to_owned()
-    } else if password {
-        value.chars().map(|_| HIDDEN).collect()
-    } else {
-        value.to_owned()
-    };
+    let style = SpanStyle { color: color::of(color), ..painter.style(font) };
+    let shown: String =
+        if hidden { text.chars().map(|_| HIDDEN).collect() } else { text.to_owned() };
     let flow =
         Flow { align: Align::Left, wrap: multiline, breaks: multiline, ellipsis: !multiline };
     let laid_out = painter.fonts.paragraph(&[Span { text: &shown, style }], flow, Some(rect.width));
