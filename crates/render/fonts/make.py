@@ -20,10 +20,13 @@ releases it, so what is cut from it has another.
 
 Material Symbols Rounded (Apache 2.0): its variable font made static, once
 outlined (FILL 0) and once filled (FILL 1), at weight 400, grade 0 and
-optical size 24, with only the icons icons.list names; icons.names says
-each one's code point, for the phone to draw an icon by its name.
+optical size 24, with only the icons icons.list names, each one outline
+with nothing over another (a variable font's icons lay outlines over each
+other, some of them the other way around, and a line would be seen where
+such two meet); icons.names says each one's code point, for the phone to
+draw an icon by its name.
 
-Needs fontTools (make.sh gives it a virtual environment of its own). The
+Needs fontTools and skia-pathops (make.sh gives it a virtual environment of its own). The
 releases are fetched, or read from --from DIR, and checked against their
 SHA-256 first. The fonts keep their releases' timestamps, so a run makes
 the same bytes each time. Usage: make.py [--from DIR]
@@ -261,7 +264,8 @@ def make_symbols(font_bytes, codepoints):
     unicodes = sorted({known[n] for n in wanted})
     for fill, name in ((0, "icons.ttf"), (1, "icons-fill.ttf")):
         font = TTFont(io.BytesIO(font_bytes), recalcTimestamp=False)
-        font = instancer.instantiateVariableFont(font, {"FILL": fill, "wght": 400, "GRAD": 0, "opsz": 24})
+        font = instancer.instantiateVariableFont(
+            font, {"FILL": fill, "wght": 400, "GRAD": 0, "opsz": 24}, overlap=instancer.OverlapMode.REMOVE)
         options = subset.Options()
         options.layout_features = []
         options.hinting = False

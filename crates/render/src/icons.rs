@@ -155,4 +155,18 @@ mod tests {
         let lit = canvas.rgba().as_chunks::<4>().0.iter().filter(|pixel| pixel[0] > 128).count();
         assert!(lit > 100, "{lit} pixels lit");
     }
+    #[test]
+    fn a_filled_icon_has_no_line_where_its_outlines_met() {
+        let mut icons = Icons::new();
+        let mut canvas = Canvas::new(96, 96);
+        canvas.clear(Color::BLACK);
+        assert!(canvas.icon(&mut icons, Icon::filled("send", 96.0, Color::WHITE), (48.0, 48.0)));
+        let pixels = canvas.rgba().as_chunks::<4>().0;
+        for x in 30..60 {
+            // From above the notch at its back down to its point.
+            let y = 28 + (x - 20) * 20 / 47;
+            let least = (y - 1..=y + 1).map(|y| pixels[y * 96 + x][0]).min();
+            assert_eq!(least, Some(255), "a line at {x}, {y}");
+        }
+    }
 }
