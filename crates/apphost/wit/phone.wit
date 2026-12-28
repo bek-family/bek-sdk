@@ -360,6 +360,13 @@ interface alarm {
 /// the top, where those folders are. Any other path is refused. Another
 /// app's list is empty, its read none, and its write, make-folder and
 /// remove do nothing.
+///
+/// A path that begins with "~/" is of the app's own files instead, wherever
+/// an app names a file (here, and in audio, video, recorder and transfer):
+/// kept beside its store, so gone with it, and reached by no other app, nor
+/// seen among the person's files. "~/" is their top, with no folder in it
+/// until the app makes one. For any app whose manifest needs storage,
+/// files or not; 1 GiB at most an app, past which nothing more is written.
 interface files {
     record entry {
         name: string,
@@ -374,6 +381,10 @@ interface files {
     /// data written to the file at path, made or emptied, in a folder that
     /// is there; whether it was.
     write: func(path: string, data: list<u8>) -> bool;
+    /// data written after what the file at path holds, made when it is not
+    /// there; whether it was. What is larger than an app holds at once is
+    /// written so, part by part, a megabyte or a few a call.
+    append: func(path: string, data: list<u8>) -> bool;
     /// A new folder at path; whether it was made.
     make-folder: func(path: string) -> bool;
     /// The file, or the empty folder, at path taken away; whether it was.
@@ -395,6 +406,15 @@ interface files {
     /// among its tags: shown as image shows a file's, fitted within max
     /// pixels a side, so that an app of many holds them small.
     picture: func(bytes: list<u8>, max: u32, into: u32) -> option<u32>;
+    /// A picture the app drew itself, its pixels red, green, blue and
+    /// opacity, a byte each, row by row: a frame of a moving sticker, shown
+    /// in the place of the one before it by its number, into. None when
+    /// they are not width by height pixels, for more than 4096 a side, or
+    /// past the pixels an app may hold.
+    pixels: func(width: u32, height: u32, rgba: list<u8>, into: u32) -> option<u32>;
+    /// The app's picture of that number let go, for others to have its
+    /// room: what still shows it shows nothing.
+    forget-picture: func(picture: u32);
 
     /// The file or the folder at `from` made to be at `to`: named anew, or
     /// moved to another folder, whole at once however large it is. Never
@@ -482,6 +502,35 @@ interface files {
     saved: func(id: u32) -> option<bool>;
 }
 
+/// Files on their way to an app's servers and from them, however large they
+/// are and long it takes: a photo sent, a video that comes, which host-api's
+/// fetch has no room for. As fetch, only to the origins the app's manifest
+/// lists; four at a time an app; they go on while the app is behind others,
+/// and end with it. The app is updated some times a second as they go, while
+/// it is on the screen, and once each has its answer.
+interface transfer {
+    use bek:host/host-api@1.2.0.{http-request, http-response};
+
+    /// request begun, the file at from its body (its content-length said by
+    /// the phone, whatever the request says), when one is named; the body
+    /// of its answer, when that says all went well (a status of 200 to
+    /// 299), written into the file at into, when one is named: made, or in
+    /// the place of the one there, once it has come whole. Its number, or
+    /// why it may not go.
+    start: func(request: http-request, %from: option<string>, into: option<string>) -> result<u32, string>;
+    /// How many bytes of the file that goes went, and then of the one that
+    /// comes, and of how many, 0 when that is not known. None for a number
+    /// that is no transfer's.
+    progress: func(id: u32) -> option<tuple<u64, u64>>;
+    /// Its answer, once it has one: none while it is under way, then the
+    /// response, its body empty when that is in its file, or why there is
+    /// none: one that stands still for half a minute is given up. Each
+    /// answer is given once.
+    answer: func(id: u32) -> option<result<http-response, string>>;
+    /// It stopped: it has no answer, and leaves no file.
+    stop: func(id: u32);
+}
+
 /// The phone's camera: what it sees, and photos taken of it, kept in
 /// the shared Pictures folder named by when they were taken, as Android's
 /// camera names its photos (IMG_20261110_120000.jpg); and videos,
@@ -564,8 +613,9 @@ interface camera {
 /// The phone's microphone, recorded into a sound file: a note spoken, a
 /// lesson kept. One recording at a time for the whole phone. Only for an
 /// app whose manifest needs microphone, and files, where the recording is
-/// kept; the phone shows the person that the microphone listens. A call
-/// that comes ends the recording and keeps it.
+/// kept, unless it is kept among the app's own (~/…); the phone shows the
+/// person that the microphone listens. A call that comes ends the recording
+/// and keeps it.
 interface recorder {
     /// A recording as it goes on.
     record recording {
@@ -598,7 +648,9 @@ interface recorder {
 /// speaker, one at a time for the whole phone, as Android's media
 /// playback is: a notification's chime pauses it a moment, and a call or
 /// an alarm stops it. Only for an app whose manifest needs files, which
-/// may read them; another's play plays nothing.
+/// may read them; another's play plays nothing but its own files (~/…),
+/// and it hears of, pauses and stops nothing else. What another app plays
+/// of its own is none to this one.
 interface audio {
     /// The song at path in the shared files (WAV, MP3, FLAC, Ogg Vorbis,
     /// M4A) played from its start, in the place of what played; whether it
@@ -647,7 +699,8 @@ interface audio {
 /// Videos: a video of the shared files, Motion JPEG in AVI as the
 /// camera records them, played into an image the phone keeps up to date
 /// frame by frame while the app is drawn, as camera's view is; one at a
-/// time an app. Only for an app whose manifest needs files.
+/// time an app. Only for an app whose manifest needs files, or of its own
+/// files (~/…).
 interface video {
     /// The video at path in the shared files (the camera's Motion JPEG in
     /// AVI; MP4, QuickTime or Matroska, H.264 with AAC) played from its
@@ -2162,7 +2215,9 @@ interface store {
 /// are, so that a change shows without a new build.
 interface resources {
     /// The text of the file at path in the app's folder ("ui/main.html");
-    /// none when there is no such file.
+    /// none when there is no such file. A stylesheet's comes with those it
+    /// imports by their names beside it, at its start (@import "chat.css";),
+    /// each once and before its own rules, as one.
     get: func(path: string) -> option<string>;
 }
 
@@ -2486,6 +2541,7 @@ world phone-app {
     import contacts;
     import alarm;
     import files;
+    import transfer;
     import camera;
     import recorder;
     import audio;

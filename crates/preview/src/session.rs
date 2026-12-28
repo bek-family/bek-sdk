@@ -515,7 +515,7 @@ fn answer_media(
     (media, camera, shared): (&mut Media, Option<&mut Camera>, Option<&Path>),
     log: &mut Log,
 ) {
-    let mut told = media.answer(app, shared);
+    let mut told = media.answer(app);
     if let Some(camera) = camera {
         told.extend(camera.answer(app, shared));
     }

@@ -7,7 +7,8 @@
 //! of one up to a megabyte; a picture is decoded by the phone, turned as
 //! its EXIF says and fitted within the size asked, and one fitted small is
 //! kept for the next time a gallery asks. What is moved goes whole at once,
-//! and never over another file.
+//! and never over another file. A path that begins with `~/` is one of the
+//! app's own files (`private`), reached the same way.
 
 use std::collections::HashMap;
 use std::fs::{self, File};
@@ -21,6 +22,7 @@ use render::Bitmap;
 
 use crate::bindings::bek::phone::files;
 use crate::edit::Edits;
+use crate::private::{Private, own_path};
 use crate::state::AppState;
 
 /// The folders a person sees, which the embedder makes in the shared
@@ -44,7 +46,11 @@ const MAX_PIXELS: u64 = 32 << 20;
 #[derive(Default)]
 pub struct Shared {
     root: Option<PathBuf>,
+    /// The app's own files, beside its store.
+    pub(crate) private: Private,
     kept: HashMap<(String, u32), Bitmap>,
+    /// The files its transfers write, by their numbers.
+    pub(crate) coming: Vec<(u32, String)>,
     pub(crate) edits: Edits,
     /// The disk's room as it is told to be, rather than as it is.
     pub(crate) room: Option<(u64, u64)>,
@@ -60,13 +66,26 @@ impl Shared {
     /// or the path is not made of names alone.
     pub(crate) fn at(&self, path: &str) -> Option<PathBuf> {
         let root = self.root.as_ref()?;
-        let relative = Path::new(path);
-        let names = relative.components().all(|part| match part {
-            Component::Normal(name) => !name.to_string_lossy().starts_with('.'),
-            _ => false,
-        });
-        (names || path.is_empty()).then(|| root.join(relative))
+        is_named(path).then(|| root.join(path))
     }
+
+    /// The transfer of that number over, whole or not: the file it was to
+    /// write is another now.
+    pub(crate) fn came(&mut self, transfer: u32) {
+        for (_, path) in self.coming.extract_if(.., |(its, _)| *its == transfer) {
+            self.kept.retain(|(kept, _), _| *kept != path);
+        }
+        self.private.changed();
+    }
+}
+
+/// Whether `path` is names alone, below where it begins, none of them
+/// hidden; or nothing, where it begins.
+pub(crate) fn is_named(path: &str) -> bool {
+    Path::new(path).components().all(|part| match part {
+        Component::Normal(name) => !name.to_string_lossy().starts_with('.'),
+        _ => false,
+    })
 }
 
 impl files::Host for AppState {
@@ -88,10 +107,15 @@ impl files::Host for AppState {
         if from.is_empty() || to.is_empty() {
             return Ok(false);
         }
-        let (Some(at), Some(new)) = (self.shared_at(&from), self.shared_at(&to)) else {
+        let Some(at) = self.shared_at(&from) else {
+            return Ok(false);
+        };
+        let within = own_path(&from).is_some() == own_path(&to).is_some();
+        let Some(new) = self.place_for(&to, if within { 0 } else { length(&at) }) else {
             return Ok(false);
         };
         let renamed = renamed(&at, &new);
+        self.shared.private.changed();
         if renamed {
             self.shared.kept.retain(|(kept, _), _| !is_within(kept, &from));
         }
@@ -100,7 +124,10 @@ impl files::Host for AppState {
 
     fn space(&mut self) -> wasmtime::Result<Option<files::Room>> {
         let told = self.shared.room.map(|(total, free)| files::Room { total, free });
-        Ok(self.shared_at("").and_then(|root| told.or_else(|| room(&root))))
+        let own = || self.shared.private.at("");
+        let there = |folder: PathBuf| Some(folder.ancestors().find(|it| it.exists())?.to_owned());
+        let root = self.shared_at("").or_else(own).and_then(there);
+        Ok(root.and_then(|root| told.or_else(|| room(&root))))
     }
 
     fn read(&mut self, path: String) -> wasmtime::Result<Option<Vec<u8>>> {
@@ -108,29 +135,38 @@ impl files::Host for AppState {
     }
 
     fn write(&mut self, path: String, data: Vec<u8>) -> wasmtime::Result<bool> {
-        let Some(file) = self.shared_at(&path).filter(|_| !path.is_empty()) else {
+        let gone = self.shared_at(&path).map_or(0, |file| length(&file));
+        let Some(file) = self.place_in_place_of(&path, data.len() as u64, gone) else {
             return Ok(false);
         };
         let written = File::create(&file).and_then(|mut out| {
             out.write_all(&data)?;
             out.sync_all()
         });
-        self.shared.kept.retain(|(kept, _), _| *kept != path);
-        Ok(written.is_ok())
+        Ok(self.wrote(&path, written.is_ok()))
+    }
+
+    fn append(&mut self, path: String, data: Vec<u8>) -> wasmtime::Result<bool> {
+        let Some(file) = self.place_for(&path, data.len() as u64) else {
+            return Ok(false);
+        };
+        let opened = File::options().append(true).create(true).open(&file);
+        let written = opened.and_then(|mut out| out.write_all(&data));
+        Ok(self.wrote(&path, written.is_ok()))
     }
 
     fn make_folder(&mut self, path: String) -> wasmtime::Result<bool> {
-        let made = self.shared_at(&path).filter(|_| !path.is_empty()).map(fs::create_dir);
+        let made = self.place_for(&path, 0).map(fs::create_dir);
         Ok(matches!(made, Some(Ok(()))))
     }
 
     fn remove(&mut self, path: String) -> wasmtime::Result<bool> {
-        let Some(at) = self.shared_at(&path).filter(|_| !path.is_empty()) else {
+        let Some(at) = self.shared_at(&path).filter(|_| !is_top(&path)) else {
             return Ok(false);
         };
         let removed = if at.is_dir() { fs::remove_dir(&at) } else { fs::remove_file(&at) };
-        self.shared.kept.retain(|(kept, _), _| *kept != path);
-        Ok(removed.is_ok())
+        self.shared.private.changed();
+        Ok(self.wrote(&path, removed.is_ok()))
     }
 
     fn read_part(
@@ -154,6 +190,25 @@ impl files::Host for AppState {
         let image = decoded(bytes, max.clamp(1, MAX_SIDE)).map(DynamicImage::into_rgba8);
         let bitmap = image.and_then(|image| crate::host_api::bitmap(image).ok());
         Ok(bitmap.and_then(|bitmap| self.shown(bitmap, into)))
+    }
+
+    fn pixels(
+        &mut self,
+        width: u32,
+        height: u32,
+        rgba: Vec<u8>,
+        into: u32,
+    ) -> wasmtime::Result<Option<u32>> {
+        let drawn = (width.max(height) <= MAX_SIDE).then(|| Bitmap::from_rgba(width, height, rgba));
+        Ok(drawn.flatten().and_then(|bitmap| self.shown(bitmap, into)))
+    }
+
+    fn forget_picture(&mut self, picture: u32) -> wasmtime::Result<()> {
+        for view in [&mut self.video.view, &mut self.camera.view] {
+            _ = view.take_if(|view| *view == picture);
+        }
+        self.images.remove(picture);
+        Ok(())
     }
 
     fn dimensions(&mut self, path: String) -> wasmtime::Result<Option<(u32, u32)>> {
@@ -186,10 +241,11 @@ impl files::Host for AppState {
         edit: files::Edit,
         to: String,
     ) -> wasmtime::Result<u32> {
-        let (Some(from), Some(new)) = (self.shared_at(&path), self.shared_at(&to)) else {
+        let (Some(from), Some(new)) = (self.shared_at(&path), self.place_for(&to, 0)) else {
             return Ok(0);
         };
-        let fits = from.is_file() && !to.is_empty() && new.symlink_metadata().is_err();
+        self.shared.private.changed();
+        let fits = from.is_file() && new.symlink_metadata().is_err();
         Ok(if fits { self.shared.edits.save(from, edit, new) } else { 0 })
     }
 
@@ -202,8 +258,10 @@ impl AppState {
     /// `bitmap` among the app's pictures, in the place of `into`, if that is
     /// one: its number; none past the pixels an app may hold.
     fn shown(&mut self, bitmap: Bitmap, into: u32) -> Option<u32> {
-        let pixels = u64::from(bitmap.width()) * u64::from(bitmap.height());
-        if self.images.pixels() + pixels > MAX_PIXELS {
+        let pixels = |(width, height): (f32, f32)| width as u64 * height as u64;
+        let gone = self.images.size(into).map_or(0, pixels);
+        let come = u64::from(bitmap.width()) * u64::from(bitmap.height());
+        if (self.images.pixels() + come).saturating_sub(gone) > MAX_PIXELS {
             return None;
         }
         if self.images.replace(into, bitmap.clone()) {
@@ -226,10 +284,48 @@ impl AppState {
         Some(bitmap)
     }
 
-    /// Where `path` of the shared files is, for an app that may reach them.
+    /// Where `path` of the shared files is, for an app that may reach them;
+    /// or of the app's own.
     pub(crate) fn shared_at(&self, path: &str) -> Option<PathBuf> {
-        if self.may("files") { self.shared.at(path) } else { None }
+        match own_path(path) {
+            Some(own) => self.shared.private.at(own),
+            None if self.may("files") => self.shared.at(path),
+            None => None,
+        }
     }
+
+    /// Where `path` is, for `bytes` more to be written there: none for the
+    /// top, or past what the app's own files may hold.
+    pub(crate) fn place_for(&mut self, path: &str, bytes: u64) -> Option<PathBuf> {
+        self.place_in_place_of(path, bytes, 0)
+    }
+
+    /// The same, `gone` bytes there written over.
+    fn place_in_place_of(&mut self, path: &str, bytes: u64, gone: u64) -> Option<PathBuf> {
+        let at = self.shared_at(path).filter(|_| !is_top(path))?;
+        let taken = own_path(path).is_none() || self.shared.private.takes(bytes, gone);
+        taken.then_some(at)
+    }
+
+    /// The file at `path` is another than before, when what was done to it
+    /// was `done`, which this gives back: what was kept of it is not it.
+    pub(crate) fn wrote(&mut self, path: &str, done: bool) -> bool {
+        if !done {
+            self.shared.private.changed();
+        }
+        self.shared.kept.retain(|(kept, _), _| kept != path);
+        done
+    }
+}
+
+/// Whether `path` is where the shared files, or the app's own, begin.
+fn is_top(path: &str) -> bool {
+    path.is_empty() || own_path(path).is_some_and(str::is_empty)
+}
+
+/// How many bytes the file at `path` holds; 0 for none.
+fn length(path: &Path) -> u64 {
+    path.symlink_metadata().ok().filter(fs::Metadata::is_file).map_or(0, |file| file.len())
 }
 
 /// What is in `folder`, by name: what is hidden, or cannot be read, left
@@ -354,6 +450,7 @@ fn dimensions(path: &Path) -> Option<(u32, u32)> {
 
 #[cfg(test)]
 mod tests {
+    use super::files::Host as _;
     use super::*;
 
     #[test]
@@ -368,6 +465,51 @@ mod tests {
             assert_eq!(shared.at(outside), None, "{outside}");
         }
         assert_eq!(Shared::new(None).at("Pictures"), None);
+    }
+
+    #[test]
+    fn an_apps_own_files_are_written_part_by_part_and_need_no_files() {
+        let data = std::env::temp_dir().join(format!("bek-own-files-{}", std::process::id()));
+        let mut app = crate::calls::tests::state(&["storage"]);
+        assert!(!app.write("~/a".to_owned(), b"one".to_vec()).unwrap(), "it has none yet");
+        app.shared.private = Private::new(&data);
+        app.shared.root = Some(data.join("shared"));
+        assert!(!app.append("a".to_owned(), b"one".to_vec()).unwrap(), "a shared file");
+        assert!(app.make_folder("~/media".to_owned()).unwrap());
+        for part in [&b"one, "[..], b"two"] {
+            assert!(app.append("~/media/a".to_owned(), part.to_vec()).unwrap());
+        }
+        assert_eq!(app.read("~/media/a".to_owned()).unwrap().unwrap(), b"one, two");
+        assert!(app.rename("~/media/a".to_owned(), "~/b".to_owned()).unwrap());
+        let names = |app: &mut AppState, path: &str| {
+            let entries = app.list(path.to_owned()).unwrap().into_iter();
+            entries.map(|entry| entry.name).collect::<Vec<_>>()
+        };
+        assert_eq!(names(&mut app, "~/"), ["b", "media"]);
+        assert_eq!(names(&mut app, ""), Vec::<String>::new());
+        assert!(app.space().unwrap().is_some());
+        assert!(!app.remove("~/".to_owned()).unwrap() && app.remove("~/b".to_owned()).unwrap());
+        assert_eq!(app.shared.private.room(), 1 << 30);
+        fs::remove_dir_all(data).unwrap();
+    }
+
+    #[test]
+    fn a_picture_an_app_drew_is_shown_in_anothers_place_and_let_go() {
+        let mut app = crate::calls::tests::state(&[]);
+        let drawn = |app: &mut AppState, side: u32, into| {
+            app.pixels(side, side, vec![9; (side * side * 4) as usize], into).unwrap()
+        };
+        let one = drawn(&mut app, 2, 0).unwrap();
+        assert_eq!(drawn(&mut app, 3, one), Some(one));
+        assert_eq!(app.images.size(one), Some((3.0, 3.0)));
+        assert_eq!(app.pixels(2, 2, vec![9; 15], 0).unwrap(), None, "too few");
+        let large = drawn(&mut app, 4096, 0).unwrap();
+        let other = drawn(&mut app, 4095, 0).unwrap();
+        assert_eq!(drawn(&mut app, 4096, 0), None, "there is no more room");
+        assert_eq!(drawn(&mut app, 4096, large), Some(large), "in its own place there is");
+        app.forget_picture(large).unwrap();
+        assert!(app.images.get(large).is_none() && drawn(&mut app, 4095, 0).is_some());
+        assert!(app.images.get(other).is_some());
     }
 
     #[test]

@@ -166,8 +166,8 @@ impl wit::Host for AppState {
     }
 
     fn copy_in(&mut self, types: Vec<String>, path: String) -> wasmtime::Result<u32> {
-        let folder = (self.may("files") && !path.is_empty() && lawful(&types))
-            .then(|| self.shared.at(&path))
+        let folder = (!path.is_empty() && lawful(&types))
+            .then(|| self.shared_at(&path))
             .flatten()
             .filter(|folder| folder.is_dir());
         let Some((folder, id)) = folder.and_then(|folder| Some((folder, self.picks.begin(true)?)))

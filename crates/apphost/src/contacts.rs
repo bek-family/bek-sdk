@@ -237,7 +237,9 @@ impl AppState {
         let picture = self.contact(number)?.picture.clone()?;
         let key = (number.to_owned(), max.clamp(1, PICTURE_SIDE));
         let given = self.faces.given.get(&key).copied();
-        if let Some((_, handle)) = given.filter(|(which, _)| *which == picture.number) {
+        let shown = |handle| self.images.get(handle).is_some();
+        let same = given.filter(|(which, handle)| *which == picture.number && shown(*handle));
+        if let Some((_, handle)) = same {
             return Some(handle);
         }
         let bitmap = picture.bitmap(key.1)?;

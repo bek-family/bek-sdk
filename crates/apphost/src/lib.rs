@@ -24,6 +24,7 @@ mod newer;
 mod own;
 mod phone;
 mod pick;
+mod private;
 mod radio;
 mod recorder;
 mod socket;
@@ -32,6 +33,7 @@ mod storage;
 mod store;
 mod store_index;
 mod system;
+mod transfer;
 mod vpn;
 mod wallpaper;
 mod web;
@@ -67,6 +69,7 @@ pub use net::{Canned, MAX_BODY, MAX_IN_FLIGHT, Network, origin_of};
 pub use newer::{NewerSystem, UpdateNews, UpdateStage};
 pub use package::Manifest;
 pub use pick::{MAX_PICKED, PickAsk, Picked, copy_into};
+pub use private::{own_folder, own_path};
 pub use radio::{WifiDoing, WifiTrouble};
 pub use recorder::{RecorderAsk, Recording};
 pub use state::{
@@ -103,6 +106,7 @@ pub use web::{DownloadState, Look, WebAsk, WebDownload, WebTab};
 use crate::bindings::PhoneApp;
 use crate::net::Fetches;
 use crate::own::OwnFiles;
+use crate::private::Private;
 use crate::state::AppState;
 use crate::storage::Storage;
 
@@ -235,11 +239,14 @@ impl App {
             .map_err(|error| AppError::Compile(error.to_string()))?;
         let linker = linker(engine).map_err(|error| AppError::Compile(error.to_string()))?;
         let limits = StoreLimitsBuilder::new().memory_size(MAX_MEMORY).build();
-        let storage = Storage::new(setup.data, setup.needs.iter().any(|need| need == "storage"));
+        let keeps = setup.needs.iter().any(|need| need == "storage");
+        let private = if keeps { Private::new(&setup.data) } else { Private::default() };
+        let storage = Storage::new(setup.data, keeps);
         let fetches = Fetches::new(setup.network, &setup.origins);
         let mut state = AppState::new(storage, fetches, setup.context, setup.needs, limits);
         (state.alarm, state.woken) = (setup.alarm, setup.woken);
         state.shared = files::Shared::new(setup.shared);
+        state.shared.private = private;
         state.camera.cameras = setup.cameras;
         state.recorder.offered = setup.microphone;
         state.own = own;
@@ -265,6 +272,7 @@ impl App {
     pub fn update(&mut self) -> Result<(), AppError> {
         self.store.data_mut().requests.frame_at = None;
         self.store.data().fetches.take_arrived();
+        self.store.data().transfers.take_moved();
         let answering = self.store.data().document.has_events();
         self.store.data_mut().answering = answering;
         self.store.set_epoch_deadline(UPDATE_TICKS);
@@ -274,14 +282,15 @@ impl App {
     }
 
     /// Whether the app should update now: something happened on its page,
-    /// the frame it asked for is due, or an answer to its `fetch` or a
-    /// message on its `socket` came.
+    /// the frame it asked for is due, an answer to its `fetch` or a message
+    /// on its `socket` came, or its `transfer` went on.
     #[must_use]
     pub fn wants_update(&self, now: Instant) -> bool {
         let state = self.store.data();
         state.document.has_events()
             || state.requests.frame_at.is_some_and(|at| at <= now)
             || state.fetches.arrived()
+            || state.transfers.moved()
     }
 
     /// Whether it has a connection kept open (`socket`): one that needs
@@ -291,10 +300,11 @@ impl App {
         self.store.data().sockets.any()
     }
 
-    /// Whether it waits for an answer to a request of its own (`fetch`).
+    /// Whether it waits for an answer to a request of its own (`fetch`,
+    /// `transfer`).
     #[must_use]
     pub fn is_asking(&self) -> bool {
-        self.store.data().fetches.any()
+        self.store.data().fetches.any() || self.store.data().transfers.any()
     }
 
     /// Whether something came of its requests or its connections since it
@@ -402,6 +412,13 @@ impl App {
         self.store.data_mut().skip(skip);
     }
 
+    /// Where the file an app names by `path` is on the device: a shared one,
+    /// or one of its own (`~/…`); none for one it may not reach.
+    #[must_use]
+    pub fn file_at(&self, path: &str) -> Option<PathBuf> {
+        self.store.data().shared_at(path)
+    }
+
     /// What it asked of the phone's sound since it was last asked, in
     /// order.
     pub fn take_audio_asks(&mut self) -> Vec<AudioAsk> {
@@ -444,6 +461,7 @@ impl App {
     pub fn recording_ended(&mut self, ms: u32) {
         let recorder = &mut self.store.data_mut().recorder;
         (recorder.going, recorder.ended) = (None, Some(ms));
+        self.store.data_mut().shared.private.changed();
         self.refresh();
     }
 

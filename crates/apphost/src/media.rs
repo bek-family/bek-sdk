@@ -1,5 +1,6 @@
 //! Sound and video an app plays from the shared files, for an app whose
-//! manifest needs `files`. The phone plays one song at a time for all its
+//! manifest needs `files`, or from its own files (`~/…`), which then is all
+//! it has to do with what plays. The phone plays one song at a time for all its
 //! apps, as Android's media playback does: the embedder says what plays,
 //! and an app asks to play, pause, seek or stop. A video plays into a
 //! picture of the app's, put in place frame by frame as the embedder
@@ -8,6 +9,7 @@
 use render::Bitmap;
 
 use crate::bindings::bek::phone::{audio, video};
+use crate::private::own_path;
 use crate::state::AppState;
 
 /// What plays on the phone's speaker, as the embedder says it: the song's
@@ -89,6 +91,7 @@ impl audio::Host for AppState {
         if !self.is_shared_file(&path) {
             return Ok(false);
         }
+        self.sounded |= own_path(&path).is_some();
         self.ask_audio(AudioAsk::Play(path));
         Ok(true)
     }
@@ -226,14 +229,22 @@ impl AppState {
         self.shared_at(path).is_some_and(|file| file.is_file())
     }
 
-    /// What plays, for an app that may hear of it.
+    /// What plays, for an app that may hear of it: one that needs no files
+    /// hears only of its own.
     fn heard(&self) -> Option<&AudioView> {
-        self.may("files").then_some(&self.audio)
+        let playing = self.audio.playing.as_deref();
+        let own = || self.sounded && playing.is_none_or(|path| own_path(path).is_some());
+        (self.may("files") || own()).then_some(&self.audio)
+    }
+
+    /// Whether it asked for a sound of its own that does not play yet.
+    fn begins(&self) -> bool {
+        self.sounded && self.requests.audio.iter().any(|ask| matches!(ask, AudioAsk::Play(_)))
     }
 
     /// Next or Previous asked for on the headphones, for the app to take.
     pub(crate) fn skip(&mut self, skip: Skip) {
-        if self.may("files") && self.skips.len() < MAX_ASKS {
+        if self.heard().is_some() && self.skips.len() < MAX_ASKS {
             self.skips.push_back(skip);
         }
     }
@@ -248,7 +259,9 @@ impl AppState {
     }
 
     fn ask_audio(&mut self, ask: AudioAsk) {
-        if self.may("files") && self.requests.audio.len() < MAX_ASKS {
+        let own = matches!(&ask, AudioAsk::Play(path) if own_path(path).is_some());
+        let may = own || self.begins() || self.heard().is_some();
+        if may && self.requests.audio.len() < MAX_ASKS {
             self.requests.audio.push(ask);
         }
     }
@@ -283,6 +296,30 @@ mod tests {
         state.answering = true;
         state.set_volume(130).unwrap();
         assert_eq!(state.requests.audio, [AudioAsk::Volume(100)]);
+    }
+
+    #[test]
+    fn an_app_that_needs_no_files_has_to_do_with_its_own_sound_alone() {
+        let data = std::env::temp_dir().join(format!("bek-sounded-{}", std::process::id()));
+        let mut state = state(&["storage"]);
+        state.shared.private = crate::private::Private::new(&data);
+        std::fs::create_dir_all(data.join("files")).unwrap();
+        std::fs::write(data.join("files/a.ogg"), b"OggS").unwrap();
+        state.audio.playing = Some("Music/song.mp3".to_owned());
+        state.pause().unwrap();
+        assert!(!state.play("Music/song.mp3".to_owned()).unwrap());
+        assert_eq!((state.playing().unwrap(), state.requests.audio.len()), (None, 0));
+        assert!(state.play("~/a.ogg".to_owned()).unwrap());
+        state.seek(300).unwrap();
+        let asked = [AudioAsk::Play("~/a.ogg".to_owned()), AudioAsk::Seek(300)];
+        assert_eq!(std::mem::take(&mut state.requests.audio), asked);
+        state.stop().unwrap();
+        assert_eq!(state.requests.audio, [], "the song is another's");
+        state.audio.playing = Some("~/a.ogg".to_owned());
+        state.stop().unwrap();
+        assert_eq!(state.requests.audio, [AudioAsk::Stop]);
+        assert_eq!(state.playing().unwrap().as_deref(), Some("~/a.ogg"));
+        std::fs::remove_dir_all(data).unwrap();
     }
 
     #[test]

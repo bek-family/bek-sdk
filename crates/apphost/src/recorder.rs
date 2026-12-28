@@ -1,5 +1,5 @@
 //! The phone's microphone recorded into a sound file, for an app whose
-//! manifest needs `microphone` and `files`. The embedder says whether the
+//! manifest needs `microphone`, and `files` unless it is one of its own. The embedder says whether the
 //! device has a microphone, records what the app asks for, says how the
 //! recording goes on, and once it ended how long it is.
 
@@ -47,7 +47,8 @@ impl recorder::Host for AppState {
 
     fn start(&mut self, path: String) -> wasmtime::Result<bool> {
         let free = self.may_record() && self.recorder.going.is_none();
-        let Some(file) = self.shared_at(&path).filter(|file| free && !file.exists()) else {
+        let place = if free { self.place_for(&path, 0) } else { None };
+        let Some(file) = place.filter(|file| !file.exists()) else {
             return Ok(false);
         };
         let made = file.parent().is_some_and(|folder| fs::create_dir_all(folder).is_ok());
@@ -92,7 +93,8 @@ impl recorder::Host for AppState {
 
 impl AppState {
     fn may_record(&self) -> bool {
-        self.recorder.offered && self.may("microphone") && self.may("files")
+        let keeps = self.may("files") || self.shared_at("~/").is_some();
+        self.recorder.offered && self.may("microphone") && keeps
     }
 
     /// Its recording held, or on again: said so to it at once.

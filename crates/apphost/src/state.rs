@@ -18,7 +18,7 @@ use crate::contacts::Faces;
 use crate::files::Shared;
 use crate::glance::GlanceAsk;
 use crate::media::{AudioAsk, AudioView, Skip, VideoAsk, VideoState};
-use crate::net::Fetches;
+use crate::net::{Fetches, Transfers};
 use crate::own::OwnFiles;
 use crate::pick::{PickAsk, Picks};
 use crate::recorder::{RecorderAsk, RecorderState};
@@ -177,6 +177,8 @@ pub struct AppState {
     pub storage: Storage,
     /// Its requests to the network.
     pub fetches: Fetches,
+    /// Its files on their way to its servers and from them (`transfer`).
+    pub transfers: Transfers,
     /// Its connections kept open (`socket`).
     pub sockets: Sockets,
     pub context: Context,
@@ -206,6 +208,8 @@ pub struct AppState {
     pub shared: Shared,
     pub camera: CameraState,
     pub audio: AudioView,
+    /// Whether it had one of its own files played.
+    pub sounded: bool,
     /// What the person asked for on their headphones, for it to take.
     pub skips: VecDeque<Skip>,
     pub video: VideoState,
@@ -244,6 +248,7 @@ impl AppState {
             images: Images::default(),
             storage,
             fetches,
+            transfers: Transfers::default(),
             sockets: Sockets::default(),
             context,
             requests: Requests::default(),
@@ -260,6 +265,7 @@ impl AppState {
             shared: Shared::default(),
             camera: CameraState::default(),
             audio: AudioView::default(),
+            sounded: false,
             skips: VecDeque::new(),
             video: VideoState::default(),
             recorder: RecorderState::default(),

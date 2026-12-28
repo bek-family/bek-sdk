@@ -7,6 +7,7 @@
 //! answer comes, to run the app, which takes it with `fetch-poll`. The
 //! bytes each app's requests carry are counted, and the embedder's own.
 
+mod carrying;
 mod pieces;
 
 use std::cell::Cell;
@@ -25,6 +26,8 @@ use ureq::unversioned::transport::{
     Buffers, ConnectProxyConnector, ConnectionDetails, Connector, NextTimeout, RustlsConnector,
     TcpConnector, Transport,
 };
+
+pub use carrying::{Cargo, Transfers};
 
 /// Requests one app may have under way at once.
 pub const MAX_IN_FLIGHT: usize = 8;
@@ -366,12 +369,18 @@ impl Fetches {
         Ok(())
     }
 
-    /// Why `request` may not go, if it may not.
-    fn check(&self, request: &Request) -> Result<(), String> {
+    /// Why `request` may not go, if it may not, whatever else is under way.
+    fn check_request(&self, request: &Request) -> Result<(), String> {
         self.check_origin(&request.url)?;
         if request.body.len() > MAX_BODY {
             return Err(format!("a request's body is at most {} MiB", MAX_BODY >> 20));
         }
+        Ok(())
+    }
+
+    /// Why `request` may not go now, if it may not.
+    fn check(&self, request: &Request) -> Result<(), String> {
+        self.check_request(request)?;
         if self.flying.len() >= MAX_IN_FLIGHT {
             return Err(format!("{MAX_IN_FLIGHT} requests are under way already"));
         }
@@ -452,11 +461,7 @@ fn perform(agent: &Agent, request: Request) -> Answer {
     }
     let request = builder.body(request.body).map_err(|error| error.to_string())?;
     let mut response = agent.run(request).map_err(|error| error.to_string())?;
-    let headers = response
-        .headers()
-        .iter()
-        .map(|(name, value)| (name.to_string(), String::from_utf8_lossy(value.as_bytes()).into()))
-        .collect();
+    let headers = carrying::headers_of(response.headers());
     let body = response
         .body_mut()
         .with_config()

@@ -14,7 +14,7 @@ The app's manifest is `--manifest <manifest.toml>`, or the one its package carri
 The phone's services the preview stands in for:
 - `--phone <file>`: its contacts, calls and messages, JSON (`crates/preview/src/phone.rs` shows the shape). A dial is logged, a message sent is added, a contact saved or removed is so;
 - `--place <lat,lon>`: where the phone is;
-- `--files <folder>`: the shared files, else a folder beside the app's store;
+- `--files <folder>`: the shared files, else a folder beside the app's store; the app's own (`~/…`) are in `files` in its store's folder;
 - `--camera <picture>`: what its camera sees; a photo is that picture among the shared files, and a code (QR) in it is read;
 - `--offers`: its pickers and wallpaper are said to be there; what the app asks of them is logged, and nothing is picked;
 - a song plays without a sound and a video shows its first frame: paused, moved and as loud as the app asks, time not going on in them;

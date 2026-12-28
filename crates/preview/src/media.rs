@@ -5,7 +5,6 @@
 //! does not go on in either, so a screen is the same each time.
 
 use std::fs;
-use std::path::Path;
 
 use apphost::{App, AudioAsk, AudioView, VideoAsk, VideoClock};
 
@@ -37,9 +36,8 @@ impl Media {
     }
 
     /// What `app` asked of its sound and its video done, a line for each;
-    /// it then sees so at its next update, now. `shared` is the shared
-    /// files' folder.
-    pub fn answer(&mut self, app: &mut App, shared: Option<&Path>) -> Vec<String> {
+    /// it then sees so at its next update, now.
+    pub fn answer(&mut self, app: &mut App) -> Vec<String> {
         let (sound, moves) = (app.take_audio_asks(), app.take_video_asks());
         if sound.is_empty() && moves.is_empty() {
             return Vec::new();
@@ -50,7 +48,7 @@ impl Media {
             self.hear(ask);
         }
         for ask in moves {
-            self.show(app, ask, shared);
+            self.show(app, ask);
         }
         app.set_audio(self.audio.clone());
         app.set_video_clock(self.video);
@@ -72,10 +70,10 @@ impl Media {
         }
     }
 
-    fn show(&mut self, app: &mut App, ask: VideoAsk, shared: Option<&Path>) {
+    fn show(&mut self, app: &mut App, ask: VideoAsk) {
         match ask {
             VideoAsk::Play(path) => {
-                let bytes = shared.and_then(|shared| fs::read(shared.join(path)).ok());
+                let bytes = app.file_at(&path).and_then(|file| fs::read(file).ok());
                 let head = bytes.as_deref().map_or(&[][..], |all| &all[..all.len().min(HEAD)]);
                 self.video = VideoClock {
                     duration_ms: avi_length(head).unwrap_or(0),
