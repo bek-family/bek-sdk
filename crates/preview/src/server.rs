@@ -178,7 +178,12 @@ fn action(request: &Request, current: impl FnOnce() -> Settings) -> Result<Actio
         }
         "/api/press" => Action::Press { x: number("x")?, y: number("y")? },
         "/api/release" => Action::Release,
-        "/api/pinch" => Action::Pinch { x: number("x")?, y: number("y")?, scale: number("scale")? },
+        "/api/pinch" => Action::Pinch {
+            x: number("x")?,
+            y: number("y")?,
+            scale: number("scale")?,
+            turn: if request.query("turn").is_some() { number("turn")? } else { 0.0 },
+        },
         "/api/back" => Action::Back,
         "/api/type" => Action::Type(String::from_utf8_lossy(&request.body).into_owned()),
         "/api/key" => Action::Key(match request.query("name") {

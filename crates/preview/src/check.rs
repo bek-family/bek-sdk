@@ -44,8 +44,9 @@
 //! [[step]]
 //! release = true     # and lifted
 //! [[step]]
-//! pinch = ["Milk", 200]  # two fingers put down about these words, moved until
-//!                    # they are 200 percent as far apart, and lifted
+//! pinch = ["Milk", 200, 45]  # two fingers put down about these words, moved
+//!                    # until they are 200 percent as far apart and turned by
+//!                    # 45 degrees clockwise (left out, none), and lifted
 //! [[step]]
 //! see = "1"          # some text, or a field's value, is these words
 //! [[step]]
@@ -372,9 +373,10 @@ fn touch(session: &mut Session, what: &str, value: &toml::Value) -> Result<(), S
             move_finger(session, &moves.ok_or("move is given right and down")?);
         }
         "pinch" => {
-            let (words, percent) = pinched(value).ok_or("pinch is given words and percent")?;
+            let given = pinched(value).ok_or("pinch is given words, percent and degrees")?;
+            let (words, percent, turn) = given;
             let (x, y) = place_of(&session.nodes(), words)?;
-            session.act(Action::Pinch { x, y, scale: percent / 100.0 });
+            session.act(Action::Pinch { x, y, scale: percent / 100.0, turn });
         }
         "swipe_left" | "swipe_right" => {
             let from = place_of(&session.nodes(), words()?)?;
@@ -394,13 +396,15 @@ fn dragged(value: &toml::Value) -> Option<(&str, Vec<(f32, f32)>)> {
     Some((words.as_str()?, moved_by(moves)?))
 }
 
-/// The words, and how many percent as far apart two fingers go, a `pinch`
-/// step is given.
-fn pinched(value: &toml::Value) -> Option<(&str, f32)> {
-    let [words, percent] = value.as_array()?.as_slice() else {
-        return None;
+/// The words, how many percent as far apart two fingers go and how many
+/// degrees they turn, a `pinch` step is given.
+fn pinched(value: &toml::Value) -> Option<(&str, f32, f32)> {
+    let (words, percent, turn) = match value.as_array()?.as_slice() {
+        [words, percent] => (words, percent, 0.0),
+        [words, percent, turn] => (words, percent, far(turn)?),
+        _ => return None,
     };
-    Some((words.as_str()?, far(percent).filter(|to| *to > 0.0)?))
+    Some((words.as_str()?, far(percent).filter(|to| *to > 0.0)?, turn))
 }
 
 /// Moves right and down, a pair of numbers each; at least one.

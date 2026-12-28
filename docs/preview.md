@@ -50,7 +50,7 @@ The page uses an API, and so can an editor, a test or an agent. It answers only 
 | `POST /api/drag?x=&y=&dx=&dy=` | A finger, now at `(x, y)`, moved by `(dx, dy)`: its first move decides whether it scrolls what is under it or, sideways, moves an element listening for `swipe` with it, or, to the left, a little way, one listening for `swipe-left` |
 | `POST /api/press?x=&y=` | A finger put down there and kept: what listens for a finger (`finger`) has it from then through every `/api/drag` until `/api/release`, which is also the only thing that ends it; where nothing does, the press is nothing yet. `finger` in the state says whether something has it |
 | `POST /api/release` | The finger lifted after dragging: an element moved a third of its width or more is swiped (`swipe` with `left` or `right`), one moved 56 pixels to the left is told `swipe-left`, else put back |
-| `POST /api/pinch?x=&y=&scale=` | Two fingers put down about `(x, y)`, moved until they are `scale` times as far apart, and lifted: told to what listens for `pinch` there. On the preview's page, the wheel with Ctrl held |
+| `POST /api/pinch?x=&y=&scale=&turn=` | Two fingers put down about `(x, y)`, moved until they are `scale` times as far apart and turned by `turn` degrees clockwise (none, left out), and lifted: told to what listens for `pinch` there. On the preview's page, the wheel with Ctrl held |
 | `POST /api/back` | The phone's Back |
 | `POST /api/type` | The body's text typed at the end of the field in focus |
 | `POST /api/key?name=` | `backspace` or `enter` |

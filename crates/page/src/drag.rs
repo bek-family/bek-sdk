@@ -68,8 +68,10 @@ pub enum Drag {
     /// screen as it was then, wherever it goes meanwhile.
     Touching { element: NodeId, place: Rect },
     /// Telling `element` how far two fingers have come apart, which were
-    /// `apart` of the screen's pixels from each other as they were put down.
-    Pinching { element: NodeId, apart: f32 },
+    /// `apart` of the screen's pixels from each other as they were put down,
+    /// and how far the line between them has `turned` since, which is now
+    /// that `way`; in degrees.
+    Pinching { element: NodeId, apart: f32, way: f32, turned: f32 },
 }
 
 impl Drag {
@@ -99,7 +101,8 @@ impl Drag {
 
     /// Two fingers at `fingers` on the screen: the element under the middle
     /// between them, or one around it, that listens for them (`pinch`) told
-    /// how many times farther apart they are than as they were put down, and
+    /// how many times farther apart they are than as they were put down, how
+    /// many degrees the line between them has turned since, clockwise, and
     /// where on it that middle is. Whether one does; what the first finger
     /// did until then ends so.
     pub fn pinched(
@@ -110,22 +113,31 @@ impl Drag {
         fingers: [(f32, f32); 2],
     ) -> bool {
         let [one, other] = fingers;
-        let now = (one.0 - other.0).hypot(one.1 - other.1).max(1.0);
+        let (across, down) = (other.0 - one.0, other.1 - one.1);
+        let (now, points) = (across.hypot(down).max(1.0), down.atan2(across).to_degrees());
         let middle = (f32::midpoint(one.0, other.0), f32::midpoint(one.1, other.1));
         if !matches!(self, Drag::Pinching { .. }) {
-            let under = crate::element_at(document, viewport, fonts, middle);
+            // One that has a finger already is the only one two are for.
+            let under = match *self {
+                Drag::Touching { element, .. } => Some(element),
+                _ => crate::element_at(document, viewport, fonts, middle),
+            };
             let Some(element) = under.and_then(|under| listening(document, under, "pinch")) else {
                 return false;
             };
             self.taken(document);
-            *self = Drag::Pinching { element, apart: now };
+            *self = Drag::Pinching { element, apart: now, way: points, turned: 0.0 };
         }
-        let Drag::Pinching { element, apart } = *self else {
+        let Drag::Pinching { element, apart, way, turned } = self else {
             return false;
         };
-        if let Some(place) = crate::on_screen(document, element, viewport) {
+        // Which of them is told first may change: the line is the same.
+        let by = (points - *way + 90.0).rem_euclid(180.0) - 90.0;
+        (*way, *turned) = (points, *turned + by);
+        if let Some(place) = crate::on_screen(document, *element, viewport) {
             let (x, y) = place_on((place, viewport.factor()), middle).1;
-            document.dispatch("pinch", element, &format!("{:.4}", now / apart), x, y);
+            let said = format!("{:.4} {:.2}", now / *apart, *turned);
+            document.dispatch("pinch", *element, &said, x, y);
         }
         true
     }
@@ -473,9 +485,35 @@ mod tests {
         assert!(!drag.moved(&mut document, viewport(), fonts, (60.0, 20.0), (10.0, 0.0)));
         assert!(drag.released(&mut document));
         let said = |value: &str, at| ("pinch".to_owned(), value.to_owned(), at);
-        let all =
-            [said("1.0000", (70.0, 20.0)), said("2.0000", (90.0, 20.0)), said("up", (0.0, 0.0))];
-        assert_eq!(told(&mut document), all);
+        let apart = [said("1.0000 0.00", (70.0, 20.0)), said("2.0000 0.00", (90.0, 20.0))];
+        assert_eq!(told(&mut document), [&apart[..], &[said("up", (0.0, 0.0))]].concat());
+    }
+
+    #[test]
+    fn two_fingers_turned_say_how_far_past_half_a_turn_and_whichever_is_first() {
+        let (mut document, one) = page();
+        document.listen(one, "pinch").unwrap();
+        let (mut drag, fonts) = (Drag::default(), &mut Fonts::new());
+        let mut turned = |degrees: f32, swapped: bool| {
+            let (down, across) = degrees.to_radians().sin_cos();
+            let mut fingers = [
+                (50.0 - across * 15.0, 20.0 - down * 15.0),
+                (50.0 + across * 15.0, 20.0 + down * 15.0),
+            ];
+            if swapped {
+                fingers.reverse();
+            }
+            drag.pinched(&mut document, viewport(), fonts, fingers);
+            told(&mut document).remove(0).1
+        };
+        assert_eq!(turned(170.0, false), "1.0000 0.00");
+        assert_eq!(turned(200.0, false), "1.0000 30.00");
+        assert_eq!(turned(230.0, true), "1.0000 60.00");
+        for degrees in [280.0, 330.0, 380.0] {
+            turned(degrees, true);
+        }
+        assert_eq!(turned(430.0, false), "1.0000 260.00");
+        assert_eq!(turned(400.0, false), "1.0000 230.00", "and back");
     }
 
     #[test]

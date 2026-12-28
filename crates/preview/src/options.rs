@@ -39,7 +39,7 @@ options:
 
 steps (shot):
   tap:X,Y   hold:X,Y   scroll:X,Y,DX,DY   press:X,Y   drag:X,Y,DX,DY   release
-  pinch:X,Y,SCALE   back   type:TEXT   key:enter|backspace   wait:MS";
+  pinch:X,Y,SCALE[,TURN]   back   type:TEXT   key:enter|backspace   wait:MS";
 
 /// The port the page is on when none is named.
 const DEFAULT_PORT: u16 = 7300;
@@ -229,8 +229,8 @@ fn described(read: &mut Read, option: &str, value: &str) -> Result<(), String> {
 
 /// A step: `tap:X,Y`, `hold:X,Y`, `scroll:X,Y,DX,DY`, `press:X,Y` (a finger
 /// put down and kept), `drag:X,Y,DX,DY` (moved), `release` (lifted),
-/// `pinch:X,Y,SCALE` (two fingers about a place, moved to so many times as
-/// far apart), `back`, `type:TEXT`, `key:K` or `wait:MS`.
+/// `pinch:X,Y,SCALE` or `pinch:X,Y,SCALE,TURN` (two fingers about a place,
+/// moved to so many times as far apart and turned by so many degrees), `back`, `type:TEXT`, `key:K` or `wait:MS`.
 fn step(text: &str) -> Result<Step, String> {
     let (word, rest) = text.split_once(':').unwrap_or((text, ""));
     let numbers = || -> Result<Vec<f32>, String> {
@@ -245,7 +245,8 @@ fn step(text: &str) -> Result<Step, String> {
         ("scroll", Ok(&[x, y, dx, dy])) => Action::Scroll { x, y, dx, dy },
         ("drag", Ok(&[x, y, dx, dy])) => Action::Drag { x, y, dx, dy },
         ("press", Ok(&[x, y])) => Action::Press { x, y },
-        ("pinch", Ok(&[x, y, scale])) if scale > 0.0 => Action::Pinch { x, y, scale },
+        ("pinch", Ok(&[x, y, scale])) if scale > 0.0 => Action::Pinch { x, y, scale, turn: 0.0 },
+        ("pinch", Ok(&[x, y, scale, turn])) if scale > 0.0 => Action::Pinch { x, y, scale, turn },
         ("release", _) if rest.is_empty() => Action::Release,
         ("back", _) if rest.is_empty() => Action::Back,
         ("type", _) => Action::Type(rest.to_owned()),
@@ -316,7 +317,9 @@ mod tests {
 
     #[test]
     fn a_finger_is_put_down_moved_and_lifted_and_two_are_moved_apart() {
-        let shot = parsed("shot app.wasm out.png press:1,2 drag:3,4,2,2 release pinch:5,6,1.5");
+        let shot = parsed(
+            "shot app.wasm out.png press:1,2 drag:3,4,2,2 release pinch:5,6,1.5 pinch:5,6,1,-30",
+        );
         let Ok(Command::Shot { steps, .. }) = shot else {
             panic!("a shot");
         };
@@ -324,7 +327,8 @@ mod tests {
             Action::Press { x: 1.0, y: 2.0 },
             Action::Drag { x: 3.0, y: 4.0, dx: 2.0, dy: 2.0 },
             Action::Release,
-            Action::Pinch { x: 5.0, y: 6.0, scale: 1.5 },
+            Action::Pinch { x: 5.0, y: 6.0, scale: 1.5, turn: 0.0 },
+            Action::Pinch { x: 5.0, y: 6.0, scale: 1.0, turn: -30.0 },
         ];
         assert_eq!(steps, actions.map(Step::Act));
     }

@@ -33,6 +33,8 @@ const SHOWINGS: usize = 8;
 /// The color under a page that paints none: the phone's, in each theme.
 /// How far apart two fingers are put down for a pinch, in the page's pixels.
 const FINGERS_APART: f32 = 100.0;
+/// How far they turn between two moves at most, in degrees.
+const TURNED_AT_ONCE: f32 = 45.0;
 const LIGHT_BASE: Color = Color::WHITE;
 const DARK_BASE: Color = Color::BLACK;
 
@@ -74,11 +76,13 @@ pub enum Action {
     /// The finger lifted after moving: what it swiped far enough swiped.
     Release,
     /// Two fingers put down about a place on the page, moved until they are
-    /// `scale` times as far apart, and lifted.
+    /// `scale` times as far apart and turned by `turn` degrees clockwise,
+    /// and lifted.
     Pinch {
         x: f32,
         y: f32,
         scale: f32,
+        turn: f32,
     },
     /// The phone's Back.
     Back,
@@ -235,7 +239,9 @@ impl Session {
                     self.drag.released(app.page().0);
                 }
             }
-            Action::Pinch { x, y, scale } => self.on_page(|page| page.pinch((x, y), scale)),
+            Action::Pinch { x, y, scale, turn } => {
+                self.on_page(|page| page.pinch((x, y), scale, turn));
+            }
             Action::Back => self.back(),
             Action::Type(text) => self.on_page(|page| page.type_text(&text)),
             Action::Key(key) => self.on_page(|page| page.key(key)),
@@ -646,9 +652,16 @@ impl OnPage<'_> {
         self.drag.released(self.app.page().0);
     }
 
-    fn pinch(&mut self, (x, y): (f32, f32), scale: f32) {
-        for apart in [1.0, scale].map(|scale| FINGERS_APART * scale / 2.0) {
-            let fingers = [(x, y - apart), (x, y + apart)];
+    /// The two fingers one above the other, turned a little at a time, as
+    /// fingers do.
+    fn pinch(&mut self, (x, y): (f32, f32), scale: f32, turn: f32) {
+        let steps = (turn.abs() / TURNED_AT_ONCE).ceil().max(1.0) as u16;
+        for step in 0..=steps {
+            let done = f32::from(step) / f32::from(steps);
+            let (across, down) = (turn * done).to_radians().sin_cos();
+            let far = FINGERS_APART / 2.0 * (1.0 + (scale - 1.0) * done);
+            let (across, down) = (across * far, down * far);
+            let fingers = [(x + across, y - down), (x - across, y + down)];
             if !self.drag.pinched(self.app.page().0, self.viewport, self.fonts, fingers) {
                 return;
             }

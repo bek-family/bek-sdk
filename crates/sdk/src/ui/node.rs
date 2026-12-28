@@ -247,14 +247,21 @@ impl<M> Node<M> {
         })
     }
 
-    /// Two fingers on it, coming apart or together: told as they move, and
+    /// Two fingers on it, coming apart or together, or turning: told as they
+    /// move, and
     /// of none once one of them is lifted. A photo seen from nearer.
     #[must_use]
     pub fn on_pinch(self, make: impl Fn(Option<Pinch>) -> M + 'static) -> Self {
         self.on("pinch", move |told| {
             let mut numbers = told.split(' ').map_while(|part| part.parse::<f32>().ok());
             let mut next = || numbers.next();
-            make(next().zip(next()).zip(next()).map(|((scale, x), y)| Pinch { scale, x, y }))
+            let [scale, turn, x, y] = [(); 4].map(|()| next());
+            make(scale.zip(turn).zip(x.zip(y)).map(|((scale, turn), (x, y))| Pinch {
+                scale,
+                turn,
+                x,
+                y,
+            }))
         })
     }
 
@@ -280,11 +287,13 @@ fn pointed(told: &str) -> Option<[f32; 4]> {
 }
 
 /// Two fingers on an element: how many times farther apart they are than as
-/// they were put down (less than 1, nearer), and where on it the middle
+/// they were put down (less than 1, nearer), how far the line between them
+/// has turned since, in degrees clockwise, and where on it the middle
 /// between them is now, in the page's pixels.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Pinch {
     pub scale: f32,
+    pub turn: f32,
     pub x: f32,
     pub y: f32,
 }
@@ -369,7 +378,8 @@ mod tests {
         let node: Node<Option<Pinch>> = Node::new("img").on_pinch(|pinch| pinch);
         let (kind, make) = &node.handlers[0];
         assert_eq!(*kind, "pinch");
-        assert_eq!(make("1.5000 40 -2.5"), Some(Pinch { scale: 1.5, x: 40.0, y: -2.5 }));
+        let pinch = Pinch { scale: 1.5, turn: -30.0, x: 40.0, y: -2.5 };
+        assert_eq!(make("1.5000 -30.00 40 -2.5"), Some(pinch));
         assert_eq!(make("up 0 0"), None);
     }
 
