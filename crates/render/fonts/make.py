@@ -50,9 +50,9 @@ CODEPOINTS = ("MaterialSymbolsRounded.codepoints", SYMBOLS_BASE + "MaterialSymbo
               "a7404d9e5a1b63f496cf05ace45d386075886b5a7f123fba9f29527cb6006fde")
 
 # What the phone writes: Latin with its extensions (Uzbek's oʻ and gʻ
-# among them), Cyrillic, punctuation, currency, arrows, math and a few
-# signs and shapes.
-RANGES = [(0x20, 0x7E), (0xA0, 0x24F), (0x2B0, 0x2FF), (0x300, 0x36F), (0x400, 0x52F),
+# among them), Cyrillic, punctuation, currency, arrows, math with its π, and
+# a few signs and shapes.
+RANGES = [(0x20, 0x7E), (0xA0, 0x24F), (0x2B0, 0x2FF), (0x300, 0x36F), (0x3C0, 0x3C0), (0x400, 0x52F),
           (0x2000, 0x206F), (0x20A0, 0x20CF), (0x2100, 0x214F), (0x2190, 0x21FF),
           (0x2200, 0x22FF), (0x2300, 0x23FF), (0x25A0, 0x25FF), (0x2600, 0x26FF), (0x2700, 0x27BF)]
 

@@ -10,7 +10,7 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
 use crate::Manifest;
-use crate::page::{Front, Page};
+use crate::page::{Front, Page, Said};
 
 /// The apps a repository has, and the phone's system, when it has one.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -31,6 +31,22 @@ pub struct SystemEntry {
     pub file: String,
     pub size: u64,
     pub sha256: String,
+    /// The day it came out, `2026-12-25`, and what is new in it, in each
+    /// language; none for not said.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub released: String,
+    #[serde(default, skip_serializing_if = "Said::is_empty")]
+    pub news: Said<Vec<SystemNews>>,
+}
+
+/// One of what is new in a system: a picture of Material Symbols, a name,
+/// and a line under it.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct SystemNews {
+    pub icon: String,
+    pub title: String,
+    pub text: String,
 }
 
 impl SystemEntry {
@@ -42,6 +58,8 @@ impl SystemEntry {
             file: file.to_owned(),
             size: image.len() as u64,
             sha256: sha256(image),
+            released: String::new(),
+            news: Said::new(),
         }
     }
 

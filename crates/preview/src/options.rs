@@ -27,7 +27,12 @@ options:
   --camera <picture>  what the phone's camera sees (else it has none)
   --offers            the phone's pickers and wallpaper are there (nothing is picked)
   --store <folder>    the repository a Store app is shown, as `bek-app index` made it
-  --installed <a,b>   the apps installed from it: notes, or notes=0.1.0
+  --installed <a,b>   the apps installed from it: notes, or notes=0.1.0; notes@62 is on its
+                      way, 62 percent of it here, notes@62- held there, notes@! did not come,
+                      and @! is a repository that did not answer
+  --system <a,b>      the phone a Settings app is on, an invented one: phone, and what is
+                      up with it (bek-preview's system.rs)
+  --open <argument>   shown as another app opened it, with this
   --tree              shot: the page's nodes printed after the steps
 
 steps (shot):
@@ -66,6 +71,10 @@ pub struct AppOptions {
     /// installed from it.
     pub store: Option<PathBuf>,
     pub installed: Vec<String>,
+    /// What is true of the phone a Settings app is on, of
+    /// `system::WORDS`; and what it is opened with.
+    pub system: Vec<String>,
+    pub opened_with: Option<String>,
 }
 
 /// A step of a shot.
@@ -92,6 +101,8 @@ struct Read {
     offers: bool,
     store: Option<PathBuf>,
     installed: Vec<String>,
+    system: Vec<String>,
+    opened_with: Option<String>,
 }
 
 /// Reads the command line, the program's name left out.
@@ -120,6 +131,8 @@ pub fn parse(arguments: &[String]) -> Result<Command, String> {
         offers: read.offers,
         store: read.store,
         installed: read.installed,
+        system: read.system,
+        opened_with: read.opened_with,
     };
     if !shot {
         if let Some(extra) = positional.next() {
@@ -148,6 +161,8 @@ fn read(arguments: &[String]) -> Result<Read, String> {
             "--offers" => read.offers = true,
             "--store" => read.store = Some(value()?.into()),
             "--installed" => read.installed.extend(value()?.split(',').map(str::to_owned)),
+            "--system" => read.system.extend(value()?.split(',').map(str::to_owned)),
+            "--open" => read.opened_with = Some(value()?.clone()),
             "--size" | "--locale" | "--text-size" | "--place" | "--density" => {
                 described(&mut read, argument, value()?)?;
             }

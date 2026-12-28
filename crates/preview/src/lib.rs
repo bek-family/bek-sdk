@@ -25,6 +25,7 @@ pub mod session;
 pub mod settings;
 mod shot;
 pub mod store;
+pub mod system;
 mod watch;
 
 use std::fs;
@@ -122,6 +123,8 @@ pub fn origin(app: &AppOptions) -> Result<Origin, String> {
     let files = app.files.clone();
     let store = app.store.as_deref().map(|store| Store::open(store, language, &app.installed));
     let store = store.transpose()?;
+    let system = system::phone(app.settings.system(), &app.system, store.as_ref())?;
+    let opened_with = app.opened_with.clone();
     let camera = app.camera.as_deref().map(Camera::of).transpose()?;
     let offers = app.offers;
     let canned = None;
@@ -135,6 +138,8 @@ pub fn origin(app: &AppOptions) -> Result<Origin, String> {
         phone,
         files,
         store,
+        system,
+        opened_with,
         camera,
         offers,
     })

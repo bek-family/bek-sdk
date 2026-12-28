@@ -45,6 +45,23 @@ impl fmt::Debug for LookPicture {
 pub struct Looks {
     pub lock: Option<LookPicture>,
     pub home: Option<LookPicture>,
+    /// The wallpapers there are, by their names, each with its small
+    /// picture once it is drawn; and the lock screen's and the home
+    /// screen's.
+    pub grounds: Vec<(String, Option<LookPicture>)>,
+    pub lock_ground: String,
+    pub home_ground: String,
+}
+
+impl Looks {
+    /// The wallpaper's name of `look`.
+    #[must_use]
+    pub fn ground_of(&self, look: PhoneLook) -> &str {
+        match look {
+            PhoneLook::Lock => &self.lock_ground,
+            PhoneLook::Home => &self.home_ground,
+        }
+    }
 }
 
 /// An app's side of it: whether the device has a wallpaper to offer a
@@ -80,9 +97,21 @@ impl AppState {
             PhoneLook::Lock => looks.lock.clone(),
             PhoneLook::Home => looks.home.clone(),
         }?;
+        Some(self.show_small(picture, into))
+    }
+
+    /// The wallpaper called `name`, shown so.
+    pub(crate) fn show_ground(&mut self, name: &str, into: u32) -> Option<u32> {
+        let grounds = &self.context.system.looks.grounds;
+        let (_, picture) = grounds.iter().find(|(each, _)| each == name)?;
+        let picture = picture.clone()?;
+        Some(self.show_small(picture, into))
+    }
+
+    fn show_small(&mut self, picture: LookPicture, into: u32) -> u32 {
         let there = self.images.get(into).is_some();
         if there && self.wallpaper.shown.get(&into) == Some(&picture) {
-            return Some(into);
+            return into;
         }
         let bitmap = Bitmap::clone(&picture.0);
         let number = if self.images.replace(into, bitmap.clone()) {
@@ -91,7 +120,7 @@ impl AppState {
             self.images.insert(bitmap)
         };
         self.wallpaper.shown.insert(number, picture);
-        Some(number)
+        number
     }
 }
 

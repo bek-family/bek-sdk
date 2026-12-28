@@ -7,6 +7,8 @@
 //! answer comes, to run the app, which takes it with `fetch-poll`. The
 //! bytes each app's requests carry are counted, and the embedder's own.
 
+mod pieces;
+
 use std::cell::Cell;
 use std::collections::{HashMap, HashSet};
 use std::net::IpAddr;

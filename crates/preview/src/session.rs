@@ -8,7 +8,7 @@ use std::time::{Duration, Instant};
 
 use apphost::{
     AlarmState, App, Cameras, Canned, Engine, Glance, GlanceAsk, Network, Notice, PhoneView,
-    Picked, Setup,
+    Picked, Setup, System,
 };
 use render::{Canvas, Color, Fonts};
 use serde::Serialize;
@@ -120,6 +120,9 @@ pub struct Origin {
     pub files: Option<PathBuf>,
     /// The phone's store, for a Store app.
     pub store: Option<Store>,
+    /// The phone a Settings app is on, and what the app is opened with.
+    pub system: Option<System>,
+    pub opened_with: Option<String>,
     /// The phone's camera, when a picture stands in for what it sees.
     pub camera: Option<Camera>,
     /// Whether the phone's pickers and its wallpaper are said to be there:
@@ -321,6 +324,9 @@ impl Session {
                     // its first update.
                     app.refresh();
                 }
+                if let Some(argument) = &self.origin.opened_with {
+                    app.give_argument(argument.clone());
+                }
                 self.begin_media(&mut app);
                 self.app = Some(app);
                 self.log.push(Source::Preview, format!("started in {:.0} ms", self.timing.start));
@@ -332,9 +338,14 @@ impl Session {
 
     /// What the app is started with: the phone the preview is for it.
     fn setup(&self) -> Setup {
+        let mut context = self.settings.context();
+        if let Some(system) = &self.origin.system {
+            let System { dark, language, .. } = context.system;
+            context.system = System { dark, language, ..system.clone() };
+        }
         Setup {
             data: self.origin.data.clone(),
-            context: self.settings.context(),
+            context,
             needs: self.origin.needs.clone(),
             alarm: AlarmState::default(),
             woken: false,
@@ -442,6 +453,7 @@ impl Session {
             self.log.push(Source::App, format!("system: {system:?}"));
         }
         asked_of_the_clock(app, &mut self.log);
+        asked_of_the_system(app, &mut self.log);
         asked_of_the_pad(app, &mut self.log);
         if let Err(error) = result {
             self.stop(error.to_string());
@@ -465,6 +477,17 @@ impl Session {
             self.canvas.clear(ground);
         }
         self.timing.draw = millis_since(started);
+    }
+}
+
+/// What `app` asked of the phone's system, which the preview has not: said.
+fn asked_of_the_system(app: &mut App, log: &mut Log) {
+    if let Some(kind) = app.take_screen_lock_request() {
+        let asked = format!("system: the phone's pad asked for a screen lock: {kind:?}");
+        log.push(Source::App, asked);
+    }
+    for ask in app.take_system_asks() {
+        log.push(Source::App, format!("system: {ask:?}"));
     }
 }
 

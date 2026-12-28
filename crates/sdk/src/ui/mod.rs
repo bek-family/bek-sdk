@@ -47,6 +47,7 @@ mod node;
 mod overlays;
 mod parts;
 mod patch;
+mod place;
 mod wheel;
 
 pub use app::{App, start, step};
@@ -66,6 +67,7 @@ pub use overlays::{app_bar, dialog, fab, nav_bar, nav_item, sheet, snackbar};
 pub use parts::{
     Soft, act, action, acts, alert, asking_sheet, foot, hero, note, soft_tile, tag, titled_sheet,
 };
+pub use place::Place;
 pub use wheel::{Grip, Hand, Hands, Turn, round_of, time_wheels, turned, wheel, wheels};
 
 /// Exports the app of widgets `$app` (an [`App`]) as the component's

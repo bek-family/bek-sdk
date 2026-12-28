@@ -2,6 +2,8 @@
 //! from what the phone gave the app, checked and changed there when the
 //! app sets one, for the phone to take after the app's update.
 
+use std::sync::Arc;
+
 use crate::bindings::bek::phone::system::{self, Host, Setting};
 
 /// How fast the phone's animations run (Settings, Animation speed).
@@ -16,6 +18,9 @@ pub use crate::bindings::bek::phone::system::Switch;
 pub use crate::bindings::bek::phone::system::{DnsMode, DnsStanding};
 use crate::bluetooth::{BluetoothAsk, Devices};
 use crate::emergency::{self, EmergencyContact, Medical};
+use crate::family::{Family, FamilyAsk};
+use crate::newer::NewerSystem;
+use crate::radio::WifiDoing;
 use crate::state::AppState;
 use crate::vpn::{VpnAsk, Vpns};
 use crate::wallpaper::Looks;
@@ -48,10 +53,17 @@ pub struct System {
     /// is doing, in words.
     pub wifi_networks: Vec<WifiNetwork>,
     pub wifi_status: String,
+    /// The same for an app to say in its own words; whether the internet
+    /// answers through it, none until it is known; and the code another
+    /// phone joins the same network by, once the lock was given for it.
+    pub wifi_doing: WifiDoing,
+    pub wifi_online: Option<bool>,
+    pub wifi_code: Option<String>,
     /// The newer system's version the repository has, if it has one, and
     /// what its update is doing, in words.
     pub system_update: Option<String>,
     pub system_update_status: String,
+    pub newer_system: Option<NewerSystem>,
     /// The switches, each none on a phone without what it turns on.
     pub switches: Switches,
     /// The mobile network the phone is on, and its battery.
@@ -116,6 +128,13 @@ pub struct System {
     pub vpns: Vpns,
     /// How the lock screen and the home screen look now.
     pub looks: Looks,
+    /// How long each tone there is lasts, in milliseconds, by its kind and
+    /// its name; and the one heard to be chosen, and how much of it was, in
+    /// percent.
+    pub tone_lengths: Arc<Vec<(ToneKind, String, u32)>>,
+    pub tone_heard: Option<(String, u8)>,
+    /// Screen time, sleep, focus, and the family.
+    pub family: Family,
 }
 
 /// A Wi-Fi network the phone keeps.
@@ -249,6 +268,12 @@ pub const VOLUME_SHORTCUTS: [&str; 7] = [
     "one-handed",
     "screen-reader",
 ];
+/// Whose calls come through.
+pub const CALL_FILTERS: [&str; 2] = ["everyone", "contacts"];
+/// What a tone of the person's own begins with: a song of the shared files,
+/// `song:Music/morning.mp3`; and the longest its name may be.
+const SONG: &str = "song:";
+const MAX_SONG: usize = 300;
 /// The slowest and the fastest the phone's voice speaks, in percent of its
 /// own pace.
 const SPEECH_RATES: (u8, u8) = (50, 250);
@@ -430,6 +455,15 @@ pub struct Options {
     /// down opens its app in one.
     pub floating_windows: bool,
     pub pull_notifications: bool,
+    /// Asked before a network without a passphrase is joined.
+    pub ask_open_wifi: bool,
+    /// A newer system fetched is started at night; and the apps from the
+    /// store updated by themselves.
+    pub update_at_night: bool,
+    pub update_apps: bool,
+    /// One of `CALL_FILTERS`; and the links of who is no contact not opened.
+    pub call_filter: String,
+    pub message_guard: bool,
 }
 
 impl Default for Options {
@@ -541,6 +575,11 @@ impl Default for Options {
             recents_layout: RECENTS_LAYOUTS[0].to_owned(),
             floating_windows: true,
             pull_notifications: true,
+            ask_open_wifi: true,
+            update_at_night: false,
+            update_apps: true,
+            call_filter: CALL_FILTERS[0].to_owned(),
+            message_guard: false,
         }
     }
 }
@@ -621,7 +660,7 @@ pub struct StorageUse {
 }
 
 /// An app on the phone, as Settings' Apps shows it.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 #[allow(clippy::struct_excessive_bools, reason = "each is a switch of the app's page")]
 pub struct AppInfo {
     pub name: String,
@@ -639,7 +678,7 @@ pub struct AppInfo {
     pub badges: bool,
     pub running: bool,
     /// Its icon, a small PNG, shared rather than copied.
-    pub icon: Option<std::sync::Arc<[u8]>>,
+    pub icon: Option<Arc<[u8]>>,
 }
 
 /// What is handed over to another app: its kind, of `Manifest::KINDS`; and
@@ -998,6 +1037,24 @@ pub enum SystemAsk {
     EditLook(PhoneLook),
     /// The small pictures of both drawn, for its next update to show.
     DrawLooks,
+    /// The wallpaper of the lock screen, or of the home screen, another
+    /// from now on; and the small pictures of the wallpapers drawn.
+    SetWallpaper {
+        look: PhoneLook,
+        name: String,
+    },
+    DrawWallpapers,
+    /// The network joined left, and still kept; and its code asked for,
+    /// once the lock is given.
+    WifiLeave,
+    ShareWifi,
+    /// The newer system fetched, or gone on with; its fetching held, or
+    /// not; and the phone started again into it.
+    FetchUpdate,
+    PauseUpdate(bool),
+    RestartIntoUpdate,
+    /// What is asked of screen time and the family.
+    Family(FamilyAsk),
 }
 
 /// What a tone to choose is for.
@@ -1041,8 +1098,12 @@ impl Default for System {
             about: Vec::new(),
             wifi_networks: Vec::new(),
             wifi_status: String::new(),
+            wifi_doing: WifiDoing::default(),
+            wifi_online: None,
+            wifi_code: None,
             system_update: None,
             system_update_status: String::new(),
+            newer_system: None,
             switches: Switches::default(),
             mobile_network: None,
             network_choice: NetworkChoice::default(),
@@ -1075,6 +1136,9 @@ impl Default for System {
             certificates: Certificates::default(),
             vpns: Vpns::default(),
             looks: Looks::default(),
+            tone_lengths: Arc::default(),
+            tone_heard: None,
+            family: Family::default(),
         }
     }
 }
@@ -1178,6 +1242,11 @@ impl System {
             Setting::MedicalShown => self.options.medical_shown.to_string(),
             Setting::PowerTwice => self.options.power_twice.clone(),
             Setting::NfcReminders => self.options.nfc_reminders.clone(),
+            Setting::AskOpenWifi => self.options.ask_open_wifi.to_string(),
+            Setting::UpdateAtNight => self.options.update_at_night.to_string(),
+            Setting::UpdateApps => self.options.update_apps.to_string(),
+            Setting::CallFilter => self.options.call_filter.clone(),
+            Setting::MessageGuard => self.options.message_guard.to_string(),
             Setting::Navigation => self.options.navigation.clone(),
             Setting::HideIndicator => self.options.hide_indicator.to_string(),
             Setting::RestButtons => self.options.rest_buttons.to_string(),
@@ -1237,11 +1306,11 @@ impl Options {
             Setting::Haptics => self.haptics = flag(value)?,
             Setting::KeyboardHaptics => self.keyboard_haptics = flag(value)?,
             Setting::TouchStrength => self.touch_strength = percent(value, 10)?,
-            Setting::Ringtone => self.ringtone = one_of(value, &RINGTONES)?,
+            Setting::Ringtone => self.ringtone = tone_of(value, &RINGTONES)?,
             Setting::NotificationTone => {
-                self.notification_tone = one_of(value, &NOTIFICATION_TONES)?;
+                self.notification_tone = tone_of(value, &NOTIFICATION_TONES)?;
             }
-            Setting::AlarmTone => self.alarm_tone = one_of(value, &ALARM_TONES)?,
+            Setting::AlarmTone => self.alarm_tone = tone_of(value, &ALARM_TONES)?,
             Setting::DialTones => self.dial_tones = flag(value)?,
             Setting::KeyboardSound => self.keyboard_sound = flag(value)?,
             Setting::TapSounds => self.tap_sounds = flag(value)?,
@@ -1333,6 +1402,11 @@ impl Options {
             Setting::MedicalShown => self.medical_shown = flag(value)?,
             Setting::PowerTwice => self.power_twice = one_of(value, &POWER_TWICE)?,
             Setting::NfcReminders => self.nfc_reminders = one_of(value, &NFC_REMINDERS)?,
+            Setting::AskOpenWifi => self.ask_open_wifi = flag(value)?,
+            Setting::UpdateAtNight => self.update_at_night = flag(value)?,
+            Setting::UpdateApps => self.update_apps = flag(value)?,
+            Setting::CallFilter => self.call_filter = one_of(value, &CALL_FILTERS)?,
+            Setting::MessageGuard => self.message_guard = flag(value)?,
             Setting::Navigation => self.navigation = one_of(value, &NAVIGATIONS)?,
             Setting::HideIndicator => self.hide_indicator = flag(value)?,
             Setting::RestButtons => self.rest_buttons = flag(value)?,
@@ -1377,6 +1451,25 @@ fn one_of(value: &str, values: &[&str]) -> Result<String, String> {
         .contains(&value)
         .then(|| value.to_owned())
         .ok_or_else(|| format!("{value:?} is not one of {values:?}"))
+}
+
+/// A tone chosen: one of the phone's, or a song of the shared files, by its
+/// path within them.
+fn tone_of(value: &str, values: &[&str]) -> Result<String, String> {
+    match value.strip_prefix(SONG) {
+        Some(song) if is_shared(song) => Ok(value.to_owned()),
+        Some(song) => Err(format!("{song:?} is no shared file")),
+        None => one_of(value, values),
+    }
+}
+
+/// Whether `path` may be a file's of the shared folders: within them.
+fn is_shared(path: &str) -> bool {
+    let parts = || path.split('/');
+    (1..=MAX_SONG).contains(&path.len())
+        && parts().count() > 1
+        && parts().all(|part| !part.is_empty() && part != "." && part != "..")
+        && !path.contains(char::is_control)
 }
 
 impl AccessPoint {
@@ -1456,7 +1549,9 @@ impl Host for AppState {
     }
 
     fn set(&mut self, which: Setting, value: String) -> wasmtime::Result<Result<(), String>> {
-        if !self.may("system") {
+        // Whether the store's apps update by themselves is the Store's too.
+        let stores = which == Setting::UpdateApps && self.may("store");
+        if !self.may("system") && !stores {
             return Ok(Err(NOT_SYSTEM.to_owned()));
         }
         let set = self.context.system.set(which, &value);
@@ -1539,6 +1634,49 @@ impl Host for AppState {
         if name.len() <= MAX_NAME {
             self.ask_system(SystemAsk::WifiForget(name));
         }
+        Ok(())
+    }
+
+    fn wifi_doing(&mut self) -> wasmtime::Result<system::WifiActivity> {
+        let told = self.may("system");
+        Ok(if told { self.context.system.wifi_doing.clone() } else { WifiDoing::Off }.into())
+    }
+
+    fn wifi_leave(&mut self) -> wasmtime::Result<()> {
+        self.ask_system(SystemAsk::WifiLeave);
+        Ok(())
+    }
+
+    fn wifi_online(&mut self) -> wasmtime::Result<Option<bool>> {
+        Ok(self.context.system.wifi_online)
+    }
+
+    fn share_wifi(&mut self) -> wasmtime::Result<()> {
+        self.ask_system(SystemAsk::ShareWifi);
+        Ok(())
+    }
+
+    fn wifi_code(&mut self) -> wasmtime::Result<Option<String>> {
+        Ok(self.context.system.wifi_code.clone().filter(|_| self.may("system")))
+    }
+
+    fn get_newer_system(&mut self) -> wasmtime::Result<Option<system::NewerSystem>> {
+        let newer = self.context.system.newer_system.clone().filter(|_| self.may("system"));
+        Ok(newer.map(Into::into))
+    }
+
+    fn fetch_update(&mut self) -> wasmtime::Result<()> {
+        self.ask_system(SystemAsk::FetchUpdate);
+        Ok(())
+    }
+
+    fn pause_update(&mut self, on: bool) -> wasmtime::Result<()> {
+        self.ask_system(SystemAsk::PauseUpdate(on));
+        Ok(())
+    }
+
+    fn restart_into_update(&mut self) -> wasmtime::Result<()> {
+        self.ask_system(SystemAsk::RestartIntoUpdate);
         Ok(())
     }
 
@@ -1998,10 +2136,20 @@ impl Host for AppState {
     }
 
     fn preview_tone(&mut self, kind: ToneKind, name: String) -> wasmtime::Result<()> {
-        if tones(kind).contains(&name.as_str()) {
+        if tone_of(&name, tones(kind)).is_ok() {
             self.ask_system(SystemAsk::PreviewTone { kind, name });
         }
         Ok(())
+    }
+
+    fn tone_length(&mut self, kind: ToneKind, name: String) -> wasmtime::Result<u32> {
+        let lengths = &self.context.system.tone_lengths;
+        let of = lengths.iter().find(|(each, called, _)| *each == kind && *called == name);
+        Ok(of.map_or(0, |(_, _, length)| *length))
+    }
+
+    fn preview_heard(&mut self) -> wasmtime::Result<Option<(String, u8)>> {
+        Ok(self.context.system.tone_heard.clone())
     }
 
     fn stop_preview(&mut self) -> wasmtime::Result<()> {
@@ -2029,6 +2177,31 @@ impl Host for AppState {
         let asked = self.requests.system.contains(&SystemAsk::DrawLooks);
         if shown.is_none() && !asked {
             self.ask_system(SystemAsk::DrawLooks);
+        }
+        Ok(shown)
+    }
+
+    fn wallpapers(&mut self) -> wasmtime::Result<Vec<String>> {
+        let grounds = self.context.system.looks.grounds.iter();
+        Ok(grounds.map(|(name, _)| name.clone()).collect())
+    }
+
+    fn get_wallpaper(&mut self, look: PhoneLook) -> wasmtime::Result<String> {
+        Ok(self.context.system.looks.ground_of(look).to_owned())
+    }
+
+    fn set_wallpaper(&mut self, look: PhoneLook, name: String) -> wasmtime::Result<()> {
+        if self.context.system.looks.grounds.iter().any(|(each, _)| *each == name) {
+            self.ask_system(SystemAsk::SetWallpaper { look, name });
+        }
+        Ok(())
+    }
+
+    fn wallpaper_picture(&mut self, name: String, into: u32) -> wasmtime::Result<Option<u32>> {
+        let shown = self.may("system").then(|| self.show_ground(&name, into)).flatten();
+        let asked = self.requests.system.contains(&SystemAsk::DrawWallpapers);
+        if shown.is_none() && !asked {
+            self.ask_system(SystemAsk::DrawWallpapers);
         }
         Ok(shown)
     }
@@ -2156,13 +2329,21 @@ impl Host for AppState {
 
 impl AppState {
     pub(crate) fn ask_system(&mut self, ask: SystemAsk) {
-        if self.may("system") && self.requests.system.len() < MAX_ASKS {
+        if self.may("system") {
+            self.ask_any(ask);
+        }
+    }
+
+    /// Of a kind the Store app may ask too.
+    pub(crate) fn ask_any(&mut self, ask: SystemAsk) {
+        let may = self.may("system") || self.may("store");
+        if may && self.requests.system.len() < MAX_ASKS {
             self.requests.system.push(ask);
         }
     }
 
     /// Whether the phone has an app named `name`.
-    fn knows_app(&self, name: &str) -> bool {
+    pub(crate) fn knows_app(&self, name: &str) -> bool {
         self.context.system.apps.iter().any(|app| app.name == name)
     }
 

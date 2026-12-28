@@ -62,6 +62,10 @@ pub struct StoreView {
     pub device: DeviceKind,
     /// What each app installed is let do, by its name.
     pub allowed: HashMap<String, Vec<String>>,
+    /// Those whose fetching is held; and the day each installed was, by its
+    /// name.
+    pub paused: Vec<String>,
+    pub installed_on: HashMap<String, String>,
 }
 
 impl Default for StoreView {
@@ -76,6 +80,8 @@ impl Default for StoreView {
             jobs: Vec::new(),
             device: DeviceKind::BekPhone,
             allowed: HashMap::new(),
+            paused: Vec::new(),
+            installed_on: HashMap::new(),
         }
     }
 }
@@ -97,6 +103,16 @@ pub enum StoreAsk {
     },
     /// An https address, for the device's browser.
     Browse(String),
+    /// The work under way on an app ended; its package's fetching held, or
+    /// gone on with.
+    Stop(String),
+    Pause {
+        name: String,
+        on: bool,
+    },
+    /// Each app that has a newer version updated, but for those that would
+    /// be let do more.
+    UpdateAll,
 }
 
 /// A picture of the repository's the Store app shows, at a width.
@@ -291,6 +307,33 @@ impl Host for AppState {
         Ok(())
     }
 
+    fn stop(&mut self, name: String) -> wasmtime::Result<()> {
+        if name.len() <= MAX_NAME {
+            self.ask_store(StoreAsk::Stop(name));
+        }
+        Ok(())
+    }
+
+    fn pause(&mut self, name: String, on: bool) -> wasmtime::Result<()> {
+        if name.len() <= MAX_NAME {
+            self.ask_store(StoreAsk::Pause { name, on });
+        }
+        Ok(())
+    }
+
+    fn update_all(&mut self) -> wasmtime::Result<()> {
+        self.ask_store(StoreAsk::UpdateAll);
+        Ok(())
+    }
+
+    fn paused(&mut self, name: String) -> wasmtime::Result<bool> {
+        Ok(self.store.paused.contains(&name))
+    }
+
+    fn installed_on(&mut self, name: String) -> wasmtime::Result<Option<String>> {
+        Ok(self.store.installed_on.get(&name).cloned())
+    }
+
     fn browse(&mut self, address: String) -> wasmtime::Result<()> {
         if address.starts_with("https://") && address.len() <= MAX_ADDRESS {
             self.ask_store(StoreAsk::Browse(address));
@@ -348,6 +391,19 @@ mod tests {
         state.store_pictures.forget_missing();
         state.show("a.png".into(), 2).unwrap();
         assert_eq!(state.requests.store, [StoreAsk::Picture(asked)]);
+    }
+
+    #[test]
+    fn the_store_app_updates_all_and_says_whether_they_update_by_themselves() {
+        use crate::bindings::bek::phone::system::{Host as _, Setting};
+        for (need, updates) in [("store", true), ("storage", false)] {
+            let mut app = state(&[need]);
+            app.update_all().unwrap();
+            assert_eq!(app.requests.store.contains(&StoreAsk::UpdateAll), updates);
+            let set = app.set(Setting::UpdateApps, "false".into()).unwrap();
+            assert_eq!((set.is_ok(), app.requests.system_changed), (updates, updates));
+            assert!(app.set(Setting::Dark, "true".into()).unwrap().is_err(), "no other one");
+        }
     }
 
     #[test]

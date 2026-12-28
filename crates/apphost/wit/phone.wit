@@ -929,12 +929,26 @@ interface system {
         /// order, by commas, of "uz", "uz-new" (the new Latin alphabet:
         /// ö, ğ, ş, ç), "uz-cyrl", "ru" and "en"; one at least.
         keyboards,
+        /// Settings asks before it joins a network anyone may listen to,
+        /// one without a passphrase: "true" or "false".
+        ask-open-wifi,
+        /// A newer system fetched is started at night, between two and
+        /// four, while the phone charges: "true" or "false".
+        update-at-night,
+        /// The apps from the store updated by themselves, over Wi-Fi:
+        /// "true" or "false".
+        update-apps,
+        /// Whose calls come through: "everyone", or "contacts" alone.
+        call-filter,
+        /// Links in the messages of who is no contact are not opened:
+        /// "true" or "false".
+        message-guard,
     }
 
     /// A setting as it is now.
     get: func(which: setting) -> string;
     /// A setting changed to value; why not, in words, when it takes no such
-    /// value.
+    /// value. The Store app, which needs no system, changes update-apps.
     set: func(which: setting, value: string) -> result<_, string>;
     /// How the screen is locked: not at all, or by a pattern drawn over
     /// nine dots, a PIN or a password.
@@ -994,6 +1008,40 @@ interface system {
     /// passphrase no longer kept.
     wifi-forget: func(name: string);
 
+    /// Why a network was not joined.
+    enum wifi-trouble {
+        /// It did not take the passphrase.
+        wrong-passphrase,
+        /// It is not heard any more.
+        not-heard,
+        /// It took the phone, but gave it no address.
+        no-address,
+        other,
+    }
+    /// What the phone's Wi-Fi is doing, for an app to say in its own words.
+    variant wifi-activity {
+        off,
+        /// Joined to nothing, and joining nothing.
+        idle,
+        looking,
+        joining(string),
+        joined(string),
+        failed(tuple<string, wifi-trouble>),
+    }
+    wifi-doing: func() -> wifi-activity;
+    /// The network joined left, and still kept.
+    wifi-leave: func();
+    /// Whether the internet answers through the network joined; none until
+    /// it is known.
+    wifi-online: func() -> option<bool>;
+    /// What another phone's camera joins the same network by, as Wi-Fi's
+    /// codes are written, asked for: the phone's own pad asks for its screen
+    /// lock first, if one is set.
+    share-wifi: func();
+    /// It, once it was given, until the network is another or the app is
+    /// left.
+    wifi-code: func() -> option<string>;
+
     /// A network the phone keeps, to join again.
     record saved-network {
         name: string,
@@ -1047,6 +1095,48 @@ interface system {
     /// The newer system installed, once the person says yes on the
     /// phone's own sheet; the phone then restarts into it.
     install-system-update: func();
+    /// How far a newer system is on its way.
+    enum update-stage {
+        /// The repository has it.
+        offered,
+        /// It is being fetched, and written beside the one running.
+        fetching,
+        /// Its fetching stands still, asked to.
+        paused,
+        /// It is written: the phone starts into it next.
+        ready,
+        /// It did not come, as system-update-status says; what came of it
+        /// is kept, for fetch-update to go on from.
+        failed,
+    }
+    /// One of what is new in it: a picture of Material Symbols, a name, and
+    /// a line under it.
+    record update-news {
+        icon: string,
+        title: string,
+        text: string,
+    }
+    /// A newer system than the phone's.
+    record newer-system {
+        version: string,
+        /// In bytes: the whole of it, and how much of it came.
+        size: u64,
+        got: u64,
+        stage: update-stage,
+        /// The day it came out, "2026-12-25", and what is new in it, in the
+        /// phone's language, as far as the repository says.
+        released: string,
+        news: list<update-news>,
+    }
+    /// None until the repository was looked at, and while it has none newer.
+    get-newer-system: func() -> option<newer-system>;
+    /// The newer system fetched behind whatever is in front, or gone on
+    /// with; and its fetching held, or gone on with.
+    fetch-update: func();
+    pause-update: func(on: bool);
+    /// The phone started again, into the newer system once it is ready.
+    restart-into-update: func();
+
     /// Everything the user has on the phone erased, once the person says
     /// yes on the phone's own sheet and gives the PIN, if one is set: the
     /// phone restarts into its recovery, which erases it, and starts as
@@ -1390,6 +1480,12 @@ interface system {
     preview-tone: func(kind: tone-kind, name: string);
     /// The tone heard so ended; the phone ends it too as the app is left.
     stop-preview: func();
+    /// How long the tone called name lasts, in milliseconds; 0 for no such
+    /// one.
+    tone-length: func(kind: tone-kind, name: string) -> u32;
+    /// The tone being heard so, and how much of it was, in percent; none
+    /// when none is.
+    preview-heard: func() -> option<tuple<string, u8>>;
     /// text said aloud as the phone reads, in its language, at the rate, the
     /// pitch and the volume chosen, in the place of what is being said.
     speak: func(text: string);
@@ -1410,6 +1506,15 @@ interface system {
     /// the app's, else a new one. None before the phone has drawn it, which
     /// it then does, for the app's next update.
     look-picture: func(look: look, into: u32) -> option<u32>;
+    /// The wallpapers there are, by their names: the phone's own, and
+    /// "photo", the person's, once there is one.
+    wallpapers: func() -> list<string>;
+    /// The wallpaper of a look now, and another put in its place.
+    get-wallpaper: func(look: look) -> string;
+    set-wallpaper: func(look: look, name: string);
+    /// A small picture of the wallpaper called name, given as look-picture
+    /// gives a look's.
+    wallpaper-picture: func(name: string, into: u32) -> option<u32>;
 
     /// What the phone's storage holds, by kind.
     enum stored {
@@ -1706,6 +1811,154 @@ interface system {
     delete-vpn: func(id: u32);
 }
 
+/// The phone's screen time and its family, for its Settings app: how long
+/// the phone and each app may be used on a day, the hours it sleeps, a time
+/// to be left alone by some apps; whose phone it is, their parents, and what
+/// is a parent's to allow. All of it is on this phone: a parent allows by a
+/// PIN of their own given on the phone's pad, which no app sees, or by a
+/// message from their own number. Only for an app whose manifest needs
+/// system; the Store app (store) reads the household and the wishes, and
+/// makes and withdraws its own.
+interface family {
+    use system.{local-time};
+
+    /// Someone who allows: a contact of this phone's.
+    record parent {
+        name: string,
+        number: string,
+    }
+
+    record household {
+        /// What the family is called, whose phone this is, and the year they
+        /// were born; "" and 0 for not said.
+        name: string,
+        owner: string,
+        born: u16,
+        parents: list<parent>,
+        /// Whether a parent's PIN is set: what is here is a parent's to
+        /// change then.
+        pin: bool,
+        /// Whether a parent gave it less than five minutes ago, and has not
+        /// left since.
+        here: bool,
+        /// Whether it opens the phone too, when its own PIN is forgotten.
+        opens-phone: bool,
+        /// Whether more time, and apps installed, are a parent's to allow.
+        guards-time: bool,
+        guards-apps: bool,
+    }
+
+    get-household: func() -> household;
+    /// Whose phone it is and their parents, four at most; and what is a
+    /// parent's to allow.
+    set-household: func(name: string, owner: string, born: u16, parents: list<parent>);
+    set-guards: func(time: bool, apps: bool);
+    set-opens-phone: func(on: bool);
+    /// A parent's PIN set, or another in its place, and taken away, on the
+    /// phone's own pad, which asks for the one set first.
+    set-parents-pin: func();
+    drop-parents-pin: func();
+    /// A parent asked for, on that pad: here, once their PIN is given, until
+    /// leave-parent, or the app is left.
+    ask-parent: func();
+    leave-parent: func();
+
+    /// How long an app may be in front on a day, in minutes, and how many
+    /// more it was allowed today.
+    record limit {
+        app: string,
+        minutes: u32,
+        extra: u32,
+    }
+    record limits {
+        /// The same of the whole phone, but for what always opens (calls,
+        /// messages, the clock, Settings); 0 for no limit.
+        daily: u32,
+        extra: u32,
+        apps: list<limit>,
+        /// The apps no limit closes.
+        always: list<string>,
+    }
+    get-limits: func() -> limits;
+    /// 0 for none.
+    set-daily-limit: func(minutes: u32);
+    set-app-limit: func(app: string, minutes: u32);
+
+    /// The hours the phone sleeps, each day: only what is in apps opens.
+    record sleep {
+        on: bool,
+        /// Minutes of the day: 1320 is 22:00.
+        %from: u32,
+        until: u32,
+        /// The screen dimmed and its colours warm; notifications silent.
+        dims: bool,
+        hushes: bool,
+        /// What is heard as it falls asleep, for half an hour: "none",
+        /// "rain", "waves" or "wind".
+        sound: string,
+        apps: list<string>,
+        /// Whether it sleeps now.
+        now: bool,
+    }
+    get-sleep: func() -> sleep;
+    /// But for now, which is the clock's.
+    set-sleep: func(sleep: sleep);
+
+    /// A time to be left alone: the apps paused in it do not open.
+    record focus {
+        on: bool,
+        /// How many minutes more; 0 until it is turned off.
+        left: u32,
+        paused: list<string>,
+        hushes: bool,
+    }
+    get-focus: func() -> focus;
+    set-focus: func(paused: list<string>, hushes: bool);
+    /// So many minutes, 0 until it is turned off.
+    start-focus: func(minutes: u32);
+    end-focus: func();
+
+    /// What became of a wish.
+    enum answer {
+        waiting,
+        allowed,
+        refused,
+    }
+    /// Something asked of a parent.
+    record wish {
+        id: u32,
+        /// The app it is for, and its title in the phone's language; "" for
+        /// the whole phone.
+        app: string,
+        title: string,
+        /// So many minutes more today; none to install it.
+        minutes: option<u32>,
+        /// The parent asked, and what was said to them.
+        to: string,
+        note: string,
+        at: local-time,
+        /// Whether a message asked them.
+        told: bool,
+        answer: answer,
+        /// What they said, when, and until when the app is open.
+        reply: string,
+        answered: option<local-time>,
+        until: option<local-time>,
+        /// Whether the app it allowed was installed: it allows that once.
+        used: bool,
+    }
+    /// The newest first.
+    get-wishes: func() -> list<wish>;
+    /// app ("" for the whole phone) minutes more, or installed (none), asked
+    /// of the parent whose number is to; told in a message too, if tell.
+    make-wish: func(app: string, minutes: option<u32>, to: string, note: string, tell: bool);
+    withdraw-wish: func(id: u32);
+    /// Allowed, for time so many minutes, an app with so many a day (0 for
+    /// no limit), or refused (none), with a word to it: only while a parent
+    /// is here.
+    answer-wish: func(id: u32, minutes: option<u32>, reply: string);
+}
+
 /// The phone's store, for its Store app: what the phone's repository
 /// lists, each app with the version installed if it is; and the phone
 /// asked to install, update or uninstall one, which it does only once the
@@ -1846,6 +2099,19 @@ interface store {
     allow: func(name: string, need: string, on: bool);
     /// An https address opened in the device's browser.
     browse: func(address: string);
+
+    /// The work under way on the app named ended: what came of its package
+    /// is let go.
+    stop: func(name: string);
+    /// Its package's fetching held, or gone on with from where it was; and
+    /// whether it is held.
+    pause: func(name: string, on: bool);
+    paused: func(name: string) -> bool;
+    /// Each app the repository has newer updated, but for those that would
+    /// be let do more than they are: install asks the person of each.
+    update-all: func();
+    /// The day the version installed of the app named was: "2026-12-15".
+    installed-on: func(name: string) -> option<string>;
 }
 
 /// The app's own files, as its package carries them: its markup and its
@@ -2190,6 +2456,7 @@ world phone-app {
     import pick;
     import clipboard;
     import glance;
+    import family;
     import web;
     import wallpaper;
     import bluetooth;
