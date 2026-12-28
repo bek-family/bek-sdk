@@ -2645,8 +2645,9 @@ interface rtc {
     ring: func(name: string, picture: option<string>);
     /// It rings no more.
     quiet: func();
-    /// What the person chose as it rang, once: answered, the app then
-    /// brought before them, or declined.
+    /// What the person chose on the phone's own screen, once: as it rang,
+    /// answered, the app then brought before them, or declined; and as they
+    /// talked, that it is over, by a false too, the lines closed.
     choice: func() -> option<bool>;
 }
 

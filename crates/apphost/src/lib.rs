@@ -338,9 +338,9 @@ impl App {
     }
 
     /// Its lines hung up by the person on the device's own screen: the app
-    /// hears that they are closed, as when the other hangs up.
-    pub fn hang_up(&self) {
-        self.store.data().lines.hang_up();
+    /// hears that they chose so, and that the lines are closed.
+    pub fn hang_up(&mut self) {
+        self.store.data_mut().lines.hang_up();
     }
 
     /// Started off the screen, it is what the person sees from now on: the

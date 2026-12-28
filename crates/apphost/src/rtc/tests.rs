@@ -61,6 +61,7 @@ fn two_apps_call_one_another_and_hang_up() {
     voice.hear(&[0; FRAME]);
     one.lines.hang_up();
     assert!(!voice.is_connected());
+    assert_eq!([one.choice().unwrap(), one.choice().unwrap()], [Some(false), None]);
     while one.lines.any() || two.lines.any() {
         assert!(began.elapsed() < Duration::from_secs(20), "{states:?}");
         tell(&mut two, &mut one, &mut states[1]);
@@ -69,6 +70,9 @@ fn two_apps_call_one_another_and_hang_up() {
     }
     let all = [wit::State::Connecting, wit::State::Connected, wit::State::Closed];
     assert_eq!(states, [&all[..], &all], "both hear the end, whoever hung up");
+    assert_eq!(two.choice().unwrap(), None, "the other did not choose it");
+    one.lines.hang_up();
+    assert_eq!(one.choice().unwrap(), None, "there was no line to hang up");
     assert!(Host::heard(&mut two, 0).unwrap().is_none(), "it says no more");
 }
 

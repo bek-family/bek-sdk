@@ -72,8 +72,11 @@ impl Lines {
     }
 
     /// Every line hung up by the person on the device's own screen: the app
-    /// hears that each is closed.
-    pub fn hang_up(&self) {
+    /// hears that they chose so, and that each is closed.
+    pub fn hang_up(&mut self) {
+        if self.any() {
+            self.chosen = Some(false);
+        }
         self.open.values().for_each(Line::hang_up);
     }
 
