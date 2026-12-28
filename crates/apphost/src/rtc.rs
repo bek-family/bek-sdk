@@ -71,6 +71,12 @@ impl Lines {
         }
     }
 
+    /// Every line hung up by the person on the device's own screen: the app
+    /// hears that each is closed.
+    pub fn hang_up(&self) {
+        self.open.values().for_each(Line::hang_up);
+    }
+
     fn keep(
         &mut self,
         fetches: &Fetches,
@@ -161,6 +167,14 @@ impl wit::Host for AppState {
     fn speaker(&mut self, line: u32, on: bool) -> wasmtime::Result<()> {
         self.on(line, |line| line.voice().speak_aloud(on));
         Ok(())
+    }
+
+    fn muted(&mut self, line: u32) -> wasmtime::Result<bool> {
+        Ok(self.lines.open.get(&line).is_some_and(|line| line.voice().is_muted()))
+    }
+
+    fn aloud(&mut self, line: u32) -> wasmtime::Result<bool> {
+        Ok(self.lines.open.get(&line).is_some_and(|line| line.voice().is_aloud()))
     }
 
     fn quality(&mut self, line: u32) -> wasmtime::Result<Option<wit::Measure>> {

@@ -16,8 +16,8 @@
 //! ```
 
 pub use crate::bek::phone::rtc::{
-    Event, Servers, State, answer, answered, candidate, choice, close, heard, mute, offer, quality,
-    quiet, ring, speaker,
+    Event, Servers, State, aloud, answer, answered, candidate, choice, close, heard, mute, muted,
+    offer, quality, quiet, ring, speaker,
 };
 
 /// How good a line is.

@@ -2629,6 +2629,10 @@ interface rtc {
     /// aloud, and not at the ear: each holds until it is said again.
     mute: func(line: u32, on: bool);
     speaker: func(line: u32, on: bool);
+    /// Which it is now: the person may turn either on the phone's own
+    /// screen of the call too, over its lock.
+    muted: func(line: u32) -> bool;
+    aloud: func(line: u32) -> bool;
     /// How good the line is, measured each second; none until it was.
     quality: func(line: u32) -> option<measure>;
     /// Hung up: the other is told, and the number forgotten.

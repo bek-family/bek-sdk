@@ -337,6 +337,20 @@ impl App {
         self.refresh();
     }
 
+    /// Its lines hung up by the person on the device's own screen: the app
+    /// hears that they are closed, as when the other hangs up.
+    pub fn hang_up(&self) {
+        self.store.data().lines.hang_up();
+    }
+
+    /// Started off the screen, it is what the person sees from now on: the
+    /// device's `cameras` and its `microphone` are there for it.
+    pub fn come_forward(&mut self, cameras: Cameras, microphone: bool) {
+        let state = self.store.data_mut();
+        (state.camera.cameras, state.recorder.offered) = (cameras, microphone);
+        self.refresh();
+    }
+
     /// Whether it waits for an answer to a request of its own (`fetch`,
     /// `transfer`), or for a picture it has written.
     #[must_use]

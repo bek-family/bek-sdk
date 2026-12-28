@@ -55,16 +55,20 @@ fn two_apps_call_one_another_and_hang_up() {
     assert!(voice.is_aloud() && !voice.is_muted(), "what was said before holds");
     Host::mute(&mut one, 0, true).unwrap();
     assert!(voice.is_muted());
+    voice.speak_aloud(false);
+    let turned = (Host::muted(&mut one, 0).unwrap(), Host::aloud(&mut one, 0).unwrap());
+    assert_eq!(turned, (true, false), "the app reads what the person turned elsewhere");
     voice.hear(&[0; FRAME]);
-    Host::close(&mut one, 0).unwrap();
-    assert!(!one.lines.any() && !voice.is_connected());
-    while two.lines.any() {
+    one.lines.hang_up();
+    assert!(!voice.is_connected());
+    while one.lines.any() || two.lines.any() {
         assert!(began.elapsed() < Duration::from_secs(20), "{states:?}");
         tell(&mut two, &mut one, &mut states[1]);
+        tell(&mut one, &mut two, &mut states[0]);
         std::thread::sleep(Duration::from_millis(5));
     }
     let all = [wit::State::Connecting, wit::State::Connected, wit::State::Closed];
-    assert_eq!(states[1], all);
+    assert_eq!(states, [&all[..], &all], "both hear the end, whoever hung up");
     assert!(Host::heard(&mut two, 0).unwrap().is_none(), "it says no more");
 }
 

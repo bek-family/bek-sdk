@@ -2,6 +2,8 @@
 //! them: what the microphone hears, made fit and sent; what the other says,
 //! in its time.
 
+use std::fmt::{self, Debug, Formatter};
+use std::io;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Instant;
@@ -47,7 +49,37 @@ struct Other {
     jitter: Jitter,
 }
 
+impl Debug for Voice {
+    fn fmt(&self, out: &mut Formatter<'_>) -> fmt::Result {
+        let mut voice = out.debug_struct("Voice");
+        voice.field("connected", &self.is_connected());
+        voice.field("muted", &self.is_muted()).field("aloud", &self.is_aloud()).finish()
+    }
+}
+
+impl PartialEq for Voice {
+    /// Whether both are the same line's.
+    fn eq(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.0, &other.0)
+    }
+}
+
+impl Eq for Voice {}
+
 impl Voice {
+    /// A voice on no line, as if it were connected, for the tests of who has
+    /// the devices: nobody hears it, and it says nothing.
+    ///
+    /// # Errors
+    ///
+    /// When the codec does not start.
+    pub fn on_no_line() -> io::Result<Self> {
+        let asks = Asks::new()?.1;
+        let voice = Self::new(asks).map_err(io::Error::other)?;
+        voice.connect(true);
+        Ok(voice)
+    }
+
     pub(crate) fn new(asks: Asks) -> opus_pure::Result<Self> {
         let mut encoder = OpusEncoder::new(RATE as i32, 1, Application::Voip)?;
         (encoder.bitrate_bps, encoder.use_inband_fec) = (BITRATE, true);

@@ -145,6 +145,12 @@ impl Line {
         *lock(&self.said.quality)
     }
 
+    /// Over, as if let go of, but still held: it says that it is closed.
+    pub fn hang_up(&self) {
+        self.voice.connect(false);
+        self.asks.tell(Ask::End);
+    }
+
     /// Its sound.
     #[must_use]
     pub fn voice(&self) -> Voice {
@@ -154,8 +160,7 @@ impl Line {
 
 impl Drop for Line {
     fn drop(&mut self) {
-        self.voice.connect(false);
-        self.asks.tell(Ask::End);
+        self.hang_up();
     }
 }
 

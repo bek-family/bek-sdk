@@ -84,6 +84,9 @@ impl App for Call {
     fn refresh(&mut self) -> bool {
         let mut changed = false;
         if let Some(answered) = rtc::choice() {
+            if answered {
+                self.update(Msg::Call);
+            }
             self.said = Some(t(if answered { "line-answered" } else { "line-declined" }));
             changed = true;
         }
@@ -93,9 +96,12 @@ impl App for Call {
                 changed = true;
             }
         }
-        let quality = self.ends.and_then(|ends| rtc::quality(ends.caller));
-        changed |= quality != self.quality;
-        self.quality = quality;
+        if let Some(Ends { caller, .. }) = self.ends {
+            // The person may have turned them over the phone's lock.
+            let now = (rtc::muted(caller), rtc::aloud(caller), rtc::quality(caller));
+            changed |= now != (self.muted, self.aloud, self.quality);
+            (self.muted, self.aloud, self.quality) = now;
+        }
         changed
     }
 }
@@ -127,9 +133,9 @@ impl Call {
                 }
             }
             Event::Candidate(way) => rtc::candidate(ends.caller, &way),
-            Event::State(State::Closed | State::Failed) => {
+            Event::State(over @ (State::Closed | State::Failed)) => {
                 self.hang_up();
-                self.state = Some(State::Failed);
+                self.state = (over == State::Failed).then_some(over);
             }
             Event::State(state) if own => self.state = Some(state),
             Event::State(_) => {}
