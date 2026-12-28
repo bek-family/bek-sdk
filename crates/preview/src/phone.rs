@@ -4,7 +4,10 @@
 //! copy, and is logged: a dial says the number, a message sent is added to
 //! the messages, a contact saved or removed is so. Of a contact all but the
 //! name and the number may be left out, as may any of the lists; a picture
-//! is the path of a file from the JSON's folder.
+//! is the path of a file from the JSON's folder. How far a message sent is
+//! (`progress`): `going`, `gone` (as it is when nothing is said),
+//! `delivered`, or why it did not go: `airplane`, `no-network`, `refused`,
+//! `unsure`, `undelivered`.
 //!
 //! ```json
 //! {
@@ -15,7 +18,8 @@
 //!   "calls": [{ "number": "+998901234567", "incoming": true, "answered": false,
 //!               "at_millis": 1794294000000, "seconds": 0 }],
 //!   "messages": [{ "number": "+998901234567", "text": "Salom", "incoming": true,
-//!                  "at_millis": 1794294000000 }],
+//!                  "at_millis": 1794294000000 },
+//!                { "number": "+998901234567", "text": "Kelaman", "progress": "delivered" }],
 //!   "blocked": ["+998935551234"], "muted": ["+998935551122"],
 //!   "unread": ["+998901234567"],
 //!   "parents": [{ "name": "Onam", "number": "+998901111111" }],
@@ -27,7 +31,8 @@ use std::fs;
 use std::path::Path;
 
 use apphost::{
-    CallRecord, ContactRecord, Kin, MessageRecord, ParentRecord, PhoneAsk, PhoneView, Picture,
+    CallRecord, ContactRecord, Kin, MessageProgress, MessageRecord, ParentRecord, PhoneAsk,
+    PhoneView, Picture,
 };
 use serde::Deserialize;
 
@@ -149,6 +154,22 @@ struct Message {
     incoming: bool,
     #[serde(default)]
     at_millis: i64,
+    progress: Option<String>,
+}
+
+impl Message {
+    /// The message as the phone has it.
+    fn kept(self) -> Result<MessageRecord, String> {
+        let progress = match self.progress.as_deref() {
+            None if self.incoming => MessageProgress::Came,
+            None => MessageProgress::Gone,
+            Some(word) => MessageProgress::of(word)
+                .filter(|progress| (*progress == MessageProgress::Came) == self.incoming)
+                .ok_or_else(|| format!("{word}: not how far such a message is"))?,
+        };
+        let Self { number, text, at_millis, .. } = self;
+        Ok(MessageRecord { number, text, at_millis, progress })
+    }
 }
 
 /// The picture in the file at `path`, as the phone keeps a contact's.
@@ -192,14 +213,7 @@ pub fn read(path: Option<&Path>, place: Option<(f64, f64)>) -> Result<PhoneView,
                 seconds,
             })
             .collect(),
-        messages: messages
-            .map(|Message { number, text, incoming, at_millis }| MessageRecord {
-                number,
-                text,
-                incoming,
-                at_millis,
-            })
-            .collect(),
+        messages: messages.map(Message::kept).collect::<Result<_, _>>()?,
         place,
     })
 }
@@ -223,10 +237,26 @@ pub fn answer(phone: &mut PhoneView, ask: PhoneAsk, now: i64) -> String {
             phone.calls.retain(|call| call.number != number);
             format!("telephony: forgot the calls with {number}")
         }
+        ask => answer_of_messages(phone, ask, now),
+    }
+}
+
+/// The same, asked of the messages.
+fn answer_of_messages(phone: &mut PhoneView, ask: PhoneAsk, now: i64) -> String {
+    match ask {
         PhoneAsk::Send { number, text } => {
             let said = format!("messaging: sent {number}: {text}");
-            phone.messages.push(MessageRecord { number, text, incoming: false, at_millis: now });
+            let progress = MessageProgress::Gone;
+            phone.messages.push(MessageRecord { number, text, at_millis: now, progress });
             said
+        }
+        PhoneAsk::SendAgain(message) => {
+            if phone.send_again(&message, now)
+                && let Some(sent) = phone.messages.last_mut()
+            {
+                sent.progress = MessageProgress::Gone;
+            }
+            format!("messaging: sent again {}: {}", message.number, message.text)
         }
         PhoneAsk::Reading(number) => {
             phone.unread.retain(|unread| *unread != number);
@@ -318,6 +348,27 @@ mod tests {
         let without = r#"{"contacts": [{"name": "A", "number": "1", "picture": "none.jpg"}]}"#;
         fs::write(&path, without).unwrap();
         assert!(read(Some(&path), None).unwrap_err().contains("none.jpg"));
+    }
+
+    #[test]
+    fn a_message_that_did_not_go_is_read_and_sent_again() {
+        let path = std::env::temp_dir().join(format!("bek-preview-sent-{}", std::process::id()));
+        let message = |progress| {
+            format!(
+                r#"{{"messages": [{{"number": "+1", "text": "Hi", "progress": "{progress}"}}]}}"#
+            )
+        };
+        fs::write(&path, message("no-network")).unwrap();
+        let mut phone = read(Some(&path), None).unwrap();
+        let failed = phone.messages[0].clone();
+        assert_eq!(failed.progress.word(), "no-network");
+        answer(&mut phone, PhoneAsk::SendAgain(failed), 5);
+        let sent = &phone.messages[0];
+        assert_eq!((sent.progress, sent.at_millis), (MessageProgress::Gone, 5));
+        for not_so in ["lost", "came"] {
+            fs::write(&path, message(not_so)).unwrap();
+            assert!(read(Some(&path), None).is_err(), "{not_so}");
+        }
     }
 
     #[test]

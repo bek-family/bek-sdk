@@ -18,6 +18,7 @@ mod glance;
 mod host_api;
 mod launch;
 mod media;
+mod messages;
 mod net;
 mod newer;
 mod own;
@@ -48,7 +49,7 @@ use wasmtime::{Cache, CacheConfig, Config, Store, StoreLimitsBuilder};
 pub use bluetooth::{
     BluetoothAsk, BluetoothDevice, BluetoothKind, BluetoothState, BluetoothWhy, Devices,
 };
-pub use calls::{CallRecord, MessageRecord, PhoneAsk, PhoneView};
+pub use calls::{CallRecord, PhoneAsk, PhoneView};
 pub use camera::{CameraAsk, Cameras, PLAIN, Sight, Spot, WIDE};
 pub use clipboard::{Copied, MAX_COPIED};
 pub use codes::code_in;
@@ -61,6 +62,7 @@ pub use family::{
 pub use files::FOLDERS as SHARED_FOLDERS;
 pub use glance::{Glance, GlanceAsk, GlanceLine};
 pub use media::{AudioAsk, AudioView, Skip, VideoAsk, VideoClock};
+pub use messages::{MessageProgress, MessageRecord, MessageTrouble};
 pub use net::{Canned, MAX_BODY, MAX_IN_FLIGHT, Network, origin_of};
 pub use newer::{NewerSystem, UpdateNews, UpdateStage};
 pub use package::Manifest;
