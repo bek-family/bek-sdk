@@ -27,6 +27,9 @@ use crate::watch::Watch;
 const WATCH_EVERY: Duration = Duration::from_millis(250);
 /// The longest a screen waits for the pictures the app has made for it.
 const PATIENCE: Duration = Duration::from_secs(10);
+/// How many times over a page is drawn again at once for what its app does
+/// as it is told what shows of it.
+const SHOWINGS: usize = 8;
 /// The color under a page that paints none: the phone's, in each theme.
 const LIGHT_BASE: Color = Color::WHITE;
 const DARK_BASE: Color = Color::BLACK;
@@ -238,7 +241,9 @@ impl Session {
 
     /// The app updated if it has something to answer, and again as the
     /// pictures it has made for it (a video's first frame, one to be sent)
-    /// are there, a link of its to the web tapped said, and its page drawn.
+    /// are there, a link of its to the web tapped said, and its page drawn:
+    /// once more after each update for what it is told of as it shows (an
+    /// element come in sight).
     pub fn settle(&mut self) {
         let until = Instant::now() + PATIENCE;
         let is_making = |it: &Self| it.app.as_ref().is_some_and(App::is_making);
@@ -258,6 +263,13 @@ impl Session {
             self.log.push(Source::Preview, said);
         }
         self.draw();
+        for _ in 0..SHOWINGS {
+            if !self.app.as_mut().is_some_and(|app| app.page().0.has_events()) {
+                break;
+            }
+            self.update();
+            self.draw();
+        }
     }
 
     /// How long until the next look for a build, or the frame the app

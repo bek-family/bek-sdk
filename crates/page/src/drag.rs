@@ -4,7 +4,9 @@
 //! finger goes after, as a phone's pages scroll;
 //! sideways over an element that listens for swipes (a row to swipe away,
 //! a photo to swipe to the next one), it moves that element with it, and
-//! swipes it when lifted far enough along. Over one that listens for where
+//! swipes it when lifted far enough along; to the left over one that listens
+//! for that alone (`swipe-left`: a message to answer), it moves it a little
+//! way (`data-swipe-most`), and no further. Over one that listens for where
 //! a finger is along it (`point`: a list's letters at its edge), any way it
 //! goes it says so, from its top to its foot, and `up` once it is lifted.
 
@@ -16,6 +18,10 @@ use crate::Viewport;
 /// The part of its width an element is moved along to be swiped; less, and
 /// it goes back.
 const SWIPE_SHARE: f32 = 1.0 / 3.0;
+/// How far an element is moved to the left at most, and how far to be
+/// swiped so, in the page's pixels, if it says nothing (`data-swipe-most`).
+const LEFT_MOST: f32 = 72.0;
+const LEFT_ENOUGH: f32 = 56.0;
 
 /// The way a finger scrolls what it was put down on, from its first move
 /// until it is lifted.
@@ -46,6 +52,9 @@ pub enum Drag {
     Scrolling { at: (f32, f32), way: Way },
     /// Moving `element` sideways, by `moved` so far.
     Swiping { element: NodeId, moved: f32 },
+    /// Moving `element` to the left, by `most` at most, the finger gone
+    /// `moved` so far.
+    Pulling { element: NodeId, moved: f32, most: f32 },
     /// Sliding the slider `element`, last to `x` in the page's pixels.
     Sliding { element: NodeId, x: f32 },
     /// Telling `element` where along it the finger is.
@@ -99,6 +108,11 @@ impl Drag {
                 document.shift = Some((*element, *moved));
                 true
             }
+            Drag::Pulling { element, moved, most } => {
+                *moved += by.0 / viewport.factor();
+                document.shift = Some((*element, moved.clamp(-*most, 0.0)));
+                true
+            }
         }
     }
 
@@ -111,6 +125,13 @@ impl Drag {
             Drag::Sliding { element, x } => return crate::slide::slide(document, element, x, true),
             Drag::Pointing { element } => {
                 document.dispatch("point", element, "up", 0.0, 0.0);
+                return true;
+            }
+            Drag::Pulling { element, moved, most } => {
+                document.shift = None;
+                if -moved >= LEFT_ENOUGH.min(most) {
+                    document.dispatch("swipe-left", element, "", 0.0, 0.0);
+                }
                 return true;
             }
             Drag::Begun | Drag::Scrolling { .. } => return false,
@@ -128,8 +149,8 @@ impl Drag {
 
 /// What a finger's first move, by `by` to `at`, makes it do: tell the
 /// element it was put down on, or one around it, that listens for it where
-/// the finger is along it; swipe one that listens for swipes when it went
-/// more sideways than up or down; else scroll.
+/// the finger is along it; swipe one that listens for swipes, that way,
+/// when it went more sideways than up or down; else scroll.
 fn begun(
     document: &mut Document,
     viewport: Viewport,
@@ -151,10 +172,24 @@ fn begun(
     if by.0.abs() <= by.1.abs() {
         return Drag::Scrolling { at: from, way: Way::UpAndDown };
     }
-    let sideways = Drag::Scrolling { at: from, way: Way::Sideways };
-    under
-        .and_then(|under| listening(document, under, "swipe"))
-        .map_or(sideways, |element| Drag::Swiping { element, moved: 0.0 })
+    let mut at = under;
+    while let Some(element) = at {
+        if listens(document, element, "swipe") {
+            return Drag::Swiping { element, moved: 0.0 };
+        }
+        if by.0 < 0.0 && listens(document, element, "swipe-left") {
+            return Drag::Pulling { element, moved: 0.0, most: left_most(document, element) };
+        }
+        at = document.parent(element);
+    }
+    Drag::Scrolling { at: from, way: Way::Sideways }
+}
+
+/// How far `element` says it is moved to the left at most.
+fn left_most(document: &Document, element: NodeId) -> f32 {
+    let said = document.get_attribute(element, "data-swipe-most");
+    let said = said.and_then(|said| said.trim().parse::<f32>().ok());
+    said.filter(|most| *most > 0.0).unwrap_or(LEFT_MOST)
 }
 
 /// `from`, or the nearest element around it, that listens for `kind`.
@@ -228,6 +263,34 @@ mod tests {
         assert!(drag.released(&mut document));
         assert_eq!(document.shift, None);
         assert_eq!(document.take_events().len(), 0, "no swipe");
+    }
+
+    #[test]
+    fn a_message_is_moved_to_the_left_a_little_way_and_swiped_when_far_enough() {
+        let (mut document, one) = page();
+        document.unlisten(one, "swipe").unwrap();
+        document.listen(one, "swipe-left").unwrap();
+        document.set_attribute(one, "data-swipe-most", "72").unwrap();
+        let (mut drag, fonts) = (Drag::default(), &mut Fonts::new());
+        drag.moved(&mut document, viewport(), fonts, (130.0, 22.0), (-20.0, 2.0));
+        assert_eq!(document.shift, Some((one, -20.0)));
+        drag.moved(&mut document, viewport(), fonts, (30.0, 22.0), (-100.0, 0.0));
+        assert_eq!(document.shift, Some((one, -72.0)), "no further, wherever the finger goes");
+        // Back until it is not far enough any more, and past where it began.
+        for (by, shown) in [(65.0, -55.0), (80.0, 0.0), (-80.0, -55.0)] {
+            drag.moved(&mut document, viewport(), fonts, (90.0, 22.0), (by, 0.0));
+            assert_eq!(document.shift, Some((one, shown)));
+        }
+        assert!(drag.released(&mut document));
+        assert_eq!((document.shift, document.take_events().len()), (None, 0));
+        drag.moved(&mut document, viewport(), fonts, (90.0, 22.0), (-56.0, 0.0));
+        assert!(drag.released(&mut document));
+        let events = document.take_events();
+        assert_eq!((events.len(), events[0].kind.as_str()), (1, "swipe-left"));
+        // To the right it is not moved.
+        drag.moved(&mut document, viewport(), fonts, (90.0, 22.0), (40.0, 0.0));
+        assert!(matches!(drag, Drag::Scrolling { way: Way::Sideways, .. }));
+        assert_eq!(document.shift, None);
     }
 
     /// A slider from 8 to 64, 200 pixels wide, at 20; and its id.

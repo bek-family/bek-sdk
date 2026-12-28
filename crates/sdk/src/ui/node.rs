@@ -149,12 +149,59 @@ impl<M> Node<M> {
         self.on("hold", move |_| message.clone())
     }
 
+    /// The same, sending what `make` makes of where on it the finger is, and
+    /// of where it is itself on the page as it is scrolled: a menu put under
+    /// what was held, or over it where there is no room.
+    #[must_use]
+    pub fn on_hold_at(self, make: impl Fn(Seen) -> M + 'static) -> Self {
+        self.on("hold", move |told| make(Seen::told(told)))
+    }
+
     /// A finger moving it sideways moves it along; lifted far enough
     /// along, it sends what `make` makes of the way it went, and less far,
     /// it goes back. A row swiped away, a photo swiped to the next one.
     #[must_use]
     pub fn on_swipe(self, make: impl Fn(Swipe) -> M + 'static) -> Self {
         self.on("swipe", move |way| make(if way == "left" { Swipe::Left } else { Swipe::Right }))
+    }
+
+    /// A finger moving it to the left moves it by `most` pixels at most, and
+    /// sends `message` when it is lifted past 56 of them; to the right it is
+    /// not moved. A message pulled aside to be answered.
+    #[must_use]
+    pub fn on_swipe_left(self, most: f32, message: M) -> Self
+    where
+        M: Clone + 'static,
+    {
+        self.attr("data-swipe-most", most.to_string()).on("swipe-left", move |_| message.clone())
+    }
+
+    /// Of what scrolls: sends what `make` makes of whether its end is seen,
+    /// or within `near` pixels of what is. Told as it first shows, and then
+    /// only when that changes. The button that brings a conversation down to
+    /// its last message.
+    #[must_use]
+    pub fn on_end(self, near: f32, make: impl Fn(bool) -> M + 'static) -> Self {
+        self.attr("data-near-end", near.to_string()).on("end", move |is| make(is == "true"))
+    }
+
+    /// Of an element in what scrolls: sends what `make` makes of whether it
+    /// is seen, or within `near` pixels of what is. Told once as it comes
+    /// (as it first shows, if it is there already) and once as it goes, or
+    /// is hidden. A picture decoded as it is about to be seen and let go
+    /// far from there; one that moves only while it is looked at.
+    #[must_use]
+    pub fn on_sight(self, near: f32, make: impl Fn(bool) -> M + 'static) -> Self {
+        self.attr("data-near-sight", near.to_string()).on("sight", move |is| make(is == "true"))
+    }
+
+    /// Begun at its end, and kept there as more comes, while it is there: a
+    /// conversation's messages. Scrolled up from it, what is seen stays where
+    /// it is as earlier messages come above; brought back to its end, it keeps
+    /// to it again.
+    #[must_use]
+    pub fn from_end(self) -> Self {
+        self.attr("data-scroll", "end")
     }
 
     /// A finger put on it and moved, any way, sends what `make` makes of
@@ -205,6 +252,28 @@ fn pointed(told: &str) -> Option<[f32; 4]> {
     Some([down?, across?, x?, y?])
 }
 
+/// Something held, as the person sees it, in the page's pixels: where on it
+/// the finger is, and where it is itself, from the page's top left.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Seen {
+    pub x: f32,
+    pub y: f32,
+    pub left: f32,
+    pub top: f32,
+    pub width: f32,
+    pub height: f32,
+}
+
+impl Seen {
+    /// Of what a hold is told of, "left top width height x y"; nothing of
+    /// what cannot be read.
+    fn told(told: &str) -> Self {
+        let mut told = told.split(' ').map(|part| part.parse().unwrap_or_default());
+        let [left, top, width, height, x, y] = [(); 6].map(|()| told.next().unwrap_or_default());
+        Self { x, y, left, top, width, height }
+    }
+}
+
 /// The way a finger swiped something: the way it moved it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Swipe {
@@ -252,6 +321,33 @@ mod tests {
         let sketch: Node<Option<(f32, f32)>> = Node::new("div").on_sketch(|at| at);
         assert_eq!((sketch.handlers[0].1)("0.250 0.6 12 -3.5"), Some((0.6, 0.25)));
         assert_eq!((sketch.handlers[0].1)("up 0 0"), None);
+    }
+
+    #[test]
+    fn a_hold_says_where_on_it_and_where_it_is() {
+        let node: Node<Seen> = Node::new("p").on_hold_at(|seen| seen);
+        let (kind, make) = &node.handlers[0];
+        assert_eq!(*kind, "hold");
+        let seen = Seen { x: 12.5, y: 4.0, left: 24.0, top: -8.5, width: 200.0, height: 40.0 };
+        assert_eq!(make("24 -8.5 200 40 12.5 4"), seen);
+        assert_eq!(make(""), Seen::default());
+    }
+
+    #[test]
+    fn what_is_watched_says_how_near_and_is_told_whether_it_is() {
+        let end: Node<bool> = Node::new("div").from_end().on_end(120.0, |is| is);
+        assert_eq!((end.get("data-near-end"), end.get("data-scroll")), (Some("120"), Some("end")));
+        assert_eq!((end.handlers[0].0, (end.handlers[0].1)("false")), ("end", false));
+        let sight: Node<bool> = Node::new("img").on_sight(0.0, |is| is);
+        assert_eq!(sight.get("data-near-sight"), Some("0"));
+        assert_eq!((sight.handlers[0].0, (sight.handlers[0].1)("true")), ("sight", true));
+    }
+
+    #[test]
+    fn a_swipe_to_the_left_alone_says_how_far_it_goes() {
+        let node: Node<u8> = Node::new("p").on_swipe_left(72.0, 7);
+        assert_eq!(node.get("data-swipe-most"), Some("72"));
+        assert_eq!((node.handlers[0].0, (node.handlers[0].1)("")), ("swipe-left", 7));
     }
 
     #[test]

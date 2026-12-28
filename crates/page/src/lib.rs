@@ -13,8 +13,10 @@ mod images;
 mod painter;
 pub mod reading;
 mod ripple;
+mod scrolling;
 mod slide;
 mod text;
+mod watching;
 
 pub use again::{Change, Drawn};
 /// The element tree an app builds and edits through the `dom` interface.
@@ -24,6 +26,7 @@ pub use edit::{Ability, Action, BLINK, Editor, End, Ends, Erase, Motion};
 pub use flick::Flick;
 pub use images::Images;
 pub use ripple::{Ripple, control_at};
+pub use scrolling::scroll_at;
 
 use bek_dom::css::Env;
 use bek_dom::style::Position;
@@ -191,7 +194,9 @@ pub(crate) fn row_switch(document: &Document, element: NodeId) -> Option<(NodeId
 
 /// A finger held on a place on the screen: the nearest of what is under it
 /// that listens for a click or for that (`hold`), told where on it, if it
-/// is for that. Whether it was: then the finger's lift is no tap.
+/// is for that, and where it is itself as the page is scrolled: its left,
+/// its top, its width and its height, in the page's pixels. Whether it was:
+/// then the finger's lift is no tap.
 pub fn hold(
     document: &mut Document,
     viewport: Viewport,
@@ -202,9 +207,13 @@ pub fn hold(
     while let Some(id) = under {
         let listens = |kind: &str| drag::listens(document, id, kind);
         if listens("hold") {
-            let place = on_screen(document, id, viewport).map_or(at, |place| (place.x, place.y));
             let scale = viewport.factor();
-            document.dispatch("hold", id, "", (at.0 - place.0) / scale, (at.1 - place.1) / scale);
+            let place = on_screen(document, id, viewport);
+            let place = place.unwrap_or(Rect::new(at.0, at.1, 0.0, 0.0));
+            let (left, top) = viewport.to_page(place.x, place.y);
+            let seen = format!("{left} {top} {} {}", place.width / scale, place.height / scale);
+            let (x, y) = ((at.0 - place.x) / scale, (at.1 - place.y) / scale);
+            document.dispatch("hold", id, &seen, x, y);
             return true;
         }
         if listens("click") {
@@ -277,26 +286,14 @@ pub fn on_screen(document: &Document, id: NodeId, viewport: Viewport) -> Option<
     Some(Rect::new(x, y, box_.w * scale, box_.h * scale))
 }
 
-/// Scrolls what is under a place on the screen by `(dx, dy)` of the
-/// screen's pixels; whether anything moved.
-pub fn scroll_at(
-    document: &mut Document,
-    viewport: Viewport,
-    (x, y): (f32, f32),
-    (dx, dy): (f32, f32),
-) -> bool {
-    let (x, y) = viewport.to_page(x, y);
-    let scale = viewport.factor();
-    document.scroll_at(x, y, dx / scale, dy / scale)
-}
-
 fn lay_out(document: &mut Document, viewport: Viewport, fonts: &mut Fonts, images: &Images) {
     // The page scrolls within its viewport, as a browser's does: what it
     // holds past the screen's foot is scrolled to, and what is fixed stays.
     document.set_scroll_root(true);
+    let held = scrolling::Held::of(document, viewport.factor());
     let measure = Measure::new(fonts);
     document.layout(&viewport.env(), &measure, &|handle| images.size(handle));
-    start_at_ends(document);
+    held.again(document);
     // The keyboard let go of a control hidden with it in it, as a
     // browser's: a page that hides the form it was typed in.
     if let Some(focused) = document.focused
@@ -304,68 +301,14 @@ fn lay_out(document: &mut Document, viewport: Viewport, fonts: &mut Fonts, image
     {
         document.user_blur(focused);
     }
-    let seen = viewport.env().height;
-    if scroll_to(document, "data-scroll-top", None)
-        | scroll_to(document, "data-scroll-middle", Some(seen))
-    {
+    if scrolling::to_asked(document, viewport.env().height) {
         document.layout(&viewport.env(), &measure, &|handle| images.size(handle));
     }
-}
-
-/// The elements an app asked to see at the top of what scrolls them
-/// (`data-scroll-top`, a list's first contact of a letter), or in its
-/// middle (`data-scroll-middle`, the choice made, among a list's), put
-/// there: the nearest container around each that scrolls up and down, else
-/// the page, as tall as `page` when it is in the middle. Once: the
-/// attribute is taken away, and an app that asks again gives it anew.
-/// Whether there were any.
-fn scroll_to(document: &mut Document, attribute: &str, page: Option<f32>) -> bool {
-    let asked = document.query_all(dom::ROOT, &format!("[{attribute}]"));
-    for &element in &asked {
-        let _ = document.remove_attribute(element, attribute);
-        let Some(layout) = document.last_layout() else {
-            break;
-        };
-        let Some(target) = layout.rect_of(element) else {
-            continue;
-        };
-        let mut around = document.parent(element);
-        let container = loop {
-            match around {
-                Some(id) if id != dom::ROOT && document.max_scroll(id).1 <= 0.0 => {
-                    around = document.parent(id);
-                }
-                Some(id) => break id,
-                None => break dom::ROOT,
-            }
-        };
-        let (top, tall) = if container == dom::ROOT {
-            (0.0, page.unwrap_or(0.0))
-        } else {
-            layout.rect_of(container).map_or((0.0, 0.0), |rect| (rect.y, rect.h))
-        };
-        let above = page.map_or(0.0, |_| (tall - target.h).max(0.0) / 2.0);
-        let left = document.scroll.get(&container).map_or(0.0, |scroll| scroll.0);
-        let most = document.max_scroll(container).1;
-        document.scroll.insert(container, (left, (target.y - top - above).clamp(0.0, most)));
-    }
-    !asked.is_empty()
-}
-
-/// The scroll containers that begin at their end (`data-scroll="end"`, a
-/// conversation's messages) scrolled there as they first show: past the
-/// end, which drawing holds to the end, so that they stay there as what is
-/// in them grows, until a finger scrolls them.
-fn start_at_ends(document: &mut Document) {
-    for element in document.query_all(dom::ROOT, "[data-scroll=end]") {
-        document.scroll.entry(element).or_insert((0.0, f32::MAX));
-    }
+    watching::tell(document, viewport);
 }
 
 #[cfg(test)]
 mod tests {
-    use std::fmt::Write as _;
-
     use super::*;
     use render::Color;
 
@@ -436,41 +379,6 @@ mod tests {
     }
 
     #[test]
-    fn an_element_asked_for_is_scrolled_to_the_top_of_its_list_once() {
-        let mut document = Document::new();
-        let rows = (0..20).fold(String::new(), |mut rows, row| {
-            let _ = write!(rows, "<p id='r{row}'>{row}</p>");
-            rows
-        });
-        let markup = format!("<h1>Title</h1><div id='list'>{rows}</div>");
-        document.set_markup(dom::ROOT, &markup).unwrap().unwrap();
-        let sheet = "body { margin: 0; } h1 { height: 50px; margin: 0; } \
-                     #list { height: 100px; overflow-y: auto; } p { height: 20px; margin: 0; }";
-        document.add_stylesheet(sheet).unwrap();
-        let list = document.element_by_id("list").unwrap();
-        let (fonts, images) = (&mut Fonts::new(), &Images::default());
-        let canvas = &mut Canvas::new(240, 340);
-        let row = document.element_by_id("r7").unwrap();
-        document.set_attribute(row, "data-scroll-top", "1").unwrap();
-        draw(&mut document, viewport(), canvas, fonts, images);
-        assert_eq!(document.scroll.get(&list), Some(&(0.0, 140.0)), "7 rows of 20 down");
-        assert!(
-            document
-                .node(row)
-                .and_then(|row| row.element())
-                .is_some_and(|row| row.attr("data-scroll-top").is_none())
-        );
-        scroll_at(&mut document, viewport(), (60.0, 100.0), (0.0, -100.0));
-        draw(&mut document, viewport(), canvas, fonts, images);
-        assert_eq!(document.scroll.get(&list), Some(&(0.0, 40.0)), "not again unless asked");
-        let nineteenth = document.element_by_id("r19").unwrap();
-        document.set_attribute(nineteenth, "data-scroll-top", "2").unwrap();
-        draw(&mut document, viewport(), canvas, fonts, images);
-        let end = document.max_scroll(list).1;
-        assert_eq!(document.scroll.get(&list), Some(&(0.0, end)), "no further than its end");
-    }
-
-    #[test]
     fn a_control_hidden_with_the_keyboard_in_it_lets_it_go() {
         let mut document = Document::new();
         let markup = "<section id='form'><input id='field' type='text'></section>";
@@ -486,31 +394,6 @@ mod tests {
         document.set_attribute(form, "class", "hidden").unwrap();
         draw(&mut document, viewport(), canvas, fonts, images);
         assert_eq!(document.focused, None);
-    }
-
-    #[test]
-    fn an_element_asked_for_is_scrolled_to_the_middle_of_its_list() {
-        let mut document = Document::new();
-        let rows = (0..20).fold(String::new(), |mut rows, row| {
-            let _ = write!(rows, "<p id='r{row}'>{row}</p>");
-            rows
-        });
-        let markup = format!("<h1>Title</h1><div id='list'>{rows}</div>");
-        document.set_markup(dom::ROOT, &markup).unwrap().unwrap();
-        let sheet = "body { margin: 0; } h1 { height: 50px; margin: 0; } \
-                     #list { height: 100px; overflow-y: auto; } p { height: 20px; margin: 0; }";
-        document.add_stylesheet(sheet).unwrap();
-        let list = document.element_by_id("list").unwrap();
-        let (fonts, images) = (&mut Fonts::new(), &Images::default());
-        let canvas = &mut Canvas::new(240, 340);
-        let tenth = document.element_by_id("r10").unwrap();
-        document.set_attribute(tenth, "data-scroll-middle", "").unwrap();
-        draw(&mut document, viewport(), canvas, fonts, images);
-        assert_eq!(document.scroll.get(&list), Some(&(0.0, 160.0)), "two rows above it seen");
-        let first = document.element_by_id("r1").unwrap();
-        document.set_attribute(first, "data-scroll-middle", "").unwrap();
-        draw(&mut document, viewport(), canvas, fonts, images);
-        assert_eq!(document.scroll.get(&list), Some(&(0.0, 0.0)), "no higher than its top");
     }
 
     #[test]
@@ -552,27 +435,6 @@ mod tests {
         let height = laid.unwrap().h;
         assert!(height > 30.0, "more than a line: {height}");
         assert!(!scroll_at(&mut document, viewport, (100.0, 100.0), (50.0, 0.0)));
-    }
-
-    #[test]
-    fn a_list_that_begins_at_its_end_shows_its_last_rows() {
-        let mut document = Document::new();
-        let rows = (0..30).fold(String::new(), |mut rows, row| {
-            let _ = write!(rows, "<p id='r{row}'>{row}</p>");
-            rows
-        });
-        let markup = format!("<div id='list' data-scroll='end'>{rows}</div>");
-        document.set_markup(dom::ROOT, &markup).unwrap().unwrap();
-        let sheet = "body { margin: 0; } #list { height: 100px; overflow-y: auto; } \
-                     p { height: 20px; margin: 0; }";
-        document.add_stylesheet(sheet).unwrap();
-        let mut canvas = Canvas::new(240, 340);
-        draw(&mut document, viewport(), &mut canvas, &mut Fonts::new(), &Images::default());
-        let last = document.element_by_id("r29");
-        let first = document.element_by_id("r0");
-        let mut fonts = Fonts::new();
-        assert_eq!(element_at(&mut document, viewport(), &mut fonts, (50.0, 110.0)), last);
-        assert_ne!(element_at(&mut document, viewport(), &mut fonts, (50.0, 30.0)), first);
     }
 
     #[test]
@@ -620,6 +482,24 @@ mod tests {
         assert_eq!(held(&mut document), (false, None));
         document.listen(button, "hold").unwrap();
         assert_eq!(held(&mut document), (true, Some(("hold".to_owned(), button))));
+    }
+
+    #[test]
+    fn what_is_held_is_told_where_it_is_as_the_page_is_scrolled() {
+        let mut document = document();
+        document.add_stylesheet("#go { margin-bottom: 900px; }").unwrap();
+        let (mut canvas, mut fonts) = (Canvas::new(500, 700), Fonts::new());
+        let viewport =
+            Viewport { scale: 2.0, ..Viewport::new(Rect::new(10.0, 20.0, 400.0, 600.0), false) };
+        draw(&mut document, viewport, &mut canvas, &mut fonts, &Images::default());
+        assert!(scroll_at(&mut document, viewport, (50.0, 50.0), (0.0, 60.0)));
+        draw(&mut document, viewport, &mut canvas, &mut fonts, &Images::default());
+        let red = document.element_by_id("box").unwrap();
+        document.listen(red, "hold").unwrap();
+        // 100 high, at the page's top, which is 30 out of sight.
+        assert!(hold(&mut document, viewport, &mut fonts, (110.0, 100.0)));
+        let held = document.take_events().pop().unwrap();
+        assert_eq!((held.x, held.y, held.value.as_str()), (50.0, 70.0, "0 -30 200 100"));
     }
 
     #[test]
