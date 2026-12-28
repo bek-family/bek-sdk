@@ -10,7 +10,7 @@ use std::sync::Arc;
 
 use bek_dom::layout::{self, Paragraph};
 use bek_dom::style::IconFont;
-use render::{Align, Backing, Corners, Face, Flow, FontWeight, Fonts, Span, SpanStyle};
+use render::{Align, Backing, Corners, Face, Flow, FontWeight, Fonts, Sizing, Span, SpanStyle};
 
 use crate::color;
 
@@ -141,6 +141,7 @@ pub fn backings_of(paragraph: &Paragraph, scale: f32) -> Vec<Backing> {
 pub fn style_of(font: &layout::Font) -> SpanStyle {
     SpanStyle {
         size: font.size,
+        sizing: if font.fixed { Sizing::Fixed } else { Sizing::Asked },
         line_height: font.line.max(font.size),
         weight: FontWeight::of_css(font.weight),
         color: color::of(font.color),
@@ -190,10 +191,38 @@ mod tests {
     }
 
     #[test]
+    fn text_told_not_to_adjust_keeps_its_size_as_the_persons_text_grows() {
+        let mut page = bek_dom::Document::new();
+        let markup = "<b id='grows'>Salom 12</b><b id='stays'>Salom 12</b>\
+                      <b id='within'><i>Salom</i> 12</b>";
+        page.set_markup(bek_dom::ROOT, markup).unwrap().unwrap();
+        let sheet = "b { display: block; float: left; clear: left; font-size: 20px } \
+                     i { font-style: normal } \
+                     #stays { text-size-adjust: none } #within { -webkit-text-size-adjust: none }";
+        page.add_stylesheet(sheet).unwrap();
+        let mut fonts = Fonts::new();
+        let env = bek_dom::css::Env::default();
+        let mut sizes = |scale: f32| {
+            fonts.set_text_scale(scale);
+            page.fonts_changed();
+            let layout = page.layout(&env, &Measure::new(&mut fonts), &|_| None).clone();
+            ["grows", "stays", "within"].map(|id| {
+                let rect = layout.rect_of(page.element_by_id(id).unwrap()).unwrap();
+                (rect.w, rect.h)
+            })
+        };
+        let [grown, stayed, within] = sizes(1.5);
+        let as_made = sizes(1.0);
+        assert_eq!([stayed, within], [as_made[1], as_made[2]], "what is in it too");
+        assert!(grown.0 > as_made[0].0 * 1.4 && grown.1 > as_made[0].1 * 1.4);
+    }
+
+    #[test]
     fn words_in_a_box_of_their_own_width_stay_on_one_line() {
         let mut fonts = Fonts::new();
         let font = layout::Font {
             size: 15.0,
+            fixed: false,
             weight: 600,
             italic: false,
             mono: false,

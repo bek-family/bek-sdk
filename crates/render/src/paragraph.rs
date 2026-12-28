@@ -29,7 +29,17 @@ pub struct SpanStyle {
     pub line_through: bool,
     /// Slanted: no face has an italic of its own.
     pub italic: bool,
+    pub sizing: Sizing,
     pub face: Face,
+}
+
+/// Whether text is larger where the person asks for larger text
+/// ([`Fonts::set_text_scale`]), or always its own size.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Sizing {
+    #[default]
+    Asked,
+    Fixed,
 }
 
 /// What a span is written in: the system's typeface, the one code is written
@@ -61,10 +71,14 @@ impl Face {
 }
 
 impl SpanStyle {
-    /// As large `scale` times, if it is text; an icon as it is.
+    /// As large `scale` times, if it is text that is to be; an icon as it
+    /// is.
     #[must_use]
     pub fn scaled(self, scale: f32) -> Self {
-        if !self.face.is_text() || (scale - 1.0).abs() < f32::EPSILON {
+        if self.sizing == Sizing::Fixed
+            || !self.face.is_text()
+            || (scale - 1.0).abs() < f32::EPSILON
+        {
             return self;
         }
         let (size, line_height) = (self.size * scale, self.line_height * scale);
@@ -83,6 +97,7 @@ impl SpanStyle {
             underline: false,
             line_through: false,
             italic: false,
+            sizing: Sizing::default(),
             face: Face::Text,
         }
     }
@@ -148,7 +163,8 @@ fn key(spans: &[Span<'_>], flow: Flow, width: Option<f32>, scale: f32) -> Key {
             [style.color.red, style.color.green, style.color.blue, style.color.alpha];
         let lines = u32::from(style.underline)
             | u32::from(style.line_through) << 1
-            | u32::from(style.italic) << 16;
+            | u32::from(style.italic) << 16
+            | (style.sizing as u32) << 17;
         bits.extend([
             text.len() as u32,
             style.size.to_bits(),
