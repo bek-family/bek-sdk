@@ -13,14 +13,14 @@ use common::{Speaker, assert_heard, both_heard, call, net, trusting};
 #[test]
 fn two_lines_find_one_another_and_carry_both_voices() {
     let net = net();
-    let (caller, called) = call((&Servers::default(), &net), |_| true, both_heard);
-    for speaker in [&caller, &called] {
+    let (asker, taker) = call((&Servers::default(), &net), |_| true, both_heard);
+    for speaker in [&asker, &taker] {
         assert_eq!(speaker.states, [State::Connecting, State::Connected]);
         let quality = speaker.line.quality().unwrap();
         assert!(quality.round_trip < 200 && quality.lost < 50 && !quality.relayed, "{quality:?}");
     }
-    assert_heard(&caller, 330.0, 210.0);
-    assert_heard(&called, 210.0, 330.0);
+    assert_heard(&asker, 330.0, 210.0);
+    assert_heard(&taker, 210.0, 330.0);
     assert!(net.carried.load(Ordering::Relaxed) > 20_000, "what it carries is counted");
 }
 
@@ -29,11 +29,11 @@ fn relayed(url: String, net: &Net) {
     let (username, credential) = ("ali".to_owned(), "sir".to_owned());
     let servers = Servers { urls: vec![url], username, credential };
     let relay = |way: &str| way.contains("typ relay");
-    let (caller, called) = call((&servers, net), relay, both_heard);
-    assert!(caller.ways.iter().any(|way| relay(way)), "{:?}", caller.ways);
-    assert_heard(&caller, 330.0, 210.0);
-    assert_heard(&called, 210.0, 330.0);
-    assert!(caller.line.quality().unwrap().relayed);
+    let (asker, taker) = call((&servers, net), relay, both_heard);
+    assert!(asker.ways.iter().any(|way| relay(way)), "{:?}", asker.ways);
+    assert_heard(&asker, 330.0, 210.0);
+    assert_heard(&taker, 210.0, 330.0);
+    assert!(asker.line.quality().unwrap().relayed);
 }
 
 #[test]
@@ -103,17 +103,17 @@ fn an_offer_with_a_picture_is_taken_without_it() {
 #[test]
 fn one_who_is_muted_is_not_heard_and_one_who_hangs_up_is_gone() {
     let mut muted_at = None;
-    let muted = |caller: &mut Speaker, called: &mut Speaker| {
-        if muted_at.is_none() && both_heard(caller, called) {
-            caller.line.voice().mute(true);
-            muted_at = Some(called.heard.len());
+    let muted = |asker: &mut Speaker, taker: &mut Speaker| {
+        if muted_at.is_none() && both_heard(asker, taker) {
+            asker.line.voice().mute(true);
+            muted_at = Some(taker.heard.len());
         }
-        muted_at.is_some_and(|at| called.heard.len() > at + 2 * RATE as usize)
+        muted_at.is_some_and(|at| taker.heard.len() > at + 2 * RATE as usize)
     };
-    let (caller, called) = call((&Servers::default(), &net()), |_| true, muted);
-    let last = &called.heard[called.heard.len() - RATE as usize..];
+    let (asker, taker) = call((&Servers::default(), &net()), |_| true, muted);
+    let last = &taker.heard[taker.heard.len() - RATE as usize..];
     assert!(last.iter().all(|sample| sample.unsigned_abs() < 200), "they hear nothing");
-    drop(caller);
+    drop(asker);
     let gone = |event: &Event| matches!(event, Event::State(State::Closed));
-    events(&called.line, gone);
+    events(&taker.line, gone);
 }

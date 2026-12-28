@@ -74,10 +74,11 @@ impl Speaker {
     }
 }
 
-/// Something like speech: a voice's pitch, in syllables.
+/// Something like speech: a voice's pitch, in syllables, as many in a second
+/// as go with it. Two who said theirs in step would be taken for an echo.
 pub fn speech(at: usize, pitch: f32) -> i16 {
     let time = at as f32 / RATE as f32;
-    let syllable = (time * 4.0 * PI).sin().max(0.0);
+    let syllable = (time * pitch / 60.0 * PI).sin().max(0.0);
     let tone = |nth: f32| (time * pitch * nth * TAU).sin() / nth;
     ((tone(1.0) + tone(2.0) + tone(3.0)) * syllable * 6000.0) as i16
 }
@@ -107,27 +108,22 @@ pub fn call(
     lets: impl Fn(&str) -> bool,
     mut until: impl FnMut(&mut Speaker, &mut Speaker) -> bool,
 ) -> (Speaker, Speaker) {
-    let caller = Line::offer(servers, net.clone()).unwrap();
-    let Some(Event::Described(offer)) = caller.heard() else {
+    let asker = Line::offer(servers, net.clone()).unwrap();
+    let Some(Event::Described(offer)) = asker.heard() else {
         panic!("a line says first what it is");
     };
-    let called = Line::answer(&offer, servers, net.clone()).unwrap();
-    let (mut caller, mut called) = (Speaker::new(caller, 210.0), Speaker::new(called, 330.0));
+    let taker = Line::answer(&offer, servers, net.clone()).unwrap();
+    let (mut asker, mut taker) = (Speaker::new(asker, 210.0), Speaker::new(taker, 330.0));
     let began = Instant::now();
-    while !until(&mut caller, &mut called) {
-        assert!(
-            began.elapsed() < Duration::from_secs(30),
-            "{:?} {:?}",
-            caller.states,
-            called.states
-        );
-        called.tell(&caller.line, &lets);
-        caller.tell(&called.line, &lets);
-        caller.speak();
-        called.speak();
+    while !until(&mut asker, &mut taker) {
+        assert!(began.elapsed() < Duration::from_secs(30), "{:?} {:?}", asker.states, taker.states);
+        taker.tell(&asker.line, &lets);
+        asker.tell(&taker.line, &lets);
+        asker.speak();
+        taker.speak();
         sleep(Duration::from_millis(20));
     }
-    (caller, called)
+    (asker, taker)
 }
 
 /// Whether both have heard two seconds and more of the call.

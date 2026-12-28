@@ -58,79 +58,92 @@ fn certified() -> (Arc<ServerConfig>, CertificateDer<'static>) {
     (Arc::new(config), certificate)
 }
 
-fn run(mut door: Door, at: SocketAddr) {
+/// The server at work: who comes to it, and the sockets it gave them.
+struct Work {
+    server: TurnServer,
+    door: Door,
+    at: SocketAddr,
+    given: Vec<UdpSocket>,
+}
+
+fn run(door: Door, at: SocketAddr) {
     let transport = match door {
         Door::Datagrams(_) => TransportType::Udp,
         Door::Streams(..) => TransportType::Tcp,
     };
     let mut server = TurnServer::new(transport, at, "test".to_owned());
     server.add_user("ali".to_owned(), "sir".to_owned());
+    let mut work = Work { server, door, at, given: Vec::new() };
     let began = std::time::Instant::now();
     spawn(move || {
-        let mut given: Vec<UdpSocket> = Vec::new();
         loop {
-            let now = Instant::from_std(began);
-            for (from, data) in door.came() {
-                let it = Transmit::new(data, transport, from, at);
-                if let Some(answer) = server.recv(it, now) {
-                    let answer = answer.build();
-                    send(&mut door, &given, at, (answer.from, answer.to), &answer.data);
-                }
-            }
-            for socket in &given {
-                let (to, mut buffer) = (socket.local_addr().unwrap(), [0; 4096]);
-                while let Ok((length, from)) = socket.recv_from(&mut buffer) {
-                    let it = Transmit::new(buffer[..length].to_vec(), TransportType::Udp, from, to);
-                    if let Some(answer) = server.recv(it, now) {
-                        let answer = answer.build();
-                        send(&mut door, &given, at, (answer.from, answer.to), &answer.data);
-                    }
-                }
-            }
-            if let TurnServerPollRet::AllocateSocket {
-                transport,
-                listen_addr,
-                client_addr,
-                allocation_transport,
-                family,
-            } = server.poll(now)
-            {
-                let socket = UdpSocket::bind("127.0.0.1:0").unwrap();
-                socket.set_nonblocking(true).unwrap();
-                let there = Ok(socket.local_addr().unwrap());
-                given.push(socket);
-                let (client, kind) = (client_addr, allocation_transport);
-                server.allocated_socket(transport, listen_addr, client, kind, family, there, now);
-            }
-            while let Some(it) = server.poll_transmit(now) {
-                send(&mut door, &given, at, (it.from, it.to), &it.data);
-            }
+            work.go_on(Instant::from_std(began));
             sleep(Duration::from_millis(1));
         }
     });
 }
 
-fn send(
-    door: &mut Door,
-    given: &[UdpSocket],
-    at: SocketAddr,
-    (from, to): (SocketAddr, SocketAddr),
-    data: &[u8],
-) {
-    if from != at {
-        let socket = given.iter().find(|socket| socket.local_addr().unwrap() == from).unwrap();
-        _ = socket.send_to(data, to);
-        return;
+impl Work {
+    fn go_on(&mut self, now: Instant) {
+        let transport = self.server.transport();
+        for (from, data) in self.door.came() {
+            self.take(Transmit::new(data, transport, from, self.at), now);
+        }
+        for (from, to, data) in self.given.iter().flat_map(arrived).collect::<Vec<_>>() {
+            self.take(Transmit::new(data, TransportType::Udp, from, to), now);
+        }
+        if let TurnServerPollRet::AllocateSocket {
+            transport,
+            listen_addr,
+            client_addr,
+            allocation_transport,
+            family,
+        } = self.server.poll(now)
+        {
+            let socket = UdpSocket::bind("127.0.0.1:0").unwrap();
+            socket.set_nonblocking(true).unwrap();
+            let there = Ok(socket.local_addr().unwrap());
+            self.given.push(socket);
+            let (from, kind) = (client_addr, allocation_transport);
+            self.server.allocated_socket(transport, listen_addr, from, kind, family, there, now);
+        }
+        while let Some(it) = self.server.poll_transmit(now) {
+            self.send(it.from, it.to, &it.data);
+        }
     }
-    match door {
-        Door::Datagrams(socket) => drop(socket.send_to(data, to)),
-        Door::Streams(_, _, streams) => {
-            if let Some(stream) = streams.get_mut(&to) {
-                _ = stream.write_all(data);
-                _ = stream.flush();
+
+    fn take(&mut self, it: Transmit<Vec<u8>>, now: Instant) {
+        if let Some(answer) = self.server.recv(it, now) {
+            let answer = answer.build();
+            self.send(answer.from, answer.to, &answer.data);
+        }
+    }
+
+    fn send(&mut self, from: SocketAddr, to: SocketAddr, data: &[u8]) {
+        if from != self.at {
+            let own = |socket: &&UdpSocket| socket.local_addr().unwrap() == from;
+            _ = self.given.iter().find(own).unwrap().send_to(data, to);
+            return;
+        }
+        match &mut self.door {
+            Door::Datagrams(socket) => drop(socket.send_to(data, to)),
+            Door::Streams(_, _, streams) => {
+                if let Some(stream) = streams.get_mut(&to) {
+                    _ = stream.write_all(data);
+                    _ = stream.flush();
+                }
             }
         }
     }
+}
+
+/// The datagrams that came to `socket`: from whom, and where to.
+fn arrived(socket: &UdpSocket) -> Vec<(SocketAddr, SocketAddr, Vec<u8>)> {
+    let (to, mut buffer, mut all) = (socket.local_addr().unwrap(), [0; 4096], Vec::new());
+    while let Ok((length, from)) = socket.recv_from(&mut buffer) {
+        all.push((from, to, buffer[..length].to_vec()));
+    }
+    all
 }
 
 impl Door {
@@ -138,9 +151,7 @@ impl Door {
         let (mut all, mut buffer) = (Vec::new(), [0; 4096]);
         match self {
             Self::Datagrams(socket) => {
-                while let Ok((length, from)) = socket.recv_from(&mut buffer) {
-                    all.push((from, buffer[..length].to_vec()));
-                }
+                all.extend(arrived(socket).into_iter().map(|(from, _, data)| (from, data)));
             }
             Self::Streams(listener, config, streams) => {
                 while let Ok((stream, from)) = listener.accept() {
