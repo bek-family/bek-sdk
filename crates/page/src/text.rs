@@ -10,7 +10,7 @@ use std::sync::Arc;
 
 use bek_dom::layout::{self, Paragraph};
 use bek_dom::style::IconFont;
-use render::{Align, Face, Flow, FontWeight, Fonts, Span, SpanStyle};
+use render::{Align, Backing, Corners, Face, Flow, FontWeight, Fonts, Span, SpanStyle};
 
 use crate::color;
 
@@ -112,8 +112,32 @@ fn text_of(text: &str, icons: IconFont) -> Cow<'_, str> {
     Cow::Owned(text.split_whitespace().map(glyph).collect())
 }
 
-/// A run's font as a span's look. The system's typeface has no italic
-/// and no monospace: those are drawn upright, in Manrope.
+/// What is behind a paragraph's spans, `scale` of the screen's pixels a pixel
+/// of the page's: its inline elements' backgrounds, round where they begin
+/// and end.
+pub fn backings_of(paragraph: &Paragraph, scale: f32) -> Vec<Backing> {
+    let backing = |of: &layout::InlineBox| {
+        let [left, right] = [of.begins, of.ends].map(|round| if round { scale } else { 0.0 });
+        let [top_left, top_right, bottom_right, bottom_left] = of.radius;
+        Backing {
+            spans: of.runs.clone(),
+            style: at_scale(style_of(&of.font), scale),
+            color: color::of(of.background),
+            corners: Corners([
+                top_left * left,
+                top_right * right,
+                bottom_right * right,
+                bottom_left * left,
+            ]),
+            over: of.over * scale,
+            under: of.under * scale,
+        }
+    };
+    paragraph.boxes.iter().map(backing).collect()
+}
+
+/// A run's font as a span's look. The system's typeface has no italic: it is
+/// drawn slanted.
 pub fn style_of(font: &layout::Font) -> SpanStyle {
     SpanStyle {
         size: font.size,
@@ -123,7 +147,9 @@ pub fn style_of(font: &layout::Font) -> SpanStyle {
         letter_spacing: font.letter_spacing,
         underline: font.decoration & bek_dom::style::UNDERLINE != 0,
         line_through: font.decoration & bek_dom::style::LINE_THROUGH != 0,
+        italic: font.italic,
         face: match font.icons {
+            IconFont::None if font.mono => Face::Mono,
             IconFont::None => Face::Text,
             IconFont::Outlined => Face::Icons,
             IconFont::Filled => Face::FilledIcons,
@@ -181,6 +207,7 @@ mod tests {
         let run = layout::Run { text: "Bekor qilish".to_owned(), font, node: 0 };
         let words = Paragraph {
             runs: vec![run],
+            boxes: Vec::new(),
             align: layout::Align::Left,
             wrap: true,
             breaks: false,

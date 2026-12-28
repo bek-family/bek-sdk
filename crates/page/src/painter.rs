@@ -167,6 +167,8 @@ impl Painter<'_> {
         let spans = rich.spans_at(self.scale);
         let laid_out = self.fonts.kept_paragraph(&spans, text::flow_of(paragraph), width);
         let place = self.place(rect);
+        let backings = text::backings_of(paragraph, self.scale);
+        self.canvas.backings(self.fonts, &laid_out, &backings, (place.x, place.y));
         self.canvas.paragraph(self.fonts, &laid_out, (place.x, place.y));
     }
 
@@ -257,6 +259,64 @@ mod tests {
             fitted(rect, (50.0, 50.0), ObjectFit::ScaleDown),
             Rect::new(25.0, 25.0, 50.0, 50.0)
         );
+    }
+
+    /// A page of `markup`, 200 by 100, white where it draws nothing.
+    fn drawn(markup: &str, sheet: &str, scale: f32) -> Canvas {
+        let mut page = bek_dom::Document::new();
+        page.set_markup(bek_dom::ROOT, markup).unwrap().unwrap();
+        page.add_stylesheet(sheet).unwrap();
+        let (width, height) = (200.0 * scale, 100.0 * scale);
+        let mut canvas = Canvas::new(width as u32, height as u32);
+        canvas.clear(Color::WHITE);
+        let at = crate::Viewport::new(Rect::new(0.0, 0.0, width, height), false);
+        let at = crate::Viewport { scale, ..at };
+        crate::draw(&mut page, at, &mut canvas, &mut Fonts::new(), &Images::default());
+        canvas
+    }
+
+    /// The first and the last column of `rows` that is as `color`.
+    fn columns(canvas: &Canvas, color: Color, rows: std::ops::Range<u32>) -> Option<(u32, u32)> {
+        let width = canvas.width();
+        let has = |x: &u32| rows.clone().any(|y| canvas.pixel(*x, y) == Some(color));
+        Some(((0..width).find(has)?, (0..width).rev().find(has)?))
+    }
+
+    #[test]
+    fn the_background_of_words_found_is_on_each_line_they_take_with_their_padding() {
+        let markup = "<p>one <mark>two three four five six</mark> seven</p>";
+        let sheet = "body, p { margin: 0 } p { width: 100px; font-size: 16px; line-height: 24px } \
+                     mark { background: #ff0000; color: transparent; padding: 0 6px; \
+                            border-radius: 4px }";
+        let red = Color::rgb(0xFF_00_00);
+        for scale in [1.0, 2.0] {
+            let canvas = drawn(markup, sheet, scale);
+            let line = |nth: f32| {
+                let at = |y: f32| ((nth * 24.0 + y) * scale) as u32;
+                let found = columns(&canvas, red, at(8.0)..at(16.0));
+                found.map(|(from, to)| (from as f32 / scale, to as f32 / scale))
+            };
+            let (first, second) = (line(0.0).unwrap(), line(1.0).unwrap());
+            assert!(first.0 > 25.0, "after the word before it: {first:?}");
+            assert!(second.0 < 2.0, "from the start of the line it goes on in: {second:?}");
+        }
+    }
+
+    #[test]
+    fn code_is_in_letters_all_as_wide_and_what_is_slanted_leans_to_the_right() {
+        let sheet = "body, p { margin: 0 } p { font-size: 20px; line-height: 30px }";
+        let wide = |markup: &str| {
+            let sheet = format!("{sheet} code {{ background: #ff0000; color: transparent }}");
+            let canvas = drawn(markup, &sheet, 1.0);
+            columns(&canvas, Color::rgb(0xFF_00_00), 0..30).map(|(from, to)| to - from)
+        };
+        assert_eq!(wide("<p><code>iiii</code></p>"), wide("<p><code>MMMM</code></p>"));
+        let top = |markup: &str| {
+            let canvas = drawn(markup, sheet, 1.0);
+            let inked = |x: &u32| canvas.pixel(*x, 9).is_some_and(|color| color != Color::WHITE);
+            (0..200).find(inked).unwrap()
+        };
+        assert!(top("<p><i>l</i></p>") > top("<p>l</p>"));
     }
 
     #[test]

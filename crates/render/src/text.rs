@@ -1,6 +1,6 @@
 //! Text in the system's typeface, Manrope, shaped (kerning) and drawn on a
 //! canvas; the letters Manrope has not in Inter, and those neither has in
-//! what more fonts there are (`Fonts::more_in`).
+//! what more fonts there are (`Fonts::more_in`). Code is in Bek Mono.
 
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -27,6 +27,10 @@ const MANROPE: [&[u8]; 4] = [
 const INTER_REGULAR: &[u8] = include_bytes!("../fonts/Inter-Regular.ttf");
 const INTER_MEDIUM: &[u8] = include_bytes!("../fonts/Inter-Medium.ttf");
 const INTER_SEMIBOLD: &[u8] = include_bytes!("../fonts/Inter-SemiBold.ttf");
+const MONO_REGULAR: &[u8] = include_bytes!("../fonts/BekMono-Regular.ttf");
+
+/// The monospaced face's family name.
+pub(crate) const MONO: &str = "Bek Mono";
 
 /// The icon fonts' family names, as the system knows them.
 pub(crate) const ICONS: &str = "Bek Icons";
@@ -146,10 +150,16 @@ impl Fonts {
             database.load_font_source(Source::Binary(Arc::new(data)));
         }
         // A letter is looked for in its own weight only: Inter's semibold
-        // stands for its bold too.
-        for id in database.load_font_source(Source::Binary(Arc::new(INTER_SEMIBOLD))) {
-            if let Some(face) = database.face(id).cloned() {
-                database.push_face_info(FaceInfo { weight: Weight::BOLD, ..face });
+        // stands for its bold too, and code has one weight for all.
+        let heavier = [Weight::MEDIUM, Weight::SEMIBOLD, Weight::BOLD];
+        for (data, weights) in [(INTER_SEMIBOLD, &heavier[2..]), (MONO_REGULAR, &heavier)] {
+            for id in database.load_font_source(Source::Binary(Arc::new(data))) {
+                let Some(face) = database.face(id).cloned() else {
+                    continue;
+                };
+                for weight in weights {
+                    database.push_face_info(FaceInfo { weight: *weight, ..face.clone() });
+                }
             }
         }
         database.set_sans_serif_family("Manrope");
@@ -293,7 +303,7 @@ impl Canvas {
         look_of: impl Fn(usize) -> (Color, Face),
     ) -> Option<Contrast> {
         let first = run.glyphs.iter().map(|glyph| look_of(glyph.metadata));
-        let first = first.filter(|(_, face)| *face == Face::Text).map(|(color, _)| color).next();
+        let first = first.filter(|(_, face)| face.is_text()).map(|(color, _)| color).next();
         let contrast = first
             .filter(|_| fonts.high_contrast)
             .map(|color| Contrast::of(self, run, origin, color));
@@ -301,7 +311,7 @@ impl Canvas {
             // Around all of them first: no letter's is over the one beside it.
             self.each_glyph(fonts, run, origin, |canvas, mask, (left, top), span| {
                 let (own, face) = look_of(span);
-                if face == Face::Text {
+                if face.is_text() {
                     let (color, places) = contrast.outline(own);
                     for (dx, dy) in places {
                         blend_mask(canvas, mask, left + dx, top + dy, color);
@@ -311,7 +321,7 @@ impl Canvas {
         }
         self.each_glyph(fonts, run, origin, |canvas, mask, (left, top), span| {
             let (own, face) = look_of(span);
-            let contrast = contrast.filter(|_| face == Face::Text);
+            let contrast = contrast.filter(|_| face.is_text());
             let color = contrast.map_or(own, |contrast| contrast.letters(own));
             blend_mask(canvas, mask, left, top, color);
         });

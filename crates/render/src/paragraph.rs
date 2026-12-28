@@ -2,16 +2,17 @@
 //! one block, wrapped at a width or cut with an ellipsis, aligned left,
 //! centered or right. What an app's page writes.
 
+use std::ops::Range;
 use std::sync::Arc;
 
 use cosmic_text::{
-    Align as CosmicAlign, Attrs, Buffer, Ellipsize, EllipsizeHeightLimit, Family, LayoutRun,
-    Metrics, Shaping, Wrap,
+    Align as CosmicAlign, Attrs, Buffer, CacheKeyFlags, Ellipsize, EllipsizeHeightLimit, Family,
+    LayoutRun, Metrics, Shaping, Wrap,
 };
 
 use crate::contrast::Contrast;
-use crate::text::{FILLED_ICONS, ICONS, weight_of};
-use crate::{Align, Canvas, Color, FontWeight, Fonts, Rect};
+use crate::text::{FILLED_ICONS, ICONS, MONO, weight_of};
+use crate::{Align, Canvas, Color, Corners, FontWeight, Fonts, Rect};
 
 /// How a span of text looks.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -26,24 +27,44 @@ pub struct SpanStyle {
     pub letter_spacing: f32,
     pub underline: bool,
     pub line_through: bool,
+    /// Slanted: no face has an italic of its own.
+    pub italic: bool,
     pub face: Face,
 }
 
-/// What a span is written in: the system's typeface, or an icon font, its
-/// text then the icons' characters ([`crate::icon_char`]).
+/// What a span is written in: the system's typeface, the one code is written
+/// in, or an icon font, its text then the icons' characters
+/// ([`crate::icon_char`]).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Face {
     #[default]
     Text,
+    Mono,
     Icons,
     FilledIcons,
+}
+
+impl Face {
+    /// Whether it is of letters.
+    pub(crate) fn is_text(self) -> bool {
+        matches!(self, Face::Text | Face::Mono)
+    }
+
+    /// How far its letters go up from the line they stand on, and down, in
+    /// parts of its size, as the font says.
+    fn reach(self) -> (f32, f32) {
+        match self {
+            Face::Mono => (0.984, 0.273),
+            _ => (1.066, 0.3),
+        }
+    }
 }
 
 impl SpanStyle {
     /// As large `scale` times, if it is text; an icon as it is.
     #[must_use]
     pub fn scaled(self, scale: f32) -> Self {
-        if self.face != Face::Text || (scale - 1.0).abs() < f32::EPSILON {
+        if !self.face.is_text() || (scale - 1.0).abs() < f32::EPSILON {
             return self;
         }
         let (size, line_height) = (self.size * scale, self.line_height * scale);
@@ -61,6 +82,7 @@ impl SpanStyle {
             letter_spacing: 0.0,
             underline: false,
             line_through: false,
+            italic: false,
             face: Face::Text,
         }
     }
@@ -86,6 +108,21 @@ pub struct Flow {
     pub ellipsis: bool,
 }
 
+/// What is behind some of a paragraph's spans, on every line they take: the
+/// background of code, of a word found.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Backing {
+    pub spans: Range<usize>,
+    /// The look of the text it is behind, which it is as high as.
+    pub style: SpanStyle,
+    pub color: Color,
+    /// How round it is where it begins and where it ends.
+    pub corners: Corners,
+    /// How far it goes over the text and under it, in pixels.
+    pub over: f32,
+    pub under: f32,
+}
+
 /// Text laid out, ready to measure and draw.
 pub struct Paragraph {
     pub(crate) buffer: Buffer,
@@ -109,7 +146,9 @@ fn key(spans: &[Span<'_>], flow: Flow, width: Option<f32>, scale: f32) -> Key {
     for Span { text, style } in spans {
         let [red, green, blue, alpha] =
             [style.color.red, style.color.green, style.color.blue, style.color.alpha];
-        let lines = u32::from(style.underline) | u32::from(style.line_through) << 1;
+        let lines = u32::from(style.underline)
+            | u32::from(style.line_through) << 1
+            | u32::from(style.italic) << 16;
         bits.extend([
             text.len() as u32,
             style.size.to_bits(),
@@ -213,6 +252,39 @@ impl Paragraph {
 }
 
 impl Canvas {
+    /// What is behind a paragraph's spans, that paragraph's top-left at
+    /// `origin`: to be drawn before it.
+    pub fn backings(
+        &mut self,
+        fonts: &Fonts,
+        paragraph: &Paragraph,
+        backings: &[Backing],
+        (left, top): (f32, f32),
+    ) {
+        for backing in backings {
+            let style = backing.style.scaled(fonts.text_scale);
+            let (ascent, descent) = style.face.reach();
+            let parts: Vec<(f32, f32, f32)> = paragraph
+                .buffer
+                .layout_runs()
+                .filter_map(|run| {
+                    part_of(&run, &backing.spans).map(|(from, to)| (from, to, run.line_y))
+                })
+                .collect();
+            for (at, (from, to, line)) in parts.iter().enumerate() {
+                let above = top + line - ascent * style.size - backing.over;
+                let below = top + line + descent * style.size + backing.under;
+                let rect = Rect::new(left + from, above, to - from, below - above);
+                let [top_left, top_right, bottom_right, bottom_left] = backing.corners.0;
+                let first = |corner: f32| if at == 0 { corner } else { 0.0 };
+                let last = |corner: f32| if at + 1 == parts.len() { corner } else { 0.0 };
+                let corners =
+                    [first(top_left), last(top_right), last(bottom_right), first(bottom_left)];
+                self.fill(rect, Corners(corners), backing.color);
+            }
+        }
+    }
+
     /// A paragraph, its top-left at `origin`.
     pub fn paragraph(&mut self, fonts: &mut Fonts, paragraph: &Paragraph, origin: (f32, f32)) {
         let look_of = |span: usize| {
@@ -255,6 +327,18 @@ impl Canvas {
     }
 }
 
+/// From where to where in a line `spans` are, if any of them is in it: not
+/// the spaces it was wrapped after.
+fn part_of(run: &LayoutRun<'_>, spans: &Range<usize>) -> Option<(f32, f32)> {
+    let last =
+        run.glyphs.iter().rposition(|glyph| run.text.get(glyph.start..glyph.end) != Some(" "));
+    let glyphs = run.glyphs[..last.map_or(0, |last| last + 1)].iter();
+    glyphs.filter(|glyph| spans.contains(&glyph.metadata)).fold(None, |part, glyph| {
+        let (from, to) = part.unwrap_or((glyph.x, glyph.x));
+        Some((from.min(glyph.x), to.max(glyph.x + glyph.w)))
+    })
+}
+
 fn metrics_of(style: &SpanStyle) -> Metrics {
     Metrics::new(style.size.max(1.0), style.line_height.max(1.0))
 }
@@ -262,11 +346,15 @@ fn metrics_of(style: &SpanStyle) -> Metrics {
 fn attrs_of(style: &SpanStyle, span: usize) -> Attrs<'static> {
     let family = match style.face {
         Face::Text => Family::SansSerif,
+        Face::Mono => Family::Name(MONO),
         Face::Icons => Family::Name(ICONS),
         Face::FilledIcons => Family::Name(FILLED_ICONS),
     };
+    let slant = style.italic && style.face.is_text();
+    let flags = if slant { CacheKeyFlags::FAKE_ITALIC } else { CacheKeyFlags::empty() };
     Attrs::new()
         .family(family)
+        .cache_key_flags(flags)
         .weight(weight_of(style.weight))
         .metrics(metrics_of(style))
         .letter_spacing(em_of(style.letter_spacing, style))
@@ -366,6 +454,70 @@ mod tests {
         let (_, mixed) =
             fonts.paragraph(&[span("a", 10.0), span("b", 30.0)], flow(false), None).size();
         assert!(mixed > small * 2.0);
+    }
+
+    /// How wide `text` is with its look changed so.
+    fn width(fonts: &mut Fonts, text: &str, look: impl Fn(&mut SpanStyle)) -> f32 {
+        let mut text = [span(text, 20.0)];
+        look(&mut text[0].style);
+        fonts.paragraph(&text, flow(false), None).size().0
+    }
+
+    #[test]
+    fn every_letter_of_code_is_as_wide_in_every_weight_and_none_is_missing() {
+        let mut fonts = Fonts::new();
+        for weight in
+            [FontWeight::Regular, FontWeight::Medium, FontWeight::SemiBold, FontWeight::Bold]
+        {
+            let mono = |style: &mut SpanStyle| (style.face, style.weight) = (Face::Mono, weight);
+            let ten = width(&mut fonts, "iiiiiiiiii", mono);
+            for text in ["WWWWWWWWWW", "gʻoʻtaʼm->", "ўқғҳЖшыё=="] {
+                assert!((width(&mut fonts, text, mono) - ten).abs() < 0.1, "{text} {weight:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn slanted_text_is_as_wide_and_leans_to_the_right_at_its_top() {
+        let mut fonts = Fonts::new();
+        let plain = width(&mut fonts, "llll", |_| {});
+        assert_eq!(plain, width(&mut fonts, "llll", |style| style.italic = true));
+        let mut middle = |italic: bool, rows: Range<u32>| {
+            let mut canvas = Canvas::new(60, 60);
+            canvas.clear(Color::BLACK);
+            let mut text = [span("l", 40.0)];
+            text[0].style.italic = italic;
+            let laid_out = fonts.paragraph(&text, flow(false), None);
+            canvas.paragraph(&mut fonts, &laid_out, (20.0, 0.0));
+            let lit = |x: u32| rows.clone().any(|y| canvas.pixel(x, y).unwrap().red > 128);
+            (0..60).filter(|x| lit(*x)).sum::<u32>() / (0..60).filter(|x| lit(*x)).count() as u32
+        };
+        assert_eq!(middle(false, 12..16), middle(false, 34..38));
+        assert!(middle(true, 12..16) >= middle(true, 34..38) + 4);
+    }
+
+    #[test]
+    fn what_is_behind_a_span_is_on_every_line_it_takes_round_at_its_ends_only() {
+        let mut fonts = Fonts::new();
+        let mut canvas = Canvas::new(130, 80);
+        canvas.clear(Color::BLACK);
+        let text = [span("one ", 20.0), span("two three four", 20.0), span(" five", 20.0)];
+        let laid_out = fonts.paragraph(&text, flow(true), Some(100.0));
+        let (red, clear) = (Color::rgb(0xFF_00_00), Color::rgb(0).with_alpha(0));
+        let style = SpanStyle { color: clear, ..text[1].style };
+        let corners = Corners::all(8.0);
+        let backing = Backing { spans: 1..2, style, color: red, corners, over: 0.0, under: 0.0 };
+        canvas.backings(&fonts, &laid_out, &[backing], (10.0, 0.0));
+        let reds = |canvas: &Canvas, y: u32| {
+            let red = (0..130).filter(|x| canvas.pixel(*x, y) == Some(red)).collect::<Vec<_>>();
+            (red.first().copied(), red.last().copied())
+        };
+        let (first, second) = (reds(&canvas, 12), reds(&canvas, 37));
+        assert!(first.0 > Some(40), "after the word before it: {first:?}");
+        assert!(second.0 <= Some(11) && second.0.is_some(), "from the line's start: {second:?}");
+        let last = (0..75).rev().find(|y| reds(&canvas, *y).0.is_some()).unwrap();
+        assert!(reds(&canvas, last).1 < reds(&canvas, last - 10).1, "round where it ends");
+        assert_eq!(reds(&canvas, 26).0, reds(&canvas, 37).0, "and square where it was wrapped");
     }
 
     #[test]

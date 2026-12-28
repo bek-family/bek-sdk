@@ -37,7 +37,7 @@ pub use geometry::Rect;
 pub use icons::{Icon, IconStyle, Icons, icon_char};
 pub use lens::Lens;
 pub use outline::{Outline, Pen};
-pub use paragraph::{Face, Flow, Paragraph, Span, SpanStyle};
+pub use paragraph::{Backing, Face, Flow, Paragraph, Span, SpanStyle};
 pub use roll::Roll;
 pub use shadow::Shadow;
 pub use shapes::{Corners, Gradient};

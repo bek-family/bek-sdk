@@ -12,6 +12,12 @@ and signs the phone writes (Latin, Cyrillic, punctuation, arrows and a few
 symbols), without hinting; their kerning, which Inter keeps in GPOS, is
 written as a kern table's pairs, which the text shaper reads.
 
+Bek Mono, for `font-family: monospace`, code: Source Code Pro (SIL OFL 1.1),
+its variable font made static at Regular, which stands for the heavier
+weights too, cut to Latin, Cyrillic, punctuation and the lines that tables
+are drawn with. "Source" is a name its license keeps for the font as Adobe
+releases it, so what is cut from it has another.
+
 Material Symbols Rounded (Apache 2.0): its variable font made static, once
 outlined (FILL 0) and once filled (FILL 1), at weight 400, grade 0 and
 optical size 24, with only the icons icons.list names; icons.names says
@@ -43,6 +49,11 @@ MANROPE_BASE = "https://raw.githubusercontent.com/google/fonts/main/ofl/manrope/
 MANROPE = ("Manrope.ttf", MANROPE_BASE + "Manrope%5Bwght%5D.ttf",
            "3ae11c49db0455a3cc33e37d380f20fdb8c7f8b41dc07625c177e3d87a9d6ae6")
 MANROPE_LICENSE = ("LICENSE-Manrope.txt", MANROPE_BASE + "OFL.txt", "58172e0c0fac2cda8a37b348164bb55e44b0e69051e557e92b1d3f6910141f7b")
+MONO_BASE = "https://raw.githubusercontent.com/google/fonts/main/ofl/sourcecodepro/"
+MONO = ("SourceCodePro.ttf", MONO_BASE + "SourceCodePro%5Bwght%5D.ttf",
+        "b400fc584e10aff25d0e775ce181b4fc1c5ea1b5dc37b81aeb2084375b945790")
+MONO_LICENSE = ("LICENSE-BekMono.txt", MONO_BASE + "OFL.txt",
+                "cb30d3086a8b3ce0b9e3690bf48d6620402b61160bc658076f95180ccd9e9dae")
 SYMBOLS_BASE = "https://raw.githubusercontent.com/google/material-design-icons/master/variablefont/"
 SYMBOLS = ("MaterialSymbolsRounded.ttf", SYMBOLS_BASE + "MaterialSymbolsRounded%5BFILL%2CGRAD%2Copsz%2Cwght%5D.ttf",
            "7e74e36533ccee12c2b81e75bfcf3ccf123d3bb7e7e46d65d94445f23db0c97c")
@@ -55,6 +66,12 @@ CODEPOINTS = ("MaterialSymbolsRounded.codepoints", SYMBOLS_BASE + "MaterialSymbo
 RANGES = [(0x20, 0x7E), (0xA0, 0x24F), (0x2B0, 0x2FF), (0x300, 0x36F), (0x3C0, 0x3C0), (0x400, 0x52F),
           (0x2000, 0x206F), (0x20A0, 0x20CF), (0x2100, 0x214F), (0x2190, 0x21FF),
           (0x2200, 0x22FF), (0x2300, 0x23FF), (0x25A0, 0x25FF), (0x2600, 0x26FF), (0x2700, 0x27BF)]
+
+# What code is written in: the same, but for its rarest letters and signs,
+# and with lines and blocks.
+MONO_RANGES = [(0x20, 0x7E), (0xA0, 0x17F), (0x2B9, 0x2BC), (0x400, 0x4FF), (0x2010, 0x2027),
+               (0x2030, 0x203A), (0x20A0, 0x20BF), (0x2116, 0x2116), (0x2122, 0x2122), (0x2190, 0x2195),
+               (0x2200, 0x2265), (0x2500, 0x259F), (0x25A0, 0x25CF), (0x2713, 0x2717)]
 
 # Signs that people write as emoji: theirs is the emoji font's, in colour
 # (crates/render/src/more.rs).
@@ -163,9 +180,9 @@ def kern_table(font, pairs):
     return table, n
 
 
-def write_text_font(font, name):
-    """Writes a text font cut to what the phone writes, its kerning as a
-    kern table."""
+def write_text_font(font, name, ranges=RANGES):
+    """Writes a text font cut to what the phone writes in it, its kerning as
+    a kern table."""
     options = subset.Options()
     options.layout_features = ["kern"]
     options.hinting = False
@@ -174,7 +191,7 @@ def write_text_font(font, name):
     options.name_IDs = ["*"]
     options.name_languages = ["*"]
     sub = subset.Subsetter(options)
-    sub.populate(unicodes=[c for lo, hi in RANGES for c in range(lo, hi + 1) if c not in EMOJI])
+    sub.populate(unicodes=[c for lo, hi in ranges for c in range(lo, hi + 1) if c not in EMOJI])
     sub.subset(font)
     table, n = kern_table(font, kern_pairs(font))
     for tag in ("GPOS", "GSUB", "GDEF"):
@@ -185,15 +202,19 @@ def write_text_font(font, name):
     print(f"make.py: {name}: {len(font.getGlyphOrder())} glyphs, {n} kerning pairs")
 
 
+def give_apostrophes(font):
+    for table in font["cmap"].tables:
+        for letter, sign in UZBEK_APOSTROPHES.items():
+            if table.isUnicode() and sign in table.cmap:
+                table.cmap[letter] = table.cmap[sign]
+
+
 def make_manrope(font_bytes, license_text):
     for weight, value in (("Regular", 400), ("Medium", 500), ("SemiBold", 600), ("Bold", 700)):
         font = TTFont(io.BytesIO(font_bytes), recalcTimestamp=False)
         font = instancer.instantiateVariableFont(font, {"wght": value})
         font["OS/2"].usWeightClass = value
-        for table in font["cmap"].tables:
-            for letter, sign in UZBEK_APOSTROPHES.items():
-                if table.isUnicode() and sign in table.cmap:
-                    table.cmap[letter] = table.cmap[sign]
+        give_apostrophes(font)
         write_text_font(font, f"Manrope-{weight}.ttf")
     with open(os.path.join(HERE, "LICENSE-Manrope.txt"), "wb") as f:
         f.write(license_text)
@@ -206,6 +227,20 @@ def make_inter(zip_bytes):
         write_text_font(font, f"Inter-{weight}.ttf")
     with open(os.path.join(HERE, "LICENSE-Inter.txt"), "wb") as f:
         f.write(z.read("LICENSE.txt"))
+
+
+def make_mono(font_bytes, license_text):
+    font = TTFont(io.BytesIO(font_bytes), recalcTimestamp=False)
+    font = instancer.instantiateVariableFont(font, {"wght": 400})
+    give_apostrophes(font)
+    names = font["name"]
+    names.names = [record for record in names.names if record.nameID in (0, 13, 14)]
+    for name_id, said in ((1, "Bek Mono"), (2, "Regular"), (3, "Bek Mono Regular"),
+                          (4, "Bek Mono Regular"), (6, "BekMono-Regular")):
+        names.setName(said, name_id, 3, 1, 0x409)
+    write_text_font(font, "BekMono-Regular.ttf", MONO_RANGES)
+    with open(os.path.join(HERE, "LICENSE-BekMono.txt"), "wb") as f:
+        f.write(license_text)
 
 
 def make_symbols(font_bytes, codepoints):
@@ -253,6 +288,7 @@ def main():
         sys.exit("usage: make.py [--from DIR]")
     make_manrope(fetch(MANROPE, source), fetch(MANROPE_LICENSE, source))
     make_inter(fetch(INTER, source))
+    make_mono(fetch(MONO, source), fetch(MONO_LICENSE, source))
     make_symbols(fetch(SYMBOLS, source), fetch(CODEPOINTS, source))
 
 

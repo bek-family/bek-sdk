@@ -34,7 +34,9 @@ pub fn bounds(item: &Item, viewport: Viewport) -> Rect {
             .translated(shadow.x * scale, shadow.y * scale),
         Item::Text { rect, paragraph } => {
             let tall = paragraph.runs.iter().map(|run| run.font.size).fold(0.0, f32::max) * scale;
-            let place = viewport.place(rect).outset(tall / 2.0);
+            let behind = paragraph.boxes.iter().map(|part| part.over.max(part.under));
+            let behind = behind.fold(0.0, f32::max) * scale;
+            let place = viewport.place(rect).outset(tall / 2.0 + behind);
             // A line not wrapped goes on past its box.
             if paragraph.wrap { place } else { Rect { width: viewport.rect.width + tall, ..place } }
         }
