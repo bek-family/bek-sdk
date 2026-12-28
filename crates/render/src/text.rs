@@ -1,7 +1,9 @@
 //! Text in the system's typeface, Manrope, shaped (kerning) and drawn on a
-//! canvas; the letters Manrope has not in Inter.
+//! canvas; the letters Manrope has not in Inter, and those neither has in
+//! what more fonts there are (`Fonts::more_in`).
 
 use std::collections::HashMap;
+use std::path::PathBuf;
 use std::sync::Arc;
 
 use cosmic_text::fontdb::{Database, FaceInfo, Language, Source};
@@ -13,6 +15,7 @@ use unicode_script::Script;
 
 use crate::blend::{Mask, blend_mask};
 use crate::contrast::Contrast;
+use crate::more::{BEHIND, Picture, blend_picture};
 use crate::{Canvas, Color, Face, icons};
 
 const MANROPE: [&[u8]; 4] = [
@@ -52,12 +55,13 @@ impl FontWeight {
 }
 
 /// The letters Manrope has not (Uzbek's and Kazakh's Cyrillic, Latin's
-/// rarer ones, arrows and signs) are Inter's, whatever the script.
+/// rarer ones, arrows and signs) are Inter's, whatever the script; those
+/// it has not either, the folder's fonts', if there is one.
 struct InInter;
 
 impl Fallback for InInter {
     fn common_fallback(&self) -> &[&'static str] {
-        &["Inter"]
+        &BEHIND
     }
 
     fn forbidden_fallback(&self) -> &[&'static str] {
@@ -111,6 +115,8 @@ pub struct Fonts {
     pub(crate) text_scale: f32,
     /// Whether all text is black or white with an outline of the other.
     high_contrast: bool,
+    /// Where more fonts are, until they are read.
+    pub(crate) more: Option<PathBuf>,
     /// The paragraphs laid out lately, by what they are of.
     pub(crate) kept: HashMap<crate::paragraph::Key, Arc<crate::Paragraph>>,
     /// The lines shaped lately: a screen's are the same frame after frame,
@@ -166,6 +172,7 @@ impl Fonts {
             glyphs: SwashCache::new(),
             text_scale: 1.0,
             high_contrast: false,
+            more: None,
             kept: HashMap::new(),
             lines: HashMap::new(),
         }
@@ -225,12 +232,15 @@ impl Fonts {
             return Arc::clone(shaped);
         }
         let metrics = Metrics::new(style.size, style.size * 1.25);
-        let mut buffer = Buffer::new(&mut self.system, metrics);
-        buffer.set_size(None, None);
         let attrs = Attrs::new().family(Family::SansSerif).weight(weight_of(style.weight));
         let attrs = attrs.letter_spacing(style.spacing);
-        buffer.set_text(text, &attrs, Shaping::Advanced, None);
-        buffer.shape_until_scroll(&mut self.system, false);
+        let buffer = self.with_more(|system| {
+            let mut buffer = Buffer::new(system, metrics);
+            buffer.set_size(None, None);
+            buffer.set_text(text, &attrs, Shaping::Advanced, None);
+            buffer.shape_until_scroll(system, false);
+            buffer
+        });
         if self.lines.len() >= LINES {
             self.lines.clear();
         }
@@ -305,7 +315,32 @@ impl Canvas {
             let color = contrast.map_or(own, |contrast| contrast.letters(own));
             blend_mask(canvas, mask, left, top, color);
         });
+        self.each_picture(fonts, run, origin, |span| look_of(span).0.alpha);
         contrast
+    }
+
+    /// A line's glyphs that are pictures (emoji) drawn in their own colours,
+    /// as opaque as `alpha_of` their span.
+    fn each_picture(
+        &mut self,
+        fonts: &mut Fonts,
+        run: &LayoutRun<'_>,
+        origin: (f32, f32),
+        alpha_of: impl Fn(usize) -> u8,
+    ) {
+        for glyph in run.glyphs {
+            let physical = glyph.physical(origin, 1.0);
+            let image = fonts.glyphs.get_image(&mut fonts.system, physical.cache_key).as_ref();
+            let Some(image) = image.filter(|image| image.content == SwashContent::Color) else {
+                continue;
+            };
+            let placement = image.placement;
+            let (width, height) = (placement.width, placement.height);
+            let left = physical.x + placement.left;
+            let top = run.line_y as i32 + physical.y - placement.top;
+            let picture = Picture { data: &image.data, width, height };
+            blend_picture(self, &picture, (left, top), alpha_of(glyph.metadata));
+        }
     }
 
     /// `draw` done with each glyph of a line as it is laid over the canvas:

@@ -16,6 +16,7 @@ mod geometry;
 mod icons;
 mod layer;
 mod lens;
+mod more;
 mod outline;
 mod paragraph;
 mod roll;

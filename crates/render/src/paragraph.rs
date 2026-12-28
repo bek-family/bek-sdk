@@ -156,22 +156,27 @@ impl Fonts {
         let first = spans
             .first()
             .map_or(SpanStyle::new(16.0, FontWeight::Regular, Color::BLACK), |span| span.style);
-        let mut buffer = Buffer::new(&mut self.system, metrics_of(&first));
-        buffer.set_size(width, None);
-        // As CSS wraps by default: between words only.
-        buffer.set_wrap(if flow.wrap { Wrap::Word } else { Wrap::None });
-        if flow.ellipsis {
-            buffer.set_ellipsize(Ellipsize::End(EllipsizeHeightLimit::Lines(1)));
-        }
-        let rich =
-            spans.iter().enumerate().map(|(index, span)| (span.text, attrs_of(&span.style, index)));
         let default = attrs_of(&first, 0);
-        buffer.set_rich_text(rich, &default, Shaping::Advanced, Some(align_of(flow.align)));
-        buffer.shape_until_scroll(&mut self.system, false);
-        if flow.wrap && flow.breaks && width.is_some_and(|width| overflows(&buffer, width)) {
-            buffer.set_wrap(Wrap::WordOrGlyph);
-            buffer.shape_until_scroll(&mut self.system, false);
-        }
+        let buffer = self.with_more(|system| {
+            let mut buffer = Buffer::new(system, metrics_of(&first));
+            buffer.set_size(width, None);
+            // As CSS wraps by default: between words only.
+            buffer.set_wrap(if flow.wrap { Wrap::Word } else { Wrap::None });
+            if flow.ellipsis {
+                buffer.set_ellipsize(Ellipsize::End(EllipsizeHeightLimit::Lines(1)));
+            }
+            let rich = spans
+                .iter()
+                .enumerate()
+                .map(|(index, span)| (span.text, attrs_of(&span.style, index)));
+            buffer.set_rich_text(rich, &default, Shaping::Advanced, Some(align_of(flow.align)));
+            buffer.shape_until_scroll(system, false);
+            if flow.wrap && flow.breaks && width.is_some_and(|width| overflows(&buffer, width)) {
+                buffer.set_wrap(Wrap::WordOrGlyph);
+                buffer.shape_until_scroll(system, false);
+            }
+            buffer
+        });
         Paragraph { buffer, styles: spans.iter().map(|span| span.style).collect() }
     }
 }
