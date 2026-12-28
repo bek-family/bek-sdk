@@ -2,17 +2,18 @@
 //! (its ADR-3). A request goes only over TLS, only to an origin its app's
 //! manifest lists under `network` (which the person allowed by installing
 //! the app), and never to this machine or its local network unless the
-//! embedder allows that, for a test. It runs on a thread of its own, so
+//! embedder allows that, for a test. An app that needs `links` reads any
+//! public address besides, as a link's preview does. It runs on a thread of its own, so
 //! that a slow server never holds a frame; the embedder is told when an
 //! answer comes, to run the app, which takes it with `fetch-poll`. The
 //! bytes each app's requests carry are counted, and the embedder's own.
 
 mod carrying;
+mod origins;
 mod pieces;
 
 use std::cell::Cell;
 use std::collections::{HashMap, HashSet};
-use std::net::IpAddr;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
@@ -21,13 +22,14 @@ use rustls::{ClientConfig, RootCertStore};
 use ureq::Agent;
 use ureq::http;
 use ureq::tls::{Certificate, RootCerts, TlsConfig};
-use ureq::unversioned::resolver::DefaultResolver;
 use ureq::unversioned::transport::{
     Buffers, ConnectProxyConnector, ConnectionDetails, Connector, NextTimeout, RustlsConnector,
     TcpConnector, Transport,
 };
 
 pub use carrying::{Cargo, Transfers};
+pub use origins::origin_of;
+use origins::{Names, is_local};
 
 /// Requests one app may have under way at once.
 pub const MAX_IN_FLIGHT: usize = 8;
@@ -62,9 +64,9 @@ pub type Canned = Vec<(String, Vec<u8>)>;
 /// apps may reach its local network, and what to call when an answer comes.
 #[derive(Clone)]
 pub struct Network {
-    /// What its requests and its clones' go by, another once what they
+    /// What its requests and its clones' go by, others once what they
     /// trust changes (`trust`).
-    agent: Arc<Mutex<Option<Agent>>>,
+    agents: Arc<Mutex<Option<Agents>>>,
     /// The roots `trust` gave beside Mozilla's, for connections kept open.
     trusted: Arc<Mutex<Vec<Vec<u8>>>>,
     /// A test's answers, given in the network's place.
@@ -81,7 +83,7 @@ impl Network {
     #[must_use]
     pub fn none() -> Self {
         Self {
-            agent: Arc::default(),
+            agents: Arc::default(),
             trusted: Arc::default(),
             canned: None,
             allow_local: false,
@@ -108,9 +110,9 @@ impl Network {
         allow_local: bool,
         answered: Arc<dyn Fn() + Send + Sync>,
     ) -> Self {
-        let agent = Arc::new(Mutex::new(Some(agent(trusted))));
+        let agents = Arc::new(Mutex::new(Some(Agents::new(trusted))));
         let trusted = Arc::new(Mutex::new(trusted.to_vec()));
-        Self { agent, trusted, allow_local, answered, ..Self::none() }
+        Self { agents, trusted, allow_local, answered, ..Self::none() }
     }
 
     /// `trusted` (DER certificates) trusted beside Mozilla's roots from now
@@ -118,17 +120,22 @@ impl Network {
     /// under way ends as it began, and no connection made before is used
     /// again. No network stays none.
     pub fn trust(&self, trusted: &[Vec<u8>]) {
-        let mut kept = self.agent.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut kept = self.agents.lock().unwrap_or_else(PoisonError::into_inner);
         if kept.is_some() {
-            *kept = Some(agent(trusted));
+            *kept = Some(Agents::new(trusted));
             *self.trusted.lock().unwrap_or_else(PoisonError::into_inner) = trusted.to_vec();
         }
     }
 
-    /// What a request goes by now.
-    fn agent(&self) -> Result<Agent, String> {
-        let kept = self.agent.lock().unwrap_or_else(PoisonError::into_inner);
+    /// What requests go by now.
+    fn agents(&self) -> Result<Agents, String> {
+        let kept = self.agents.lock().unwrap_or_else(PoisonError::into_inner);
         kept.clone().ok_or_else(|| "this phone has no network".to_owned())
+    }
+
+    /// What a request to a server that is known goes by now.
+    fn agent(&self) -> Result<Agent, String> {
+        self.agents().map(|agents| agents.known)
     }
 }
 
@@ -228,8 +235,27 @@ impl Bell {
     }
 }
 
-/// What requests go by: its TLS trusting Mozilla's roots and `trusted`.
-fn agent(trusted: &[Vec<u8>]) -> Agent {
+/// What requests go by. Links have connections of their own: one made to a
+/// server of the local network, for whom that is let, is not one a link
+/// finds there.
+#[derive(Clone)]
+struct Agents {
+    /// To a server the manifest lists, or the embedder's own.
+    known: Agent,
+    /// To wherever a link leads, of the public internet.
+    links: Agent,
+}
+
+impl Agents {
+    fn new(trusted: &[Vec<u8>]) -> Self {
+        let [known, links] = [false, true].map(|public_only| agent(trusted, Names { public_only }));
+        Self { known, links }
+    }
+}
+
+/// What requests go by: its TLS trusting Mozilla's roots and `trusted`, its
+/// servers found by `names`.
+fn agent(trusted: &[Vec<u8>], names: Names) -> Agent {
     let mozilla = webpki_root_certs::TLS_SERVER_ROOT_CERTS.iter();
     let mut roots: Vec<Certificate<'static>> =
         mozilla.map(|der| Certificate::from_der(der).to_owned()).collect();
@@ -246,15 +272,24 @@ fn agent(trusted: &[Vec<u8>]) -> Agent {
     let connections = ().chain(ConnectProxyConnector::default());
     let connections = connections.chain(TcpConnector::default()).chain(Counting);
     let connections = connections.chain(RustlsConnector::default());
-    Agent::with_parts(config, connections, DefaultResolver::default())
+    Agent::with_parts(config, connections, names)
 }
 
-/// One app's requests: the origins its manifest lists, those under way,
-/// the answers come that it has not taken, and the bytes they carried
-/// that the embedder has not.
+/// Where a request goes: to a server the manifest lists, or where a link
+/// leads.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Toward {
+    Listed,
+    Link,
+}
+
+/// One app's requests: the origins its manifest lists, whether it reads
+/// what links lead to, those under way, the answers come that it has not
+/// taken, and the bytes they carried that the embedder has not.
 pub struct Fetches {
     network: Network,
     declared: Vec<String>,
+    links: bool,
     next: u32,
     flying: HashSet<u32>,
     answers: Arc<Mutex<HashMap<u32, Answer>>>,
@@ -270,6 +305,7 @@ impl Fetches {
         Self {
             network,
             declared: declared.iter().filter_map(|origin| origin_of(origin).ok()).collect(),
+            links: false,
             next: 0,
             flying: HashSet::new(),
             answers: Arc::default(),
@@ -277,6 +313,14 @@ impl Fetches {
             making: Arc::default(),
             carried: Arc::default(),
         }
+    }
+
+    /// The same, reading what any link leads to besides, if `on`: for an app
+    /// that needs `links`.
+    #[must_use]
+    pub fn with_links(mut self, on: bool) -> Self {
+        self.links = on;
+        self
     }
 
     /// `request` started on a thread of its own; its number.
@@ -289,8 +333,11 @@ impl Fetches {
             self.check(&request)?;
             return Ok(self.answer_canned(&canned, &request.url));
         }
-        let agent = self.network.agent()?;
-        self.check(&request)?;
+        let agents = self.network.agents()?;
+        let agent = match self.check(&request)? {
+            Toward::Listed => agents.known,
+            Toward::Link => agents.links,
+        };
         let id = self.number();
         let (answers, arrived) = (Arc::clone(&self.answers), Arc::clone(&self.arrived));
         let answered = Arc::clone(&self.network.answered);
@@ -411,7 +458,7 @@ impl Fetches {
         if !secure {
             return Err(format!("{url} is not https"));
         }
-        if !self.declared.contains(&origin) {
+        if !self.declared.iter().any(|listed| package::lists(listed, &origin)) {
             return Err(format!("{origin} is not among the origins the app's manifest lists"));
         }
         Ok(())
@@ -426,14 +473,39 @@ impl Fetches {
         Ok(())
     }
 
-    /// Why `request` may not go now, if it may not.
-    fn check(&self, request: &Request) -> Result<(), String> {
-        self.check_request(request)?;
+    /// Why `request` may not go now, if it may not; else what it goes to.
+    fn check(&self, request: &Request) -> Result<Toward, String> {
+        let toward = if self.links && self.check_origin(&request.url).is_err() {
+            check_link(request)?;
+            Toward::Link
+        } else {
+            self.check_request(request)?;
+            Toward::Listed
+        };
         if self.flying.len() >= MAX_IN_FLIGHT {
             return Err(format!("{MAX_IN_FLIGHT} requests are under way already"));
         }
-        Ok(())
+        Ok(toward)
     }
+}
+
+/// Why `request` may not go where a link leads, if it may not: only to
+/// read a page or a picture there, of the public internet, in a test
+/// too. That it is so by its address, and not only by its name, is seen
+/// as it is found (`Names`).
+fn check_link(request: &Request) -> Result<(), String> {
+    let origin = origin_of(&request.url)?;
+    if is_local(&origin) {
+        return Err(format!("{origin} is this phone or its local network"));
+    }
+    if !origin.starts_with("https://") {
+        return Err(format!("{} is not https", request.url));
+    }
+    if !request.method.eq_ignore_ascii_case("GET") || !request.body.is_empty() {
+        let why = "is not among the origins the app's manifest lists: a link is only read (GET)";
+        return Err(format!("{origin} {why}"));
+    }
+    Ok(())
 }
 
 thread_local! {
@@ -519,59 +591,6 @@ fn perform(agent: &Agent, request: Request) -> Answer {
     Ok(Response { status: response.status().as_u16(), headers, body })
 }
 
-/// `scheme://host[:port]`, lower-case, the default port left off: a
-/// manifest's `https://API.example.com:443/` and a request to
-/// `https://api.example.com/v1` are the same origin.
-///
-/// # Errors
-///
-/// When `url` is not an http or https address with a host.
-pub fn origin_of(url: &str) -> Result<String, String> {
-    let not_http = || format!("{url} is not an http or https address");
-    let (scheme, rest) = url.split_once("://").ok_or_else(not_http)?;
-    let scheme = scheme.to_ascii_lowercase();
-    let default_port = match scheme.as_str() {
-        "https" => ":443",
-        "http" => ":80",
-        _ => return Err(not_http()),
-    };
-    let authority = rest.split(['/', '?', '#']).next().unwrap_or("");
-    let host = authority.rsplit_once('@').map_or(authority, |(_, host)| host).to_ascii_lowercase();
-    let host = host.strip_suffix(default_port).unwrap_or(&host);
-    if host.is_empty() {
-        return Err(format!("{url} has no host"));
-    }
-    Ok(format!("{scheme}://{host}"))
-}
-
-/// Whether an origin names this machine or a private network by address:
-/// `localhost`, loopback, RFC 1918, link-local, unique-local. By name only,
-/// as bek-host has it: a public name that resolves to a private address is
-/// not caught here.
-fn is_local(origin: &str) -> bool {
-    let host = origin.split_once("://").map_or(origin, |(_, host)| host);
-    let host = match host.strip_prefix('[') {
-        Some(v6) => v6.split(']').next().unwrap_or(""),
-        None => host.rsplit_once(':').map_or(host, |(host, _)| host),
-    };
-    if host == "localhost" || host.ends_with(".localhost") {
-        return true;
-    }
-    match host.parse::<IpAddr>() {
-        Ok(IpAddr::V4(ip)) => {
-            ip.is_loopback() || ip.is_private() || ip.is_link_local() || ip.is_unspecified()
-        }
-        Ok(IpAddr::V6(ip)) => {
-            let first = ip.segments()[0];
-            ip.is_loopback()
-                || ip.is_unspecified()
-                || (first & 0xfe00) == 0xfc00
-                || (first & 0xffc0) == 0xfe80
-        }
-        Err(_) => false,
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -581,23 +600,41 @@ mod tests {
     }
 
     #[test]
-    fn origins_are_normalised() {
-        assert_eq!(
-            origin_of("https://API.example.com:443/v1?x").unwrap(),
-            "https://api.example.com"
-        );
-        assert_eq!(origin_of("http://10.0.2.2:8443/").unwrap(), "http://10.0.2.2:8443");
-        assert!(origin_of("ftp://example.com").is_err());
-        assert!(origin_of("https:///path").is_err());
-    }
-
-    #[test]
     fn only_https_to_a_declared_origin_goes() {
         let network = Network::new(&[], false, Arc::new(|| {}));
         let fetches = Fetches::new(network, &["https://api.example.com/".to_owned()]);
         assert!(fetches.check(&get("https://api.example.com/v1")).is_ok());
         assert!(fetches.check(&get("https://other.example.com/")).is_err());
         assert!(fetches.check(&get("http://api.example.com/")).is_err());
+    }
+
+    #[test]
+    fn a_family_of_origins_goes_and_no_other() {
+        let network = Network::new(&[], false, Arc::new(|| {}));
+        let fetches = Fetches::new(network, &["https://*.r2.storage.example".to_owned()]);
+        assert!(fetches.check(&get("https://account.r2.storage.example/a?x")).is_ok());
+        assert!(fetches.check(&get("https://r2.storage.example/")).is_err());
+        assert!(fetches.check(&get("https://a.b.r2.storage.example/")).is_err());
+        assert!(fetches.check(&get("http://account.r2.storage.example/")).is_err());
+    }
+
+    #[test]
+    fn a_link_is_only_read_and_only_on_the_public_internet() {
+        let network = Network::new(&[], false, Arc::new(|| {}));
+        let listed = ["https://api.example.com".to_owned()];
+        let fetches = Fetches::new(network, &listed).with_links(true);
+        let post = |url: &str| Request { method: "POST".into(), body: vec![1], ..get(url) };
+        assert_eq!(fetches.check(&get("https://news.example/a")), Ok(Toward::Link));
+        assert_eq!(fetches.check(&get("https://api.example.com/v1")), Ok(Toward::Listed));
+        assert_eq!(fetches.check(&post("https://api.example.com/v1")), Ok(Toward::Listed));
+        assert!(fetches.check(&post("https://news.example/a")).unwrap_err().contains("only read"));
+        assert!(fetches.check(&get("http://news.example/a")).unwrap_err().contains("not https"));
+        for local in ["https://localhost/", "https://192.168.1.1/", "https://[::1]/"] {
+            assert!(fetches.check(&get(local)).unwrap_err().contains("local network"), "{local}");
+        }
+        // What keeps a connection open or carries files goes nowhere new.
+        assert!(fetches.check_origin("https://news.example/a").is_err());
+        assert!(fetches.check_request(&get("https://news.example/a")).is_err());
     }
 
     #[test]

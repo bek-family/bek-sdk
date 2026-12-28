@@ -8,7 +8,7 @@
 //! name = "calculator"
 //! version = "1.0.0"
 //! needs = ["files"]
-//! network = ["https://api.example.com"]
+//! network = ["https://api.example.com", "https://*.r2.cloudflarestorage.com"]
 //! opens = ["web"]
 //!
 //! [title]
@@ -23,6 +23,8 @@ use std::collections::BTreeMap;
 
 use bek_manifest::{Permission, SignedBy, Translation};
 use serde::Deserialize;
+
+use crate::origins;
 
 /// What a kind an app opens is packed as: a permission of this and its
 /// name, which a phone that knows of no kinds passes over.
@@ -60,7 +62,9 @@ pub struct Manifest {
     pub publisher: String,
     /// What it may do more than draw: `files`, `notify`, …
     pub needs: Vec<String>,
-    /// The origins it may reach over the network: `https://api.example.com`.
+    /// The origins it may reach over the network: `https://api.example.com`,
+    /// or a family of them, `https://*.r2.cloudflarestorage.com`
+    /// ([`crate::lists`]).
     pub network: Vec<String>,
     /// What it can open for other apps, of [`Manifest::KINDS`].
     pub opens: Vec<String>,
@@ -85,8 +89,8 @@ impl Manifest {
     ///
     /// When it is not TOML, lacks a name or a version, has a field no
     /// manifest has, a kind in `opens` that is none of
-    /// [`Manifest::KINDS`], or a name that is not lowercase letters, digits
-    /// and dashes.
+    /// [`Manifest::KINDS`], a family of servers in `network` that may be
+    /// anyone's, or a name that is not lowercase letters, digits and dashes.
     pub fn parse(text: &str) -> Result<Self, String> {
         let written: Written = toml::from_str(text).map_err(|error| error.message().to_owned())?;
         let good = |character: char| character.is_ascii_lowercase() || character.is_ascii_digit();
@@ -97,6 +101,9 @@ impl Manifest {
         if let Some(kind) = written.opens.iter().find(|kind| !Self::KINDS.contains(&kind.as_str()))
         {
             return Err(format!("\"{kind}\" is nothing an app opens: {}", Self::KINDS.join(", ")));
+        }
+        if let Some(fault) = written.network.iter().find_map(|listed| origins::fault(listed)) {
+            return Err(fault);
         }
         let english = |texts: BTreeMap<String, String>| {
             let named = |(language, text): (String, String)| {
@@ -306,6 +313,8 @@ en = "Add numbers"
         assert!(unknown.unwrap_err().contains("colour"));
         let kind = Manifest::parse("name = 'clock'\nversion = '1'\nopens = ['doors']");
         assert!(kind.unwrap_err().contains("web, messages, camera"));
+        let wide = Manifest::parse("name = 'clock'\nversion = '1'\nnetwork = ['https://*']");
+        assert!(wide.unwrap_err().contains("too many servers"));
         let name = Manifest::parse("name = 'My Clock'\nversion = '1'").unwrap_err();
         assert!(name.contains("no app's name"), "{name}");
     }

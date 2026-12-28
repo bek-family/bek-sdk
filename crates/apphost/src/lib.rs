@@ -247,7 +247,8 @@ impl App {
         let keeps = setup.needs.iter().any(|need| need == "storage");
         let private = if keeps { Private::new(&setup.data) } else { Private::default() };
         let storage = Storage::new(setup.data, keeps);
-        let fetches = Fetches::new(setup.network, &setup.origins);
+        let links = setup.needs.iter().any(|need| need == "links");
+        let fetches = Fetches::new(setup.network, &setup.origins).with_links(links);
         let mut state = AppState::new(storage, fetches, setup.context, setup.needs, limits);
         (state.alarm, state.woken) = (setup.alarm, setup.woken);
         state.shared = files::Shared::new(setup.shared);

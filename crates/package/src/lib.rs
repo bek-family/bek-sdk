@@ -9,6 +9,7 @@
 
 mod index;
 mod manifest;
+mod origins;
 pub mod page;
 pub mod resources;
 
@@ -16,3 +17,4 @@ pub use bek_manifest::{Key, publisher_id, sign, with_manifest};
 pub use ed25519_dalek::VerifyingKey;
 pub use index::{Entry, Index, SystemEntry, SystemNews, newer};
 pub use manifest::Manifest;
+pub use origins::lists;
