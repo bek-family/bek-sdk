@@ -1004,7 +1004,7 @@ pub enum SystemAsk {
 pub use crate::bindings::bek::phone::system::ToneKind;
 
 /// The names the tones of `kind` have.
-fn tones(kind: ToneKind) -> &'static [&'static str] {
+pub(crate) fn tones(kind: ToneKind) -> &'static [&'static str] {
     match kind {
         ToneKind::Ringtone => &RINGTONES,
         ToneKind::Notification => &NOTIFICATION_TONES,

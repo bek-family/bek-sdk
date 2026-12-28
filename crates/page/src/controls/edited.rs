@@ -4,13 +4,13 @@
 use bek_dom::paint::Item;
 use render::{CaretPlace, Color, Rect};
 
+use crate::color;
 use crate::edit::{Field, byte_of, caret_box, shown};
 use crate::painter::Painter;
 use crate::text;
 
-/// What is selected, under its text: a see-through blue, on light pages
-/// and dark.
-const SELECTED: Color = Color::argb(0x66_42_85_F4);
+/// How much of the caret's colour is under what is selected.
+const SELECTED: u8 = 0x47;
 /// The caret's width, in the page's pixels.
 const CARET: f32 = 2.0;
 
@@ -19,6 +19,7 @@ pub fn field(painter: &mut Painter<'_>, item: &Item) {
     let Some((field, value, placeholder)) = field_of(item) else {
         return;
     };
+    let caret_color = caret_color_of(item);
     let Some((editor, now)) = painter.editor.take() else {
         return;
     };
@@ -41,17 +42,25 @@ pub fn field(painter: &mut Painter<'_>, item: &Item) {
         let lit = paragraph.highlights(byte_of(&text, from), byte_of(&text, to));
         for lit in lit {
             let lit = Rect::new(origin.0 + lit.x, origin.1 + lit.y, lit.width, lit.height);
-            painter.canvas.fill(lit, 0.0, SELECTED);
+            painter.canvas.fill(lit, 0.0, caret_color.with_alpha(SELECTED));
         }
     }
     painter.canvas.paragraph(painter.fonts, &paragraph, origin);
     if from == to && editor.caret_on(now) {
         let (y, height) = caret_box(caret, look.size);
         let bar = Rect::new(origin.0 + caret.x, origin.1 + y, width, height);
-        painter.canvas.fill(bar, 0.0, style.color);
+        painter.canvas.fill(bar, 0.0, caret_color);
     }
     painter.canvas.pop_clip();
     painter.editor = Some((editor, now));
+}
+
+/// The colour of a field item's caret.
+fn caret_color_of(item: &Item) -> Color {
+    let Item::Field { caret, .. } = item else {
+        return Color::BLACK;
+    };
+    color::of(*caret)
 }
 
 /// A field item as its editor sees it, with its value and placeholder.

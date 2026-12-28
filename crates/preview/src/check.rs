@@ -26,6 +26,11 @@
 //! [[step]]
 //! swipe_right = "Milk"  # or right, and lifted
 //! [[step]]
+//! hold = "Milk"      # a finger held on these words, and lifted
+//! [[step]]
+//! drag = ["Milk", 30, -80]  # moved from them, right and down (and again,
+//!                    # by each two more), and lifted
+//! [[step]]
 //! see = "1"          # some text, or a field's value, is these words
 //! [[step]]
 //! type = "milk"      # typed into the field in focus
@@ -138,7 +143,7 @@ fn one(
     }
     if let Some(size) = &written.size {
         (settings.width, settings.height) =
-            crate::settings::size(size).ok_or(format!("{size}: a size is like 360x716"))?;
+            crate::settings::size(size).ok_or(format!("{size}: a size is like 402x800"))?;
     }
     let folder = file.parent().and_then(Path::parent).unwrap_or(Path::new("."));
     let origin = fresh_origin(app, folder, &written)?;
@@ -224,21 +229,13 @@ fn do_step(
 ) -> Result<(), String> {
     let mut entries = step.iter();
     let (Some((what, value)), None) = (entries.next(), entries.next()) else {
-        return Err("a step is one of tap, swipe_left, swipe_right, see, type, key, back, wait, \
-                    shot"
+        return Err("a step is one of tap, hold, swipe_left, swipe_right, drag, see, type, key, \
+                    back, wait, shot"
             .to_owned());
     };
     let text = || value.as_str().ok_or(format!("{what} is given words"));
     match what.as_str() {
-        "tap" => {
-            let (x, y) = place_of(&session.nodes(), text()?)?;
-            session.act(Action::Tap { x, y });
-        }
-        "swipe_left" | "swipe_right" => {
-            let from = place_of(&session.nodes(), text()?)?;
-            let half = session.settings().width as f32 / 2.0;
-            swipe(session, from, if what == "swipe_left" { -half } else { half });
-        }
+        "tap" | "hold" | "drag" | "swipe_left" | "swipe_right" => touch(session, what, value)?,
         "see" => seen(&session.nodes(), text()?)?,
         "type" => session.act(Action::Type(text()?.to_owned())),
         "key" => session.act(Action::Key(match text()? {
@@ -272,11 +269,57 @@ fn place_of(nodes: &[Node], words: &str) -> Result<(f32, f32), String> {
     Ok((x + width / 2.0, y + height / 2.0))
 }
 
-/// A finger put down at `from` and moved `by` sideways, then lifted.
-fn swipe(session: &mut Session, from: (f32, f32), by: f32) {
-    let (x, y) = from;
-    session.act(Action::Drag { x: x + by / 4.0, y, dx: by / 4.0, dy: 0.0 });
-    session.act(Action::Drag { x: x + by, y, dx: by * 3.0 / 4.0, dy: 0.0 });
+/// A step of a finger: a tap, a hold, or a move from the words it is given.
+fn touch(session: &mut Session, what: &str, value: &toml::Value) -> Result<(), String> {
+    let words = || value.as_str().ok_or(format!("{what} is given words"));
+    match what {
+        "tap" => {
+            let (x, y) = place_of(&session.nodes(), words()?)?;
+            session.act(Action::Tap { x, y });
+        }
+        "hold" => {
+            let (x, y) = place_of(&session.nodes(), words()?)?;
+            session.act(Action::Hold { x, y });
+        }
+        "drag" => {
+            let (words, moves) = dragged(value).ok_or("drag is given words, right and down")?;
+            let from = place_of(&session.nodes(), words)?;
+            move_finger(session, from, &moves);
+        }
+        "swipe_left" | "swipe_right" => {
+            let from = place_of(&session.nodes(), words()?)?;
+            let half = session.settings().width as f32 / 2.0;
+            let half = if what == "swipe_left" { -half } else { half };
+            move_finger(session, from, &[(half / 4.0, 0.0), (half * 3.0 / 4.0, 0.0)]);
+        }
+        _ => {}
+    }
+    Ok(())
+}
+
+/// The words, and how far right and down each move goes, a `drag` step is
+/// given.
+fn dragged(value: &toml::Value) -> Option<(&str, Vec<(f32, f32)>)> {
+    let (words, moves) = value.as_array()?.split_first()?;
+    let far = |value: &toml::Value| {
+        value.as_integer().and_then(|by| i16::try_from(by).ok()).map(f32::from)
+    };
+    let moves = moves.chunks(2).map(|by| Some((far(by.first()?)?, far(by.get(1)?)?)));
+    let moves = moves.collect::<Option<Vec<_>>>()?;
+    (!moves.is_empty()).then_some((words.as_str()?, moves))
+}
+
+/// A finger put down at `from` and moved by each of `moves`, right and down,
+/// then lifted.
+fn move_finger(session: &mut Session, from: (f32, f32), moves: &[(f32, f32)]) {
+    let (mut x, mut y) = from;
+    for &(dx, dy) in moves {
+        (x, y) = (x + dx, y + dy);
+        session.act(Action::Drag { x, y, dx, dy });
+        // The app follows the finger as it goes: what it does of one move
+        // may be under the next.
+        session.settle();
+    }
     session.act(Action::Release);
 }
 

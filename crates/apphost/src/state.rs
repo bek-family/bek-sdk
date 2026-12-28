@@ -14,11 +14,14 @@ use wasmtime_wasi::{WasiCtx, WasiCtxView, WasiView};
 use crate::calls::{PhoneAsk, PhoneView};
 use crate::camera::{CameraAsk, CameraState};
 use crate::clipboard::Copied;
+use crate::contacts::Faces;
 use crate::files::Shared;
+use crate::glance::GlanceAsk;
 use crate::media::{AudioAsk, AudioView, Skip, VideoAsk, VideoState};
 use crate::net::Fetches;
 use crate::own::OwnFiles;
 use crate::pick::{PickAsk, Picks};
+use crate::recorder::{RecorderAsk, RecorderState};
 use crate::socket::Sockets;
 use crate::storage::Storage;
 use crate::store::{StoreAsk, StorePictures, StoreView};
@@ -70,11 +73,43 @@ pub enum Notice {
 pub enum AlarmRequest {
     /// Its alarm to ring at `at_millis` (as now-millis counts), `label`
     /// under the time; 0 takes it away.
-    Set { at_millis: i64, label: String },
+    Set { at_millis: i64, label: String, manner: AlarmManner },
     /// Its alarm rung now.
-    Ring { label: String },
+    Ring { label: String, manner: AlarmManner },
     /// Its alarm, ringing or snoozed, over.
     Dismiss,
+    /// The tone of that name heard once; "" for none any more.
+    Try(String),
+}
+
+/// How an alarm rings.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct AlarmManner {
+    /// Whether it is a timer's end rather than a clock's alarm.
+    pub timer: bool,
+    /// The line under its label.
+    pub detail: String,
+    /// Its tone's name; empty for the one chosen in Settings.
+    pub tone: String,
+    pub buzzes: bool,
+    /// How long its snooze waits.
+    pub snooze_minutes: u8,
+}
+
+impl Default for AlarmManner {
+    fn default() -> Self {
+        let (detail, tone) = (String::new(), String::new());
+        Self { timer: false, detail, tone, buzzes: true, snooze_minutes: 10 }
+    }
+}
+
+/// What was pressed on the screen of an app's timer that rang.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AlarmAnswer {
+    Stop,
+    Again,
+    MinuteMore,
+    Rest,
 }
 
 /// Its alarm as the phone keeps it: when it rings, and when a snoozed one
@@ -106,6 +141,9 @@ pub struct Requests {
     pub wake_at: Option<i64>,
     /// What it asked of its alarm, in order.
     pub alarm: Vec<AlarmRequest>,
+    /// Until when it asked the phone to be quiet (`notify.hush`), as
+    /// now-millis counts; 0 for no more.
+    pub hush: Option<i64>,
     /// What it asked of the phone's store, in order.
     pub store: Vec<StoreAsk>,
     /// What it asked of the phone's Wi-Fi and updates, in order
@@ -118,12 +156,16 @@ pub struct Requests {
     pub camera: Vec<CameraAsk>,
     pub audio: Vec<AudioAsk>,
     pub video: Vec<VideoAsk>,
+    /// What it asked of the microphone, in order.
+    pub recorder: Vec<RecorderAsk>,
     /// What it asked of the web engine, in order.
     pub web: Vec<WebAsk>,
     /// The picker it asked for (`pick`), if it did.
     pub pick: Vec<PickAsk>,
     /// What it copied last (`clipboard`), if it did.
     pub copied: Option<Copied>,
+    /// What it said last at a glance (`glance`), if it did.
+    pub glance: Option<GlanceAsk>,
 }
 
 /// The soonest an app's `request-frame` is honoured: one frame at 60 Hz.
@@ -148,13 +190,17 @@ pub struct AppState {
     /// Whether this update answers what the person did on its page: only
     /// then does it copy (`clipboard`).
     pub answering: bool,
-    /// Its alarm, as the phone keeps it.
+    /// Its alarm, as the phone keeps it; and what was pressed on its
+    /// timer's screen, until it hears it.
     pub alarm: AlarmState,
+    pub answered: Option<AlarmAnswer>,
     /// The phone's store, for its Store app (`store`).
     pub store: StoreView,
     pub store_pictures: StorePictures,
-    /// The phone's calls, messages and place.
+    /// The phone's calls, messages and place, and the pictures of people
+    /// it was given.
     pub phone: PhoneView,
+    pub faces: Faces,
     /// The phone's shared files, its camera, what its speaker plays, and
     /// the app's video.
     pub shared: Shared,
@@ -163,6 +209,8 @@ pub struct AppState {
     /// What the person asked for on their headphones, for it to take.
     pub skips: VecDeque<Skip>,
     pub video: VideoState,
+    /// The microphone, as it records with it.
+    pub recorder: RecorderState,
     /// Its tabs of the web.
     pub web: WebState,
     /// What another app opened it with, until it reads it.
@@ -204,14 +252,17 @@ impl AppState {
             woken: false,
             answering: false,
             alarm: AlarmState::default(),
+            answered: None,
             store: StoreView::default(),
             store_pictures: StorePictures::default(),
             phone: PhoneView::default(),
+            faces: Faces::default(),
             shared: Shared::default(),
             camera: CameraState::default(),
             audio: AudioView::default(),
             skips: VecDeque::new(),
             video: VideoState::default(),
+            recorder: RecorderState::default(),
             web: WebState::default(),
             argument: None,
             picks: Picks::default(),

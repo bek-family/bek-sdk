@@ -180,7 +180,7 @@ fn a_thing_out_of_sight_is_brought_where_it_shows() {
     assert!(bring(&mut document, viewport(), &all[30]));
     lay_out(&mut document);
     let shown = visible(&document, viewport(), &all[30]).unwrap();
-    assert!((shown.height - 58.0).abs() < 2.0, "all of it: {shown:?}");
+    assert!((shown.height - 63.0).abs() < 2.0, "all of it: {shown:?}");
     assert!(visible(&document, viewport(), &all[31]).is_some(), "and the next one");
     assert!(bring(&mut document, viewport(), &all[0]));
     lay_out(&mut document);

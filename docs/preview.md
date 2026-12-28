@@ -42,6 +42,7 @@ The page uses an API, and so can an editor, a test or an agent. It answers only 
 | `GET /api/logs?after=N` | The log's lines after line `N`: `number`, `millis`, `source` (`app` or `preview`), `text` |
 | `GET /api/store` | The app's store: `[[key, value], …]` |
 | `POST /api/tap?x=&y=` | A tap |
+| `POST /api/hold?x=&y=` | A finger held |
 | `POST /api/scroll?x=&y=&dx=&dy=` | What is under `(x, y)` scrolled; a positive `dy` shows what is further down |
 | `POST /api/drag?x=&y=&dx=&dy=` | A finger, now at `(x, y)`, moved by `(dx, dy)`: its first move decides whether it scrolls what is under it or, sideways, moves an element listening for `swipe` with it |
 | `POST /api/release` | The finger lifted after dragging: an element moved a third of its width or more is swiped (`swipe` with `left` or `right`), else put back |
@@ -50,7 +51,7 @@ The page uses an API, and so can an editor, a test or an agent. It answers only 
 | `POST /api/key?name=` | `backspace` or `enter` |
 | `POST /api/reload` | The app started again, its store kept |
 | `POST /api/reset` | The app started again with its store emptied |
-| `POST /api/settings?…` | Any of `size=360x716`, `dark=true`, `locale=uz-UZ`, `fixed_time=true`, `text_size=115` |
+| `POST /api/settings?…` | Any of `size=402x800`, `dark=true`, `locale=uz-UZ`, `fixed_time=true`, `text_size=115` |
 
 Every POST answers with the state once its effect is on the screen. A request it cannot do is answered `400` with why.
 

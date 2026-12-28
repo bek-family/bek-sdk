@@ -6,10 +6,10 @@ use page::Viewport;
 use render::Rect;
 use serde::Serialize;
 
-/// A phone's page: 360 pixels across on every phone, however many its screen
+/// A phone's page: 402 pixels across, as bekOS's design is, on every phone, however many its screen
 /// has, and as high as on a 20:9 one without the status bar and the
 /// navigation bar.
-pub const PHONE_PAGE: (u32, u32) = (360, 716);
+pub const PHONE_PAGE: (u32, u32) = (402, 800);
 /// The moment time stands still at, as on the phone in a test: 2026-11-10
 /// 12:00 in Tashkent.
 const FIXED_MILLIS: i64 = 1_794_294_000_000;
@@ -110,7 +110,7 @@ pub fn text_size(text: &str) -> Option<u16> {
     text.trim().trim_end_matches('%').parse().ok().filter(|size| (50..=300).contains(size))
 }
 
-/// A page's size, `360x716`: none for one that is not, or is too large.
+/// A page's size, `402x800`: none for one that is not, or is too large.
 #[must_use]
 pub fn size(text: &str) -> Option<(u32, u32)> {
     let (width, height) = text.split_once(['x', '×'])?;

@@ -166,6 +166,7 @@ fn action(request: &Request, current: impl FnOnce() -> Settings) -> Result<Actio
     };
     Ok(match request.path.as_str() {
         "/api/tap" => Action::Tap { x: number("x")?, y: number("y")? },
+        "/api/hold" => Action::Hold { x: number("x")?, y: number("y")? },
         "/api/scroll" => Action::Scroll {
             x: number("x")?,
             y: number("y")?,
@@ -202,7 +203,7 @@ fn changed_settings(request: &Request, mut settings: Settings) -> Result<Setting
         match name.as_str() {
             "size" => {
                 (settings.width, settings.height) =
-                    settings::size(value).ok_or("a size is like 360x716")?;
+                    settings::size(value).ok_or("a size is like 402x800")?;
             }
             "dark" => settings.dark = flag(value)?,
             "fixed_time" => settings.fixed_time = flag(value)?,

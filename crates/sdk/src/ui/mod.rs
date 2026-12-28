@@ -37,24 +37,36 @@
 
 mod app;
 mod controls;
+mod days;
 mod dom;
+pub mod drawing;
+mod found;
 mod layout;
 mod list;
 mod node;
 mod overlays;
+mod parts;
 mod patch;
+mod wheel;
 
 pub use app::{App, start, step};
 pub use controls::{
-    FieldKind, Weight, button, chip, chips, field, progress, search, slider, switch, tab, tabs,
+    FieldKind, Weight, button, chip, chips, field, iconed_button, progress, search, slider, switch,
+    tab, tabs,
 };
+pub use days::{Marked, month, turning, week_strip};
+pub use found::{found, marked};
 pub use layout::{
-    Tint, caption, card, column, divider, heading, icon, page, row, section, spacer, text, tile,
-    title,
+    Tint, caption, caption_with, card, column, divider, heading, icon, page, row, section, spacer,
+    text, tile, title,
 };
-pub use list::{ListTile, avatar, badge, empty};
+pub use list::{ListTile, avatar, badge, check, empty, option};
 pub use node::{Handler, Node, Swipe};
 pub use overlays::{app_bar, dialog, fab, nav_bar, nav_item, sheet, snackbar};
+pub use parts::{
+    Soft, act, action, acts, alert, asking_sheet, foot, hero, note, soft_tile, tag, titled_sheet,
+};
+pub use wheel::{Grip, Hand, Hands, Turn, round_of, time_wheels, turned, wheel, wheels};
 
 /// Exports the app of widgets `$app` (an [`App`]) as the component's
 /// `init` and `update`.

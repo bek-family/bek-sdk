@@ -1,19 +1,26 @@
-//! Text in the system's typeface, Inter, shaped (kerning, ligatures) and
-//! drawn on a canvas.
+//! Text in the system's typeface, Manrope, shaped (kerning) and drawn on a
+//! canvas; the letters Manrope has not in Inter.
 
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use cosmic_text::fontdb::{Database, Language, Source};
+use cosmic_text::fontdb::{Database, FaceInfo, Language, Source};
 use cosmic_text::{
-    Attrs, Buffer, Family, FontSystem, LayoutRun, Metrics, Shaping, SwashCache, SwashContent,
-    Weight,
+    Attrs, Buffer, Fallback, Family, FontSystem, LayoutRun, Metrics, Shaping, SwashCache,
+    SwashContent, Weight,
 };
+use unicode_script::Script;
 
 use crate::blend::{Mask, blend_mask};
 use crate::contrast::Contrast;
 use crate::{Canvas, Color, Face, icons};
 
+const MANROPE: [&[u8]; 4] = [
+    include_bytes!("../fonts/Manrope-Regular.ttf"),
+    include_bytes!("../fonts/Manrope-Medium.ttf"),
+    include_bytes!("../fonts/Manrope-SemiBold.ttf"),
+    include_bytes!("../fonts/Manrope-Bold.ttf"),
+];
 const INTER_REGULAR: &[u8] = include_bytes!("../fonts/Inter-Regular.ttf");
 const INTER_MEDIUM: &[u8] = include_bytes!("../fonts/Inter-Medium.ttf");
 const INTER_SEMIBOLD: &[u8] = include_bytes!("../fonts/Inter-SemiBold.ttf");
@@ -28,6 +35,38 @@ pub enum FontWeight {
     Regular,
     Medium,
     SemiBold,
+    Bold,
+}
+
+impl FontWeight {
+    /// The weight nearest to CSS's number: 400 regular, 700 bold.
+    #[must_use]
+    pub fn of_css(number: u16) -> Self {
+        match number {
+            0..450 => FontWeight::Regular,
+            450..550 => FontWeight::Medium,
+            550..650 => FontWeight::SemiBold,
+            _ => FontWeight::Bold,
+        }
+    }
+}
+
+/// The letters Manrope has not (Uzbek's and Kazakh's Cyrillic, Latin's
+/// rarer ones, arrows and signs) are Inter's, whatever the script.
+struct InInter;
+
+impl Fallback for InInter {
+    fn common_fallback(&self) -> &[&'static str] {
+        &["Inter"]
+    }
+
+    fn forbidden_fallback(&self) -> &[&'static str] {
+        &[]
+    }
+
+    fn script_fallback(&self, _: Script, _: &str) -> &[&'static str] {
+        &["Inter"]
+    }
 }
 
 /// Where a line of text stands against the x it is drawn at.
@@ -45,12 +84,21 @@ pub struct TextStyle {
     pub size: f32,
     pub weight: FontWeight,
     pub color: Color,
+    /// How much further than the face has them its letters stand from one
+    /// another, in parts of its size: less than nothing, closer.
+    pub spacing: f32,
 }
 
 impl TextStyle {
     #[must_use]
     pub fn new(size: f32, weight: FontWeight, color: Color) -> Self {
-        Self { size, weight, color }
+        Self { size, weight, color, spacing: 0.0 }
+    }
+
+    /// The same, its letters `spacing` of its size further apart.
+    #[must_use]
+    pub fn spaced(self, spacing: f32) -> Self {
+        Self { spacing, ..self }
     }
 }
 
@@ -70,8 +118,8 @@ pub struct Fonts {
     lines: HashMap<Line, Arc<Buffer>>,
 }
 
-/// A line of text, its size as bits, and its weight.
-type Line = (String, u32, FontWeight);
+/// A line of text, its size and its spacing as bits, and its weight.
+type Line = (String, u32, u32, FontWeight);
 
 /// The most lines kept: several screens'.
 const LINES: usize = 512;
@@ -83,15 +131,22 @@ impl Default for Fonts {
 }
 
 impl Fonts {
-    /// Inter, from the fonts built into the program; no fonts of the
-    /// system are read.
+    /// Manrope, and Inter behind it, from the fonts built into the
+    /// program; no fonts of the system are read.
     #[must_use]
     pub fn new() -> Self {
         let mut database = Database::new();
-        for data in [INTER_REGULAR, INTER_MEDIUM, INTER_SEMIBOLD] {
+        for data in MANROPE.into_iter().chain([INTER_REGULAR, INTER_MEDIUM]) {
             database.load_font_source(Source::Binary(Arc::new(data)));
         }
-        database.set_sans_serif_family("Inter");
+        // A letter is looked for in its own weight only: Inter's semibold
+        // stands for its bold too.
+        for id in database.load_font_source(Source::Binary(Arc::new(INTER_SEMIBOLD))) {
+            if let Some(face) = database.face(id).cloned() {
+                database.push_face_info(FaceInfo { weight: Weight::BOLD, ..face });
+            }
+        }
+        database.set_sans_serif_family("Manrope");
         // The two icon fonts share one family name; each is given its own,
         // so that a span can ask for either.
         for (data, family) in [(icons::OUTLINED, ICONS), (icons::FILLED, FILLED_ICONS)] {
@@ -104,7 +159,8 @@ impl Fonts {
                 database.push_face_info(face);
             }
         }
-        let system = FontSystem::new_with_locale_and_db("en-US".to_owned(), database);
+        let system =
+            FontSystem::new_with_locale_and_db_and_fallback("en-US".to_owned(), database, InInter);
         Self {
             system,
             glyphs: SwashCache::new(),
@@ -163,7 +219,8 @@ impl Fonts {
 
     /// `text` as one line in `style`, whatever its color.
     fn shaped(&mut self, text: &str, style: TextStyle) -> Arc<Buffer> {
-        let line = (text.to_owned(), style.size.to_bits(), style.weight);
+        let (size, spacing) = (style.size.to_bits(), style.spacing.to_bits());
+        let line = (text.to_owned(), size, spacing, style.weight);
         if let Some(shaped) = self.lines.get(&line) {
             return Arc::clone(shaped);
         }
@@ -171,6 +228,7 @@ impl Fonts {
         let mut buffer = Buffer::new(&mut self.system, metrics);
         buffer.set_size(None, None);
         let attrs = Attrs::new().family(Family::SansSerif).weight(weight_of(style.weight));
+        let attrs = attrs.letter_spacing(style.spacing);
         buffer.set_text(text, &attrs, Shaping::Advanced, None);
         buffer.shape_until_scroll(&mut self.system, false);
         if self.lines.len() >= LINES {
@@ -187,6 +245,7 @@ pub(crate) fn weight_of(weight: FontWeight) -> Weight {
         FontWeight::Regular => Weight::NORMAL,
         FontWeight::Medium => Weight::MEDIUM,
         FontWeight::SemiBold => Weight::SEMIBOLD,
+        FontWeight::Bold => Weight::BOLD,
     }
 }
 
@@ -290,6 +349,37 @@ mod tests {
         let long = fonts.width("Bek phone", style());
         assert!(short > 10.0);
         assert!(long > short);
+    }
+
+    #[test]
+    fn a_letter_the_typeface_has_not_is_drawn_from_the_other() {
+        let mut fonts = Fonts::new();
+        for weight in
+            [FontWeight::Regular, FontWeight::Medium, FontWeight::SemiBold, FontWeight::Bold]
+        {
+            let shaped = fonts.shaped("Oʻzbek ўзбек Қўқон", TextStyle { weight, ..style() });
+            let mut glyphs = shaped.layout_runs().flat_map(|run| run.glyphs.iter());
+            assert!(glyphs.all(|glyph| glyph.glyph_id != 0), "{weight:?} has them all");
+        }
+    }
+
+    #[test]
+    fn a_heavier_weight_is_wider() {
+        let mut fonts = Fonts::new();
+        let mut width = |css| {
+            fonts.width("Sozlamalar", TextStyle { weight: FontWeight::of_css(css), ..style() })
+        };
+        let widths = [width(400), width(500), width(600), width(700)];
+        assert!(widths.is_sorted() && widths[0] < widths[3], "{widths:?}");
+    }
+
+    #[test]
+    fn letters_spaced_closer_make_a_narrower_line() {
+        let mut fonts = Fonts::new();
+        let plain = fonts.width("07:00", style());
+        let close = fonts.width("07:00", style().spaced(-0.05));
+        let less = 5.0 * 0.05 * style().size;
+        assert!((plain - close - less).abs() < 0.5, "{plain} and {close}");
     }
 
     #[test]

@@ -165,7 +165,11 @@ pub fn step<A: App>() {
         }
         for event in &events {
             let (target, current) = (event.target, event.current);
-            let place = (event.kind == "click").then(|| format!("{} {}", event.x, event.y));
+            let place = match event.kind.as_str() {
+                "click" => Some(format!("{} {}", event.x, event.y)),
+                "point" => Some(format!("{} {} {}", event.value, event.x, event.y)),
+                _ => None,
+            };
             let value = place.as_deref().unwrap_or(&event.value);
             changed |= runtime.answer(&event.kind, (target, current), value);
         }

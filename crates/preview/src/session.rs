@@ -6,12 +6,15 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use apphost::{AlarmState, App, Cameras, Canned, Engine, Network, Notice, PhoneView, Setup};
+use apphost::{
+    AlarmState, App, Cameras, Canned, Engine, Glance, GlanceAsk, Network, Notice, PhoneView, Setup,
+};
 use render::{Canvas, Color, Fonts};
 use serde::Serialize;
 
 use crate::inspect::{self, Node};
 use crate::log::{Log, Source};
+use crate::recorder::Recorder;
 use crate::settings::Settings;
 use crate::store::Store;
 use crate::watch::Watch;
@@ -27,6 +30,11 @@ const DARK_BASE: Color = Color::BLACK;
 pub enum Action {
     /// A tap at a place on the page.
     Tap {
+        x: f32,
+        y: f32,
+    },
+    /// A finger held at a place on the page, and lifted.
+    Hold {
         x: f32,
         y: f32,
     },
@@ -127,6 +135,8 @@ pub struct Session {
     drag: page::Drag,
     /// What was drawn last, to draw only what changed.
     drawn: page::Drawn,
+    /// The microphone, as a computer's preview has one.
+    recorder: Recorder,
 }
 
 impl Session {
@@ -155,6 +165,7 @@ impl Session {
             watch,
             drag: page::Drag::default(),
             drawn: page::Drawn::default(),
+            recorder: Recorder::default(),
         };
         session.start();
         session
@@ -165,6 +176,7 @@ impl Session {
     pub fn act(&mut self, action: Action) {
         match action {
             Action::Tap { x, y } => self.on_page(|page| page.tap((x, y))),
+            Action::Hold { x, y } => self.on_page(|page| page.hold((x, y))),
             Action::Scroll { x, y, dx, dy } => self.on_page(|page| page.scroll((x, y), (dx, dy))),
             Action::Drag { x, y, dx, dy } => self.on_page(|page| page.drag((x, y), (dx, dy))),
             Action::Release => {
@@ -274,28 +286,10 @@ impl Session {
     fn start(&mut self) {
         self.app = None;
         self.failure = None;
+        self.recorder = Recorder::default();
+        self.recorder.still = self.settings.context().fixed_millis.is_some();
         let started = Instant::now();
-        let setup = Setup {
-            data: self.origin.data.clone(),
-            context: self.settings.context(),
-            needs: self.origin.needs.clone(),
-            alarm: AlarmState::default(),
-            woken: false,
-            // A developer's app may reach their own machine; an answer
-            // comes at the next look for a build.
-            network: match &self.origin.canned {
-                Some(canned) => Network::canned(canned.clone()),
-                None => Network::new(&[], true, Arc::new(|| {})),
-            },
-            origins: self.origin.origins.clone(),
-            shared: self.origin.files.clone().or_else(|| shared_beside(&self.origin.data)),
-            // A computer has no phone's camera.
-            cameras: Cameras::default(),
-            own_files: self.origin.folder.clone(),
-            // Its page is a browser's, which shows no picker of its own.
-            picker: false,
-            wallpaper: false,
-        };
+        let setup = self.setup();
         let app = fs::read(&self.origin.identity.component)
             .map_err(|error| format!("the component cannot be read: {error}"))
             .and_then(|bytes| {
@@ -316,6 +310,32 @@ impl Session {
                 self.update();
             }
             Err(error) => self.stop(error),
+        }
+    }
+
+    /// What the app is started with: the phone the preview is for it.
+    fn setup(&self) -> Setup {
+        Setup {
+            data: self.origin.data.clone(),
+            context: self.settings.context(),
+            needs: self.origin.needs.clone(),
+            alarm: AlarmState::default(),
+            woken: false,
+            // A developer's app may reach their own machine; an answer
+            // comes at the next look for a build.
+            network: match &self.origin.canned {
+                Some(canned) => Network::canned(canned.clone()),
+                None => Network::new(&[], true, Arc::new(|| {})),
+            },
+            origins: self.origin.origins.clone(),
+            shared: self.origin.files.clone().or_else(|| shared_beside(&self.origin.data)),
+            // A computer has no phone's camera.
+            cameras: Cameras::default(),
+            microphone: true,
+            own_files: self.origin.folder.clone(),
+            // Its page is a browser's, which shows no picker of its own.
+            picker: false,
+            wallpaper: false,
         }
     }
 
@@ -365,6 +385,7 @@ impl Session {
             return;
         };
         let started = Instant::now();
+        self.recorder.tell(app);
         let result = app.update();
         self.timing.update = millis_since(started);
         self.timing.updates += 1;
@@ -373,6 +394,7 @@ impl Session {
         }
         let now = self.settings.context().fixed_millis.unwrap_or_else(now_millis);
         answer_phone(app, &mut self.origin.phone, (&mut self.log, now));
+        self.recorder.answer(app, &mut self.log);
         if let Some(source) = app.take_open_request() {
             let with = app.take_open_argument().map(|argument| format!(" with {argument:?}"));
             let with = with.unwrap_or_default();
@@ -381,19 +403,16 @@ impl Session {
         for notice in app.take_notices() {
             self.log.push(Source::App, said(&notice));
         }
+        if let Some(glance) = app.take_glance() {
+            self.log.push(Source::App, at_a_glance(glance));
+        }
         answer_store(app, self.origin.store.as_mut(), &mut self.log);
         if let Some(system) = app.take_system_change() {
             // A Settings app's theme is the preview's, as it is the phone's.
             self.settings.dark = system.dark;
             self.log.push(Source::App, format!("system: {system:?}"));
         }
-        if let Some(at) = app.take_wake_request() {
-            self.log
-                .push(Source::App, format!("background: wake at {at} (the preview wakes nothing)"));
-        }
-        for request in app.take_alarm_requests() {
-            self.log.push(Source::App, format!("alarm: {request:?} (the preview rings nothing)"));
-        }
+        asked_of_the_clock(app, &mut self.log);
         if let Some(kind) = app.take_screen_lock_request() {
             let asked = format!("system: the phone's pad asked for a screen lock: {kind:?}");
             self.log.push(Source::App, asked);
@@ -453,6 +472,13 @@ impl OnPage<'_> {
         page::tap(self.app.page().0, self.viewport, self.fonts, at);
     }
 
+    /// Held on what listens for no hold, a finger taps as it is lifted.
+    fn hold(&mut self, at: (f32, f32)) {
+        if !page::hold(self.app.page().0, self.viewport, self.fonts, at) {
+            self.tap(at);
+        }
+    }
+
     fn scroll(&mut self, at: (f32, f32), by: (f32, f32)) {
         page::scroll_at(self.app.page().0, self.viewport, at, by);
     }
@@ -497,6 +523,31 @@ fn answer_phone(app: &mut App, phone: &mut PhoneView, (log, now): (&mut Log, i64
     }
     app.set_phone(phone.clone());
     app.refresh();
+}
+
+/// What the app asked of the clock: to be woken in the background, an alarm.
+fn asked_of_the_clock(app: &mut App, log: &mut Log) {
+    if let Some(at) = app.take_wake_request() {
+        log.push(Source::App, format!("background: wake at {at} (the preview wakes nothing)"));
+    }
+    if let Some(until) = app.take_hush() {
+        log.push(Source::App, format!("quiet: until {until} (the preview quiets nothing)"));
+    }
+    for request in app.take_alarm_requests() {
+        log.push(Source::App, format!("alarm: {request:?} (the preview rings nothing)"));
+    }
+}
+
+/// What an app says at a glance, for the log: the phone would have it in a
+/// widget.
+fn at_a_glance(glance: GlanceAsk) -> String {
+    let GlanceAsk::Show(glance) = glance else {
+        return "glance: none".to_owned();
+    };
+    let Glance { title, value, detail, progress, lines } = glance;
+    let progress = progress.map(|percent| format!(" · {percent} %")).unwrap_or_default();
+    let lines = lines.iter().map(|line| format!(" · {} {}", line.at, line.text));
+    format!("glance: {title} · {value} · {detail}{progress}{}", lines.collect::<String>())
 }
 
 /// A notification posted or cancelled, as the log says it.

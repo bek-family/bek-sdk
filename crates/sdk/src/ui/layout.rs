@@ -56,6 +56,13 @@ pub fn caption<M>(text: impl Into<String>) -> Node<M> {
     Node::new("x-caption").text(text)
 }
 
+/// A section's heading over its card, with `end` at its right: how many
+/// there are, or what to do with them.
+#[must_use]
+pub fn caption_with<M>(text: impl Into<String>, end: impl Into<Node<M>>) -> Node<M> {
+    Node::new("x-caption").class("ended").child(Node::new("span").text(text)).child(end)
+}
+
 /// Rows grouped on a card.
 #[must_use]
 pub fn section<M>(rows: impl IntoIterator<Item = Node<M>>) -> Node<M> {

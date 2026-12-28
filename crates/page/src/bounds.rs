@@ -26,6 +26,7 @@ pub fn bounds(item: &Item, viewport: Viewport) -> Rect {
         | Item::Border { rect, .. }
         | Item::Progress { rect, .. }
         | Item::Field { rect, .. }
+        | Item::Shape { rect, .. }
         | Item::Image { rect, .. } => viewport.place(rect).outset(EDGE),
         Item::Shadow { rect, shadow, .. } => viewport
             .place(rect)
@@ -59,6 +60,7 @@ fn rect_of(item: &Item) -> Option<&layout::Rect> {
         | Item::Check { rect, .. }
         | Item::Range { rect, .. }
         | Item::Progress { rect, .. }
+        | Item::Shape { rect, .. }
         | Item::Marker { rect, .. } => Some(rect),
     }
 }
@@ -102,6 +104,7 @@ fn rect_in(item: &mut Item) -> Option<&mut layout::Rect> {
         | Item::Check { rect, .. }
         | Item::Range { rect, .. }
         | Item::Progress { rect, .. }
+        | Item::Shape { rect, .. }
         | Item::Marker { rect, .. } => Some(rect),
     }
 }

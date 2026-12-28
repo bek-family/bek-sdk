@@ -83,8 +83,14 @@ impl Drag {
                 let Some(rect) = crate::on_screen(document, *element, viewport) else {
                     return false;
                 };
-                let along = ((at.1 - rect.y) / rect.height.max(1.0)).clamp(0.0, 1.0);
-                document.dispatch("point", *element, &format!("{along:.3}"), 0.0, 0.0);
+                let share = |from: f32, size: f32| (from / size.max(1.0)).clamp(0.0, 1.0);
+                let down = share(at.1 - rect.y, rect.height);
+                let across = share(at.0 - rect.x, rect.width);
+                // And where on it, in the page's pixels, past its edges too:
+                // what is dragged both ways.
+                let scale = viewport.factor();
+                let (x, y) = ((at.0 - rect.x) / scale, (at.1 - rect.y) / scale);
+                document.dispatch("point", *element, &format!("{down:.4} {across:.4}"), x, y);
                 true
             }
             Drag::Swiping { element, moved } => {
@@ -276,7 +282,7 @@ mod tests {
         assert!(drag.released(&mut document));
         let events = document.take_events();
         let said: Vec<&str> = events.iter().map(|event| event.value.as_str()).collect();
-        assert_eq!(said, ["0.300", "0.800", "up"]);
+        assert_eq!(said, ["0.3000 0.5000", "0.8000 0.5000", "up"]);
         assert!(events.iter().all(|event| event.kind == "point"));
         assert_eq!(
             document.scroll.get(&dom::ROOT),

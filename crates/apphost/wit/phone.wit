@@ -11,6 +11,10 @@ interface notify {
     post: func(title: string, text: string) -> u32;
     /// The app's notification of that number taken away.
     cancel: func(id: u32);
+    /// The phone quiet until at-millis (as now-millis counts), for a time of
+    /// work: notifications come without a sound or a buzz, calls and alarms
+    /// as ever; 0 ends it. One an app, a later call replacing it.
+    hush: func(until-millis: s64);
 }
 
 /// An app woken off the screen, as an alarm or a messenger is: the phone
@@ -81,6 +85,11 @@ interface telephony {
     }
     /// The calls the phone had, the oldest first.
     history: func() -> list<call>;
+    /// The calls with number out of the history.
+    forget: func(number: string);
+    /// The person reminded to call number back, a while on: Phone's
+    /// notification says when, and then that it is time.
+    remind: func(number: string);
 }
 
 /// Text messages: those the phone has, and one sent. Only for an app
@@ -114,6 +123,27 @@ interface messaging {
     /// messages for read: their notifications go, and one that comes then
     /// has none.
     reading: func(number: string);
+
+    /// A message, as dated has it, taken away: the one it is, or the first
+    /// of those just like it.
+    remove: func(message: dated-message);
+    /// All the messages with number taken away.
+    forget: func(number: string);
+    /// The numbers whose messages come without a word: kept, and in list,
+    /// but in no notification.
+    muted: func() -> list<string>;
+    /// number among those, or no more.
+    mute: func(number: string, on: bool);
+    /// The numbers whose messages the person has not read yet, each once for
+    /// every such message.
+    unread: func() -> list<string>;
+    /// The messages with number taken for read, as if its conversation had
+    /// been opened.
+    seen: func(number: string);
+    /// Whether a link in a message from a number the phone has no contact
+    /// for stays shut, as Settings' family page has it; else it is opened
+    /// once the person was asked.
+    guarded: func() -> bool;
 }
 
 /// Where the phone is, when it knows: degrees north and east. Only
@@ -141,6 +171,77 @@ interface contacts {
     save: func(name: string, number: string);
     /// number's contact taken away.
     remove: func(number: string);
+
+    /// Who a contact is to the person.
+    enum kin {
+        /// Not said.
+        none,
+        family,
+        friend,
+        classmate,
+        teacher,
+    }
+    /// A contact and all the phone keeps of them.
+    record card {
+        /// What the phone calls them wherever it says them, as contact has
+        /// it: "Mum".
+        name: string,
+        number: string,
+        /// Their whole name, when that is another: "Dilnoza Karimova";
+        /// else empty, as email is when there is none.
+        full-name: string,
+        email: string,
+        kin: kin,
+        /// Among those the person calls most.
+        favourite: bool,
+        /// Whether they are one of the emergency contacts Settings has: a
+        /// locked phone calls them, and SOS tells them.
+        emergency: bool,
+        /// The tone their call rings with, as system's ringtone names it;
+        /// empty for the phone's own.
+        ringtone: string,
+        /// Whether they have a picture: 0 for none, else another number
+        /// each time it is another. Set by set-picture; saved, one another
+        /// contact has is theirs too, as when a number is changed: the new
+        /// one's card saved, then the old one's removed.
+        picture: u32,
+    }
+    /// The contacts with all of that, in order of their names.
+    cards: func() -> list<card>;
+    /// card kept: a new contact, or its number's changed. Words too long
+    /// are cut.
+    save-card: func(card: card);
+    /// number's contact's picture, fitted within max pixels a side, its
+    /// number for an img's src, as host-api's image-load gives one: the
+    /// same one each time it is asked. None when they have none.
+    picture: func(number: string, max: u32) -> option<u32>;
+    /// data (PNG or JPEG, a mebibyte at most) made number's contact's
+    /// picture, or none; whether it was. The phone keeps it at most 512
+    /// pixels a side, turned as its EXIF says.
+    set-picture: func(number: string, data: option<list<u8>>) -> bool;
+    /// The picture at path of the shared files (as files names it), however
+    /// large, made so; whether it was. For an app whose manifest needs
+    /// files too.
+    set-picture-from: func(number: string, path: string) -> bool;
+
+    /// The ringtone called name heard once, as loud as a call's, in the
+    /// place of one still heard so; "none" only ends that one. The phone
+    /// ends it too as the app is left.
+    try-ringtone: func(name: string);
+
+    /// The numbers the person blocked: their calls are declined at once,
+    /// and their messages are kept without a word.
+    blocked: func() -> list<string>;
+    /// number among those, or no more.
+    block: func(number: string, on: bool);
+
+    /// The person's parents, as Settings' family page has them: whom a
+    /// number they do not know is shown to.
+    record parent {
+        name: string,
+        number: string,
+    }
+    parents: func() -> list<parent>;
 }
 
 /// An alarm that rings, as Android's clock's does: the phone's alarm
@@ -170,6 +271,43 @@ interface alarm {
     /// When the app's set alarm rings, as now-millis counts; none when it
     /// has none set, or it has rung.
     next: func() -> option<s64>;
+
+    /// What rings: an alarm at a time of day, its screen a morning's, with
+    /// Snooze; or a timer's end, its screen counting on from it, with what
+    /// may follow a timer.
+    enum kind {
+        clock,
+        timer,
+    }
+    /// How an alarm rings: what it is; the line under its label; its tone,
+    /// one the alarm-tone setting takes, or "" for the one chosen there;
+    /// whether the phone buzzes with it; and how many minutes its snooze
+    /// waits, 1 to 60.
+    record manner {
+        kind: kind,
+        detail: string,
+        tone: string,
+        buzzes: bool,
+        snooze-minutes: u8,
+    }
+    /// As set and ring do, in this manner; those two ring as a clock's
+    /// alarm, with the tone chosen in Settings, and snooze for ten minutes.
+    set-as: func(at-millis: s64, label: string, manner: manner) -> bool;
+    ring-as: func(label: string, manner: manner) -> bool;
+    /// What was pressed on a timer's screen: it stopped, the same timer
+    /// again, a minute more, or five minutes' rest.
+    enum answer {
+        stop,
+        again,
+        minute-more,
+        rest,
+    }
+    /// What was pressed on the screen of the app's timer that rang, once;
+    /// the app is woken to hear it.
+    answered: func() -> option<answer>;
+    /// The tone of that name heard once, as loud as an alarm is; "" for
+    /// quiet again, which leaving the app brings too.
+    try-tone: func(tone: string);
 }
 
 /// The phone's shared files: photos, music, videos, documents
@@ -269,6 +407,39 @@ interface camera {
     has-light: func() -> bool;
     /// The light lit while the view is shown, or not, as at first.
     light: func(on: bool);
+}
+
+/// The phone's microphone, recorded into a sound file: a note spoken, a
+/// lesson kept. One recording at a time for the whole phone. Only for an
+/// app whose manifest needs microphone, and files, where the recording is
+/// kept; the phone shows the person that the microphone listens. A call
+/// that comes ends the recording and keeps it.
+interface recorder {
+    /// A recording as it goes on.
+    record recording {
+        /// How long it is so far, in ms, its pauses left out.
+        ms: u32,
+        paused: bool,
+        /// How loud what the microphone hears now is, of 100.
+        loudness: u32,
+    }
+    /// Whether the phone has a microphone for the app to record with.
+    offered: func() -> bool;
+    /// What the microphone hears recorded, from now until stop, into a new
+    /// WAV file at path in the shared files, its folders made; whether it
+    /// was asked to. Not while another goes on, nor over a file there.
+    start: func(path: string) -> bool;
+    /// The recording held, and on again from there.
+    pause: func();
+    resume: func();
+    /// The recording ended and kept; ended says so once it is.
+    stop: func();
+    /// The app's recording as it goes on; none when it records nothing.
+    now: func() -> option<recording>;
+    /// The length in ms of the app's recording that ended since this was
+    /// last asked, kept in its file; 0 for one that could not be recorded,
+    /// of which there is no file. None when none ended.
+    ended: func() -> option<u32>;
 }
 
 /// Sound an app plays: a song of the phone's shared files through its
@@ -1764,6 +1935,34 @@ interface clipboard {
     copy: func(text: string, secret: bool) -> bool;
 }
 
+/// What an app says at a glance: the words of its widget, which the person
+/// may put on their home screen, and the phone shows as it was last said,
+/// the app running or not. The phone draws it, beside the app's icon; a tap
+/// on it opens the app. An app whose words go out of date by themselves (a
+/// new day) says them anew when woken (`background`).
+interface glance {
+    /// One of what is next: when ("16:00"), and what.
+    record line {
+        at: string,
+        text: string,
+    }
+    /// The widget: a name for what it says ("Tasks"), the value in large
+    /// ("3 / 5"), a line under it, and how much of a whole that is, in
+    /// percent; and up to four of what is next, shown where there is room
+    /// for them. Any may be empty.
+    record card {
+        title: string,
+        value: string,
+        detail: string,
+        progress: option<u8>,
+        lines: list<line>,
+    }
+    /// This is what the app says now.
+    show: func(card: card);
+    /// It has nothing to say.
+    clear: func();
+}
+
 /// The wallpaper of a phone, for an app that shows pictures: a gallery.
 interface wallpaper {
     /// Whether the device has a wallpaper an app may offer a picture for:
@@ -1852,6 +2051,7 @@ world phone-app {
     import alarm;
     import files;
     import camera;
+    import recorder;
     import audio;
     import video;
     import system;
@@ -1861,6 +2061,7 @@ world phone-app {
     import launch;
     import pick;
     import clipboard;
+    import glance;
     import web;
     import wallpaper;
     import bluetooth;

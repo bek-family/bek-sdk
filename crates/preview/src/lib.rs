@@ -17,6 +17,7 @@ pub mod log;
 pub mod options;
 pub mod phone;
 mod published;
+mod recorder;
 mod server;
 pub mod session;
 pub mod settings;
@@ -123,7 +124,7 @@ pub fn origin(app: &AppOptions) -> Result<Origin, String> {
 
 /// Everything an app may need (the phone's world's interfaces say which),
 /// for one with no manifest.
-const ALL_NEEDS: [&str; 12] = [
+const ALL_NEEDS: [&str; 13] = [
     "store",
     "storage",
     "notify",
@@ -135,6 +136,7 @@ const ALL_NEEDS: [&str; 12] = [
     "alarm",
     "files",
     "camera",
+    "microphone",
     "web",
 ];
 

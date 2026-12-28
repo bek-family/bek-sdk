@@ -162,7 +162,7 @@ impl AppState {
 }
 
 /// The file at `path`, whole, if it is not too big.
-fn read_whole(path: &Path) -> Option<Vec<u8>> {
+pub(crate) fn read_whole(path: &Path) -> Option<Vec<u8>> {
     let file = File::open(path).ok()?;
     if !file.metadata().ok()?.is_file() || file.metadata().ok()?.len() > MAX_FILE {
         return None;
@@ -188,7 +188,13 @@ fn read_part(path: &Path, from: u64, len: u32) -> Option<Vec<u8>> {
 /// The picture at `path`, turned as its EXIF says and fitted within `max`
 /// pixels a side.
 fn picture(path: &Path, max: u32) -> Option<Bitmap> {
-    let bytes = read_whole(path)?;
+    let rgba = decoded(read_whole(path)?, max)?.into_rgba8();
+    let (width, height) = rgba.dimensions();
+    Bitmap::from_rgba(width, height, rgba.into_raw())
+}
+
+/// The picture `bytes` are, a PNG or a JPEG, turned and fitted so.
+pub(crate) fn decoded(bytes: Vec<u8>, max: u32) -> Option<DynamicImage> {
     let mut decoder =
         ImageReader::new(Cursor::new(bytes)).with_guessed_format().ok()?.into_decoder().ok()?;
     let orientation = decoder.orientation().ok()?;
@@ -197,9 +203,7 @@ fn picture(path: &Path, max: u32) -> Option<Bitmap> {
     if image.width() > max || image.height() > max {
         image = image.thumbnail(max, max);
     }
-    let rgba = image.into_rgba8();
-    let (width, height) = rgba.dimensions();
-    Bitmap::from_rgba(width, height, rgba.into_raw())
+    Some(image)
 }
 
 #[cfg(test)]

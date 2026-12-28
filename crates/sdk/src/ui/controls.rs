@@ -14,18 +14,45 @@ pub enum Weight {
     Outlined,
     /// The least: words only.
     Text,
+    /// What cannot be undone: something deleted, a number blocked.
+    Critical,
+    /// The way out beside it, on a sheet.
+    Quiet,
+}
+
+impl Weight {
+    fn class(self) -> &'static str {
+        match self {
+            Weight::Filled => "filled",
+            Weight::Tonal => "tonal",
+            Weight::Outlined => "outlined",
+            Weight::Text => "text",
+            Weight::Critical => "critical",
+            Weight::Quiet => "quiet",
+        }
+    }
 }
 
 /// A button: its words and its weight; a tap sends a message.
 #[must_use]
 pub fn button<M: Clone + 'static>(words: impl Into<String>, weight: Weight, message: M) -> Node<M> {
-    let class = match weight {
-        Weight::Filled => "filled",
-        Weight::Tonal => "tonal",
-        Weight::Outlined => "outlined",
-        Weight::Text => "text",
-    };
-    Node::new("button").class(class).text(words).on_tap(message)
+    Node::new("button").class(weight.class()).text(words).on_tap(message)
+}
+
+/// A button with an icon before its words.
+#[must_use]
+pub fn iconed_button<M: Clone + 'static>(
+    icon_name: &str,
+    words: impl Into<String>,
+    weight: Weight,
+    message: M,
+) -> Node<M> {
+    Node::new("button")
+        .class(weight.class())
+        .class("iconed")
+        .child(icon(icon_name))
+        .child(Node::new("span").text(words))
+        .on_tap(message)
 }
 
 /// A switch, on or off; `toggled` makes the message from where it is
@@ -86,18 +113,21 @@ pub fn field<M: 'static>(
     Node::new("x-field").child(Node::new("label").text(label)).child(input)
 }
 
-/// A search bar: its magnifier and its field.
+/// A search bar: its magnifier, its field, and, once something is typed,
+/// the button that empties it.
 #[must_use]
-pub fn search<M: 'static>(
+pub fn search<M: Clone + 'static>(
     (value, placeholder): (&str, &str),
     typed: impl Fn(String) -> M + 'static,
 ) -> Node<M> {
+    let empty = typed(String::new());
     let input = Node::new("input")
         .attr("type", "text")
         .attr("value", value)
         .attr("placeholder", placeholder)
         .on("input", move |text| typed(text.to_owned()));
-    Node::new("x-search").child(icon("search")).child(input)
+    let clear = (!value.is_empty()).then(|| icon("close").class("clear").on_tap(empty));
+    Node::new("x-search").child(icon("search")).child(input).child_if(clear)
 }
 
 /// Chips side by side, wrapping.
@@ -110,7 +140,6 @@ pub fn chips<M>(chips: impl IntoIterator<Item = Node<M>>) -> Node<M> {
 #[must_use]
 pub fn chip<M: Clone + 'static>(words: impl Into<String>, selected: bool, message: M) -> Node<M> {
     let chip = Node::new("x-chip").class_if("selected", selected);
-    let chip = if selected { chip.child(icon("check")) } else { chip };
     chip.child(Node::new("span").text(words)).on_tap(message)
 }
 

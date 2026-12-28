@@ -14,6 +14,11 @@ use render::{Align, Face, Flow, FontWeight, Fonts, Span, SpanStyle};
 
 use crate::color;
 
+/// How much wider than its box, in px, a text is let be: a box as wide as its
+/// text comes back a hair narrower from the paddings added to it and taken
+/// off again, and the text is no less one line for it.
+const SLACK: f32 = 0.05;
+
 /// Measures a page's text with the system's fonts while it is laid out.
 /// Layout asks for the same text many times, so sizes are kept for the
 /// pass.
@@ -34,6 +39,7 @@ impl<'a> Measure<'a> {
         width: Option<f32>,
     ) -> Arc<render::Paragraph> {
         let rich = Rich::of(paragraph);
+        let width = width.map(|width| width + SLACK);
         self.fonts.borrow_mut().kept_paragraph(&rich.spans(), flow, width)
     }
 }
@@ -107,13 +113,12 @@ fn text_of(text: &str, icons: IconFont) -> Cow<'_, str> {
 }
 
 /// A run's font as a span's look. The system's typeface has no italic
-/// and no monospace: those are drawn upright, in Inter.
+/// and no monospace: those are drawn upright, in Manrope.
 pub fn style_of(font: &layout::Font) -> SpanStyle {
-    let weight = if font.bold { FontWeight::SemiBold } else { FontWeight::Regular };
     SpanStyle {
         size: font.size,
         line_height: font.line.max(font.size),
-        weight,
+        weight: FontWeight::of_css(font.weight),
         color: color::of(font.color),
         letter_spacing: font.letter_spacing,
         underline: font.decoration & bek_dom::style::UNDERLINE != 0,
@@ -156,5 +161,36 @@ mod tests {
         assert_eq!(text_of(" wifi ", IconFont::Outlined), wifi.to_string());
         assert_eq!(text_of("wifi", IconFont::None), "wifi");
         assert_eq!(text_of("no-such-icon", IconFont::Filled), "no-such-icon");
+    }
+
+    #[test]
+    fn words_in_a_box_of_their_own_width_stay_on_one_line() {
+        let mut fonts = Fonts::new();
+        let font = layout::Font {
+            size: 15.0,
+            weight: 600,
+            italic: false,
+            mono: false,
+            icons: IconFont::None,
+            color: bek_dom::values::Color::BLACK,
+            decoration: 0,
+            letter_spacing: 0.0,
+            line: 20.0,
+            background: bek_dom::values::Color::TRANSPARENT,
+        };
+        let run = layout::Run { text: "Bekor qilish".to_owned(), font, node: 0 };
+        let words = Paragraph {
+            runs: vec![run],
+            align: layout::Align::Left,
+            wrap: true,
+            breaks: false,
+            line_height: 20.0,
+            ellipsis: false,
+        };
+        let measure = Measure::new(&mut fonts);
+        let (width, height) = layout::Fonts::measure(&measure, &words, None);
+        // The box's paddings, added and taken off, leave it a hair less.
+        let within = layout::Fonts::measure(&measure, &words, Some(width - 0.01));
+        assert_eq!(within.1, height);
     }
 }

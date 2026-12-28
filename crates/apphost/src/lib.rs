@@ -7,9 +7,11 @@ mod bluetooth;
 mod calls;
 mod camera;
 mod clipboard;
+mod contacts;
 mod dom;
 mod emergency;
 mod files;
+mod glance;
 mod host_api;
 mod launch;
 mod media;
@@ -17,6 +19,7 @@ mod net;
 mod own;
 mod phone;
 mod pick;
+mod recorder;
 mod socket;
 mod state;
 mod storage;
@@ -40,16 +43,21 @@ use wasmtime::{Cache, CacheConfig, Config, Store, StoreLimitsBuilder};
 pub use bluetooth::{
     BluetoothAsk, BluetoothDevice, BluetoothKind, BluetoothState, BluetoothWhy, Devices,
 };
-pub use calls::{CallRecord, ContactRecord, MessageRecord, PhoneAsk, PhoneView};
+pub use calls::{CallRecord, MessageRecord, PhoneAsk, PhoneView};
 pub use camera::{CameraAsk, Cameras, PLAIN, Sight, Spot, WIDE};
 pub use clipboard::{Copied, MAX_COPIED};
+pub use contacts::{ContactRecord, Kin, ParentRecord, Picture};
 pub use emergency::{BLOOD_TYPES, EMERGENCY_CONTACTS, EmergencyContact, Medical};
 pub use files::FOLDERS as SHARED_FOLDERS;
+pub use glance::{Glance, GlanceAsk, GlanceLine};
 pub use media::{AudioAsk, AudioView, Skip, VideoAsk};
 pub use net::{Canned, MAX_BODY, MAX_IN_FLIGHT, Network, origin_of};
 pub use package::Manifest;
 pub use pick::{MAX_PICKED, PickAsk, Picked, copy_into};
-pub use state::{AlarmRequest, AlarmState, CatalogEntry, Context, Notice};
+pub use recorder::{RecorderAsk, Recording};
+pub use state::{
+    AlarmAnswer, AlarmManner, AlarmRequest, AlarmState, CatalogEntry, Context, Notice,
+};
 pub use storage::flush as flush_stores;
 pub use store::{
     Activity, Banner, DeviceKind, Listed, Shelf, Stage, StoreAsk, StoreJob, StorePage,
@@ -153,6 +161,7 @@ pub fn compile(engine: &Engine, component: &[u8]) -> Result<(), AppError> {
 }
 
 /// What an app is started with.
+#[allow(clippy::struct_excessive_bools, reason = "each is there or not")]
 pub struct Setup {
     /// The folder its own store is kept in, when its manifest needs
     /// `storage`; else the store is in memory.
@@ -174,6 +183,9 @@ pub struct Setup {
     pub shared: Option<PathBuf>,
     /// The phone's cameras, for an app whose manifest needs `camera`.
     pub cameras: Cameras,
+    /// Whether the phone has a microphone, for an app whose manifest needs
+    /// `microphone` (`recorder`).
+    pub microphone: bool,
     /// The folder its own files (`ui/`, `i18n/`) are read from, as they
     /// are now: the preview's; else they are its package's.
     pub own_files: Option<PathBuf>,
@@ -215,6 +227,7 @@ impl App {
         (state.alarm, state.woken) = (setup.alarm, setup.woken);
         state.shared = files::Shared::new(setup.shared);
         state.camera.cameras = setup.cameras;
+        state.recorder.offered = setup.microphone;
         state.own = own;
         state.picks.offered = setup.picker;
         state.wallpaper.offered = setup.wallpaper;
@@ -362,6 +375,24 @@ impl App {
         self.store.data_mut().video.playing = false;
     }
 
+    /// What it asked of the microphone since it was last asked, in order.
+    pub fn take_recorder_asks(&mut self) -> Vec<RecorderAsk> {
+        std::mem::take(&mut self.store.data_mut().requests.recorder)
+    }
+
+    /// How its recording goes on, for its `now` to say.
+    pub fn set_recording(&mut self, recording: Recording) {
+        self.store.data_mut().recorder.going = Some(recording);
+    }
+
+    /// Its recording ended, `ms` long in its file, or 0 when there is none;
+    /// an update asked for, for it to see.
+    pub fn recording_ended(&mut self, ms: u32) {
+        let recorder = &mut self.store.data_mut().recorder;
+        (recorder.going, recorder.ended) = (None, Some(ms));
+        self.refresh();
+    }
+
     /// Whether the device has a web engine, for an app that needs `web`.
     pub fn offer_web(&mut self, engine: bool) {
         self.store.data_mut().web.engine = engine;
@@ -402,6 +433,12 @@ impl App {
     /// embedder to put on its device's clipboard.
     pub fn take_copied(&mut self) -> Option<Copied> {
         self.store.data_mut().requests.copied.take()
+    }
+
+    /// What it said at a glance since it was last asked (`glance`), for the
+    /// embedder to keep for its widget; none when it said nothing new.
+    pub fn take_glance(&mut self) -> Option<GlanceAsk> {
+        self.store.data_mut().requests.glance.take()
     }
 
     /// The picker it asked for since it was last asked (`pick`): the
@@ -565,6 +602,18 @@ impl App {
     /// What it asked of its alarm since it was last asked, in order.
     pub fn take_alarm_requests(&mut self) -> Vec<AlarmRequest> {
         std::mem::take(&mut self.store.data_mut().requests.alarm)
+    }
+
+    /// What was pressed on the screen of its timer that rang, for its
+    /// `alarm` to read once.
+    pub fn answer_alarm(&mut self, answer: AlarmAnswer) {
+        self.store.data_mut().answered = Some(answer);
+    }
+
+    /// Until when it asked the phone to be quiet, as now-millis counts, if
+    /// it asked since it was last asked; 0 for no more.
+    pub fn take_hush(&mut self) -> Option<i64> {
+        self.store.data_mut().requests.hush.take()
     }
 
     /// Its alarm as the phone keeps it, for its `alarm` to read.

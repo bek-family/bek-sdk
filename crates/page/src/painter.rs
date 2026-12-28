@@ -6,8 +6,9 @@ use std::time::Instant;
 use bek_dom::layout;
 use bek_dom::paint::Item;
 use bek_dom::style::{self as css, BorderStyle, ObjectFit};
+use bek_dom::svg::{Shape, Step};
 use bek_dom::values as css_color;
-use render::{Canvas, Color, Corners, Fonts, Gradient, Rect, Shadow};
+use render::{Canvas, Color, Corners, Fonts, Gradient, Outline, Pen, Rect, Shadow};
 
 use crate::Viewport;
 use crate::bounds::bounds;
@@ -66,6 +67,7 @@ impl Painter<'_> {
             Item::Image { rect, handle, opacity, fit, radius } => {
                 self.image(rect, *handle, (*opacity, *fit), *radius);
             }
+            Item::Shape { rect, shape } => self.shape(rect, shape),
             control => controls::draw(self, control),
         }
     }
@@ -104,6 +106,29 @@ impl Painter<'_> {
             color: shadow.color.map_or(Color::BLACK, color::of),
         };
         self.canvas.shadow(self.place(rect), self.corners(radius), shadow);
+    }
+
+    /// A shape of a drawing whose box is `rect`, within it.
+    fn shape(&mut self, rect: &layout::Rect, shape: &Shape) {
+        let place = self.place(rect);
+        let at = |(x, y): (f32, f32)| (place.x + x * self.scale, place.y + y * self.scale);
+        let mut outline = Outline::default();
+        for step in &shape.outline {
+            match *step {
+                Step::Move(to) => outline.move_to(at(to)),
+                Step::Line(to) => outline.line_to(at(to)),
+                Step::Curve(a, b, to) => outline.curve_to(at(a), at(b), at(to)),
+                Step::Close => outline.close(),
+            }
+        }
+        let pen = shape.stroke.map(|stroke| Pen {
+            width: self.px(stroke.width),
+            round: stroke.round,
+            color: color::of(stroke.color),
+        });
+        self.canvas.push_clip(place);
+        self.canvas.draw_outline(outline, shape.fill.map(color::of), pen);
+        self.canvas.pop_clip();
     }
 
     /// A border: one ring when its sides are alike, else each side a bar.

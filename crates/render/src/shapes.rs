@@ -182,7 +182,7 @@ fn middle(rect: Rect, corners: Corners) -> Option<Rect> {
     wide.then(|| Rect::new(rect.x, top, rect.width, bottom - top))
 }
 
-fn solid(color: Color) -> Paint<'static> {
+pub(crate) fn solid(color: Color) -> Paint<'static> {
     let mut paint = Paint::default();
     paint.set_color(color.to_skia());
     paint.anti_alias = true;
@@ -202,10 +202,28 @@ fn gradient_paint(rect: Rect, gradient: &Gradient) -> Option<Paint<'static>> {
     let (middle_x, middle_y) = (rect.center_x(), rect.center_y());
     let start = Point::from_xy(middle_x - sin * half, middle_y + cos * half);
     let end = Point::from_xy(middle_x + sin * half, middle_y - cos * half);
-    let stops =
-        gradient.stops.iter().map(|&(at, color)| GradientStop::new(at, color.to_skia())).collect();
+    let stops = blended(&gradient.stops);
+    let stops = stops.map(|(at, color)| GradientStop::new(at, color.to_skia())).collect();
     let shader = LinearGradient::new(start, end, stops, SpreadMode::Pad, Transform::identity())?;
     Some(Paint { shader, anti_alias: true, ..Paint::default() })
+}
+
+/// `stops` as CSS blends them: a wholly clear one (`transparent`) has no
+/// color of its own, so it takes that of the stop beside it, and on each
+/// side its own; else a fade to it would pass through grey.
+fn blended(stops: &[(f32, Color)]) -> impl Iterator<Item = (f32, Color)> {
+    let beside = |at: Option<usize>| at.and_then(|at| stops.get(at)).map(|&(_, color)| color);
+    (0..stops.len()).flat_map(move |index| {
+        let (at, color) = stops[index];
+        let sides = if color.alpha == 0 {
+            let before = beside(index.checked_sub(1));
+            let after = beside(Some(index + 1));
+            [before, after].map(|side| side.map(|side| side.with_alpha(0)))
+        } else {
+            [Some(color), None]
+        };
+        sides.into_iter().flatten().map(move |color| (at, color))
+    })
 }
 
 /// Adds a box's outline, its corners rounded, as a closed subpath; nothing
@@ -346,6 +364,17 @@ mod tests {
         canvas.fill_gradient(Rect::new(0.0, 0.0, 4.0, 100.0), 0.0, &gradient);
         assert!(canvas.pixel(1, 0).unwrap().red < 10);
         assert!(canvas.pixel(1, 99).unwrap().red > 245);
+    }
+
+    #[test]
+    fn a_fade_from_nothing_never_passes_through_grey() {
+        let mut canvas = Canvas::new(4, 100);
+        canvas.fill(Rect::new(0.0, 0.0, 4.0, 100.0), 0.0, Color::WHITE);
+        let clear = Color::argb(0);
+        let stops = vec![(0.0, Color::WHITE), (0.5, clear), (1.0, Color::WHITE)];
+        let gradient = Gradient { angle: 180.0, stops };
+        canvas.fill_gradient(Rect::new(0.0, 0.0, 4.0, 100.0), 0.0, &gradient);
+        assert!((0..100).all(|row| canvas.pixel(1, row).unwrap().red > 250));
     }
 
     #[test]

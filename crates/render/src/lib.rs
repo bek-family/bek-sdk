@@ -1,5 +1,5 @@
 //! Drawing the system's screens: boxes with rounded corners, gradients,
-//! borders and soft shadows; text in Inter, plain or rich; icons from
+//! borders and soft shadows; text in Manrope, plain or rich; icons from
 //! Material Symbols; pictures; all on a canvas of RGBA pixels the screen
 //! shows, within a clip.
 
@@ -16,6 +16,7 @@ mod geometry;
 mod icons;
 mod layer;
 mod lens;
+mod outline;
 mod paragraph;
 mod roll;
 mod shadow;
@@ -34,6 +35,7 @@ pub use color::Color;
 pub use geometry::Rect;
 pub use icons::{Icon, IconStyle, Icons, icon_char};
 pub use lens::Lens;
+pub use outline::{Outline, Pen};
 pub use paragraph::{Face, Flow, Paragraph, Span, SpanStyle};
 pub use roll::Roll;
 pub use shadow::Shadow;

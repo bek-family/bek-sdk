@@ -162,7 +162,26 @@ impl<M> Node<M> {
     /// of none once it is lifted. A list's letters at its edge.
     #[must_use]
     pub fn on_point(self, make: impl Fn(Option<f32>) -> M + 'static) -> Self {
-        self.on("point", move |along| make(along.parse().ok()))
+        self.on("point", move |told| {
+            make(told.split(' ').next().and_then(|along| along.parse().ok()))
+        })
+    }
+
+    /// The same finger both ways: where on it, across and down in the
+    /// page's pixels, past its edges too; and none once it is lifted. A
+    /// corner dragged, a row moved. What it is put on neither scrolls nor is
+    /// swiped.
+    #[must_use]
+    pub fn on_trace(self, make: impl Fn(Option<(f32, f32)>) -> M + 'static) -> Self {
+        self.on("point", move |told| make(pointed(told).map(|[_, _, across, down]| (across, down))))
+    }
+
+    /// The same as shares of it, from its left and top (0) to its right and
+    /// foot (1), never past them: a picture drawn on, as large as it may be
+    /// shown.
+    #[must_use]
+    pub fn on_sketch(self, make: impl Fn(Option<(f32, f32)>) -> M + 'static) -> Self {
+        self.on("point", move |told| make(pointed(told).map(|[down, across, ..]| (across, down))))
     }
 
     /// Seen at the top of what scrolls it, as it shows next: a list moved to
@@ -176,6 +195,14 @@ impl<M> Node<M> {
     fn get(&self, name: &str) -> Option<&str> {
         self.attrs.iter().find(|(set, _)| set == name).map(|(_, value)| value.as_str())
     }
+}
+
+/// What a finger on an element is told of: how far down and across it it is,
+/// as shares of it, and in pixels; none of one lifted.
+fn pointed(told: &str) -> Option<[f32; 4]> {
+    let mut told = told.split(' ').map(|part| part.parse().ok());
+    let [down, across, x, y] = [(); 4].map(|()| told.next().flatten());
+    Some([down?, across?, x?, y?])
 }
 
 /// The way a finger swiped something: the way it moved it.
@@ -212,6 +239,19 @@ mod tests {
         let (kind, make) = &node.handlers[0];
         assert_eq!(*kind, "input");
         assert_eq!(make("hi"), "typed hi");
+    }
+
+    #[test]
+    fn a_finger_on_it_is_told_along_it_or_both_ways() {
+        let along: Node<Option<f32>> = Node::new("div").on_point(|along| along);
+        assert_eq!((along.handlers[0].1)("0.250 0.6 12 -3.5"), Some(0.25));
+        assert_eq!((along.handlers[0].1)("up 0 0"), None);
+        let trace: Node<Option<(f32, f32)>> = Node::new("div").on_trace(|at| at);
+        assert_eq!((trace.handlers[0].1)("0.250 0.6 12 -3.5"), Some((12.0, -3.5)));
+        assert_eq!((trace.handlers[0].1)("up 0 0"), None);
+        let sketch: Node<Option<(f32, f32)>> = Node::new("div").on_sketch(|at| at);
+        assert_eq!((sketch.handlers[0].1)("0.250 0.6 12 -3.5"), Some((0.6, 0.25)));
+        assert_eq!((sketch.handlers[0].1)("up 0 0"), None);
     }
 
     #[test]

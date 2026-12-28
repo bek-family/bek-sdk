@@ -1,19 +1,18 @@
-//! Calls, text messages, contacts and the phone's place, as an app sees
-//! them: what the phone gave it of its calls, its messages, its contacts
-//! and where it is, each only for an app whose manifest needs it
-//! (telephony, messaging, contacts, location); and the app's dial, send,
-//! and contacts saved and removed, for the phone to take after the app's
-//! update. A contact saved or removed is so in the app's own view at once.
+//! Calls, text messages and the phone's place, as an app sees them: what
+//! the phone gave it of its calls, its messages and where it is, each only
+//! for an app whose manifest needs it (telephony, messaging, location);
+//! and the app's dial and send, and what it took away, for the phone to
+//! take after the app's update. What it took away is so in its own view at
+//! once. Contacts are `contacts`'.
 
-use crate::bindings::bek::phone::{contacts, location, messaging, telephony};
+use crate::bindings::bek::phone::{location, messaging, telephony};
+use crate::contacts::{ContactRecord, ParentRecord, Picture};
 use crate::state::AppState;
 
 /// The longest number dialed or written to, and the longest message: ten
-/// texts' worth; the longest contact's name, and the most contacts.
+/// texts' worth.
 const MAX_NUMBER: usize = 32;
 const MAX_TEXT: usize = 1600;
-const MAX_NAME: usize = 100;
-const MAX_CONTACTS: usize = 10_000;
 /// The most asks an app may leave untaken.
 const MAX_ASKS: usize = 16;
 
@@ -38,13 +37,6 @@ pub struct MessageRecord {
     pub at_millis: i64,
 }
 
-/// A contact: a name for a number.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct ContactRecord {
-    pub name: String,
-    pub number: String,
-}
-
 /// What the phone gives the apps of its calls, its messages, its contacts
 /// and its place.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -52,8 +44,27 @@ pub struct PhoneView {
     pub calls: Vec<CallRecord>,
     pub messages: Vec<MessageRecord>,
     pub contacts: Vec<ContactRecord>,
+    /// The numbers the person blocked, and those whose messages come
+    /// without a word.
+    pub blocked: Vec<String>,
+    pub muted: Vec<String>,
+    /// The numbers of the messages not read yet, each once for each.
+    pub unread: Vec<String>,
+    /// The person's parents, as Settings has them, and whether a link from
+    /// a stranger stays shut.
+    pub parents: Vec<ParentRecord>,
+    pub guarded: bool,
     /// Degrees north and east, when the phone knows.
     pub place: Option<(f64, f64)>,
+}
+
+impl PhoneView {
+    /// The first message just like `message` taken away; whether there was
+    /// one.
+    pub fn forget_message(&mut self, message: &MessageRecord) -> bool {
+        let at = self.messages.iter().position(|kept| kept == message);
+        at.map(|at| self.messages.remove(at)).is_some()
+    }
 }
 
 /// What an app asked of the phone's calls, messages and contacts.
@@ -64,15 +75,41 @@ pub enum PhoneAsk {
         number: String,
         text: String,
     },
-    /// A name kept for a number: a new contact, or that number's renamed.
+    /// The calls with a number out of the history; and the person reminded
+    /// to call one back.
+    ForgetCalls(String),
+    Remind(String),
+    /// A contact kept: a new one, or that number's as it is now, but for
+    /// their picture, which is set by itself.
     SaveContact(ContactRecord),
     RemoveContact(String),
+    SetPicture {
+        number: String,
+        picture: Option<Picture>,
+    },
+    /// A number blocked, or no more.
+    Block {
+        number: String,
+        on: bool,
+    },
     /// The conversation with a number on its page; empty, none.
     Reading(String),
+    /// The messages with a number taken for read.
+    Seen(String),
+    /// A message taken away, and all of those with a number.
+    RemoveMessage(MessageRecord),
+    ForgetMessages(String),
+    /// The ringtone of this name heard once, or none any more (`none`).
+    TryRingtone(String),
+    /// A number whose messages come without a word, or no more.
+    Mute {
+        number: String,
+        on: bool,
+    },
 }
 
 impl AppState {
-    fn ask_phone(&mut self, ask: PhoneAsk) {
+    pub(crate) fn ask_phone(&mut self, ask: PhoneAsk) {
         if self.requests.phone.len() < MAX_ASKS {
             self.requests.phone.push(ask);
         }
@@ -81,7 +118,7 @@ impl AppState {
 
 /// Whether `number` reads as a phone number: digits, a leading `+`, and
 /// `*` and `#`.
-fn is_number(number: &str) -> bool {
+pub(crate) fn is_number(number: &str) -> bool {
     let digits = number.strip_prefix('+').unwrap_or(number);
     !digits.is_empty()
         && number.len() <= MAX_NUMBER
@@ -110,6 +147,21 @@ impl telephony::Host for AppState {
                 seconds,
             })
             .collect())
+    }
+
+    fn forget(&mut self, number: String) -> wasmtime::Result<()> {
+        if self.may("telephony") {
+            self.phone.calls.retain(|call| call.number != number);
+            self.ask_phone(PhoneAsk::ForgetCalls(number));
+        }
+        Ok(())
+    }
+
+    fn remind(&mut self, number: String) -> wasmtime::Result<()> {
+        if self.may("telephony") && is_number(&number) {
+            self.ask_phone(PhoneAsk::Remind(number));
+        }
+        Ok(())
     }
 }
 
@@ -152,53 +204,59 @@ impl messaging::Host for AppState {
 
     fn reading(&mut self, number: String) -> wasmtime::Result<()> {
         if self.may("messaging") {
+            self.phone.unread.retain(|unread| *unread != number);
             self.ask_phone(PhoneAsk::Reading(number));
         }
         Ok(())
     }
-}
 
-impl contacts::Host for AppState {
-    fn list(&mut self) -> wasmtime::Result<Vec<contacts::Contact>> {
-        if !self.may("contacts") {
-            return Ok(Vec::new());
-        }
-        let mut listed: Vec<contacts::Contact> = self
-            .phone
-            .contacts
-            .iter()
-            .map(|ContactRecord { name, number }| contacts::Contact {
-                name: name.clone(),
-                number: number.clone(),
-            })
-            .collect();
-        listed.sort_by_key(|contact| contact.name.to_lowercase());
-        Ok(listed)
+    fn unread(&mut self) -> wasmtime::Result<Vec<String>> {
+        Ok(if self.may("messaging") { self.phone.unread.clone() } else { Vec::new() })
     }
 
-    fn save(&mut self, name: String, number: String) -> wasmtime::Result<()> {
-        let name = name.trim().to_owned();
-        let room = self.phone.contacts.len() < MAX_CONTACTS;
-        if !self.may("contacts") || !is_number(&number) || name.is_empty() || name.len() > MAX_NAME
-        {
-            return Ok(());
+    fn seen(&mut self, number: String) -> wasmtime::Result<()> {
+        if self.may("messaging") {
+            self.phone.unread.retain(|unread| *unread != number);
+            self.ask_phone(PhoneAsk::Seen(number));
         }
-        let contact = ContactRecord { name, number };
-        match self.phone.contacts.iter_mut().find(|kept| kept.number == contact.number) {
-            Some(kept) => kept.name.clone_from(&contact.name),
-            None if room => self.phone.contacts.push(contact.clone()),
-            None => return Ok(()),
-        }
-        self.ask_phone(PhoneAsk::SaveContact(contact));
         Ok(())
     }
 
-    fn remove(&mut self, number: String) -> wasmtime::Result<()> {
-        if self.may("contacts") && self.phone.contacts.iter().any(|kept| kept.number == number) {
-            self.phone.contacts.retain(|kept| kept.number != number);
-            self.ask_phone(PhoneAsk::RemoveContact(number));
+    fn remove(&mut self, message: messaging::DatedMessage) -> wasmtime::Result<()> {
+        let messaging::DatedMessage { number, text, incoming, at_millis } = message;
+        let message = MessageRecord { number, text, incoming, at_millis };
+        if self.may("messaging") && self.phone.forget_message(&message) {
+            self.ask_phone(PhoneAsk::RemoveMessage(message));
         }
         Ok(())
+    }
+
+    fn forget(&mut self, number: String) -> wasmtime::Result<()> {
+        if self.may("messaging") {
+            self.phone.messages.retain(|message| message.number != number);
+            self.phone.unread.retain(|unread| *unread != number);
+            self.ask_phone(PhoneAsk::ForgetMessages(number));
+        }
+        Ok(())
+    }
+
+    fn muted(&mut self) -> wasmtime::Result<Vec<String>> {
+        Ok(if self.may("messaging") { self.phone.muted.clone() } else { Vec::new() })
+    }
+
+    fn mute(&mut self, number: String, on: bool) -> wasmtime::Result<()> {
+        if self.may("messaging") && is_number(&number) {
+            self.phone.muted.retain(|kept| *kept != number);
+            if on {
+                self.phone.muted.push(number.clone());
+            }
+            self.ask_phone(PhoneAsk::Mute { number, on });
+        }
+        Ok(())
+    }
+
+    fn guarded(&mut self) -> wasmtime::Result<bool> {
+        Ok(self.phone.guarded)
     }
 }
 
@@ -232,30 +290,68 @@ pub(crate) mod tests {
         AppState::new(storage, fetches, context, needs, wasmtime::StoreLimits::default())
     }
 
-    fn names(state: &mut AppState) -> Vec<String> {
-        let listed = contacts::Host::list(state).unwrap();
-        listed.into_iter().map(|contact| format!("{} {}", contact.name, contact.number)).collect()
+    fn message(number: &str, at_millis: i64) -> MessageRecord {
+        let (number, text) = (number.to_owned(), "Salom".to_owned());
+        MessageRecord { number, text, incoming: true, at_millis }
     }
 
     #[test]
-    fn contacts_are_saved_renamed_and_removed_and_asked_of_the_phone() {
-        let mut app = state(&["contacts"]);
-        let save = |app: &mut AppState, name: &str, number: &str| {
-            contacts::Host::save(app, name.to_owned(), number.to_owned()).unwrap();
+    fn a_message_a_conversation_and_calls_are_taken_away() {
+        let mut app = state(&["messaging", "telephony"]);
+        let (one, two) = ("+998901111111", "+998902222222");
+        app.phone.messages = vec![message(one, 0), message(one, 0), message(two, 5)];
+        let call = CallRecord {
+            number: one.to_owned(),
+            incoming: true,
+            answered: false,
+            at_millis: 1,
+            seconds: 0,
         };
-        save(&mut app, "Zarina", "+998901111111");
-        save(&mut app, "aziz", "+998902222222");
-        save(&mut app, "Nobody", "not a number");
-        assert_eq!(names(&mut app), ["aziz +998902222222", "Zarina +998901111111"]);
-        save(&mut app, " Aziz ", "+998902222222");
-        contacts::Host::remove(&mut app, "+998901111111".to_owned()).unwrap();
-        assert_eq!(names(&mut app), ["Aziz +998902222222"]);
-        let asked = std::mem::take(&mut app.requests.phone);
-        assert_eq!(asked.len(), 4, "{asked:?}");
-        assert_eq!(asked[3], PhoneAsk::RemoveContact("+998901111111".to_owned()));
-        let mut stranger = state(&[]);
-        save(&mut stranger, "Zarina", "+998901111111");
-        assert!(names(&mut stranger).is_empty() && stranger.requests.phone.is_empty());
+        app.phone.calls = vec![call.clone(), CallRecord { number: two.to_owned(), ..call }];
+        let dated = messaging::DatedMessage {
+            number: one.to_owned(),
+            text: "Salom".to_owned(),
+            incoming: true,
+            at_millis: 0,
+        };
+        messaging::Host::remove(&mut app, dated).unwrap();
+        assert_eq!(app.phone.messages.len(), 2, "one of two alike");
+        messaging::Host::forget(&mut app, one.to_owned()).unwrap();
+        assert_eq!(app.phone.messages, [message(two, 5)]);
+        telephony::Host::forget(&mut app, one.to_owned()).unwrap();
+        assert_eq!(app.phone.calls.len(), 1);
+        assert_eq!(app.requests.phone.len(), 3);
+        let mut stranger = state(&["contacts"]);
+        stranger.phone.messages = vec![message(one, 0)];
+        messaging::Host::forget(&mut stranger, one.to_owned()).unwrap();
+        telephony::Host::remind(&mut stranger, one.to_owned()).unwrap();
+        assert!(stranger.phone.messages.len() == 1 && stranger.requests.phone.is_empty());
+    }
+
+    #[test]
+    fn a_conversation_read_is_unread_no_more() {
+        let mut app = state(&["messaging"]);
+        let numbers = ["+998901111111", "+998902222222", "+998901111111", "+998903333333"];
+        app.phone.unread = numbers.map(str::to_owned).to_vec();
+        messaging::Host::reading(&mut app, numbers[0].to_owned()).unwrap();
+        assert_eq!(messaging::Host::unread(&mut app).unwrap(), [numbers[1], numbers[3]]);
+        messaging::Host::seen(&mut app, numbers[1].to_owned()).unwrap();
+        assert_eq!(messaging::Host::unread(&mut app).unwrap(), [numbers[3]]);
+        assert_eq!(app.requests.phone[1], PhoneAsk::Seen(numbers[1].to_owned()));
+        let mut stranger = state(&["contacts"]);
+        stranger.phone.unread = vec![numbers[0].to_owned()];
+        assert_eq!(messaging::Host::unread(&mut stranger).unwrap().len(), 0);
+    }
+
+    #[test]
+    fn a_conversation_is_muted_and_heard_again() {
+        let mut app = state(&["messaging"]);
+        let number = "+998901111111".to_owned();
+        messaging::Host::mute(&mut app, number.clone(), true).unwrap();
+        assert_eq!(messaging::Host::muted(&mut app).unwrap(), ["+998901111111"]);
+        messaging::Host::mute(&mut app, number.clone(), false).unwrap();
+        assert_eq!(messaging::Host::muted(&mut app).unwrap(), Vec::<String>::new());
+        assert_eq!(app.requests.phone[1], PhoneAsk::Mute { number, on: false });
     }
 
     #[test]

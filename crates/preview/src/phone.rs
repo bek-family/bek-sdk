@@ -2,22 +2,33 @@
 //! contacts, read from a JSON file (`--phone`), and its place, given by
 //! hand (`--place`). What an app asks of them happens in the preview's own
 //! copy, and is logged: a dial says the number, a message sent is added to
-//! the messages, a contact saved or removed is so.
+//! the messages, a contact saved or removed is so. Of a contact all but the
+//! name and the number may be left out, as may any of the lists; a picture
+//! is the path of a file from the JSON's folder.
 //!
 //! ```json
 //! {
-//!   "contacts": [{ "name": "Aziza", "number": "+998901234567" }],
+//!   "contacts": [{ "name": "Aziza", "number": "+998901234567",
+//!                  "full_name": "Aziza Karimova", "email": "aziza@example.com",
+//!                  "kin": "family", "favourite": true, "emergency": true,
+//!                  "ringtone": "dawn", "picture": "aziza.jpg" }],
 //!   "calls": [{ "number": "+998901234567", "incoming": true, "answered": false,
 //!               "at_millis": 1794294000000, "seconds": 0 }],
 //!   "messages": [{ "number": "+998901234567", "text": "Salom", "incoming": true,
-//!                  "at_millis": 1794294000000 }]
+//!                  "at_millis": 1794294000000 }],
+//!   "blocked": ["+998935551234"], "muted": ["+998935551122"],
+//!   "unread": ["+998901234567"],
+//!   "parents": [{ "name": "Onam", "number": "+998901111111" }],
+//!   "guarded": true
 //! }
 //! ```
 
 use std::fs;
 use std::path::Path;
 
-use apphost::{CallRecord, ContactRecord, MessageRecord, PhoneAsk, PhoneView};
+use apphost::{
+    CallRecord, ContactRecord, Kin, MessageRecord, ParentRecord, PhoneAsk, PhoneView, Picture,
+};
 use serde::Deserialize;
 
 /// The file `--phone` names, as it is written.
@@ -30,11 +41,87 @@ struct Written {
     calls: Vec<Call>,
     #[serde(default)]
     messages: Vec<Message>,
+    #[serde(default)]
+    blocked: Vec<String>,
+    #[serde(default)]
+    muted: Vec<String>,
+    #[serde(default)]
+    unread: Vec<String>,
+    #[serde(default)]
+    parents: Vec<Parent>,
+    #[serde(default = "guarded")]
+    guarded: bool,
+}
+
+/// A stranger's links stay shut, as on a new phone.
+const fn guarded() -> bool {
+    true
 }
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Contact {
+    name: String,
+    number: String,
+    #[serde(default)]
+    full_name: String,
+    #[serde(default)]
+    email: String,
+    #[serde(default)]
+    kin: Relation,
+    #[serde(default)]
+    favourite: bool,
+    #[serde(default)]
+    emergency: bool,
+    #[serde(default)]
+    ringtone: String,
+    picture: Option<String>,
+}
+
+impl Contact {
+    /// The contact as the phone has it, its picture a file of `folder`.
+    fn kept(self, folder: &Path) -> Result<ContactRecord, String> {
+        Ok(ContactRecord {
+            picture: self.picture.map(|name| picture(&folder.join(name))).transpose()?,
+            name: self.name,
+            number: self.number,
+            full_name: self.full_name,
+            email: self.email,
+            kin: self.kin.into(),
+            favourite: self.favourite,
+            emergency: self.emergency,
+            ringtone: self.ringtone,
+        })
+    }
+}
+
+/// Who a contact is, as the file says it.
+#[derive(Clone, Copy, Default, Deserialize)]
+#[serde(rename_all = "lowercase")]
+enum Relation {
+    #[default]
+    None,
+    Family,
+    Friend,
+    Classmate,
+    Teacher,
+}
+
+impl From<Relation> for Kin {
+    fn from(relation: Relation) -> Self {
+        match relation {
+            Relation::None => Kin::None,
+            Relation::Family => Kin::Family,
+            Relation::Friend => Kin::Friend,
+            Relation::Classmate => Kin::Classmate,
+            Relation::Teacher => Kin::Teacher,
+        }
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Parent {
     name: String,
     number: String,
 }
@@ -64,6 +151,12 @@ struct Message {
     at_millis: i64,
 }
 
+/// The picture in the file at `path`, as the phone keeps a contact's.
+fn picture(path: &Path) -> Result<Picture, String> {
+    let bytes = fs::read(path).map_err(|error| format!("{}: {error}", path.display()))?;
+    Picture::of(bytes).ok_or_else(|| format!("{}: not a contact's picture", path.display()))
+}
+
 /// The phone as the file at `path` has it (none when no file is named),
 /// at `place`.
 ///
@@ -73,16 +166,23 @@ struct Message {
 /// shows.
 pub fn read(path: Option<&Path>, place: Option<(f64, f64)>) -> Result<PhoneView, String> {
     let Some(path) = path else {
-        return Ok(PhoneView { place, ..PhoneView::default() });
+        return Ok(PhoneView { place, guarded: guarded(), ..PhoneView::default() });
     };
     let text = fs::read_to_string(path).map_err(|error| format!("{}: {error}", path.display()))?;
     let written: Written =
         serde_json::from_str(&text).map_err(|error| format!("{}: {error}", path.display()))?;
-    let contacts = written.contacts.into_iter();
+    let folder = path.parent().unwrap_or(Path::new(""));
+    let contacts = written.contacts.into_iter().map(|contact| contact.kept(folder));
     let calls = written.calls.into_iter();
     let messages = written.messages.into_iter();
+    let parents = written.parents.into_iter();
     Ok(PhoneView {
-        contacts: contacts.map(|Contact { name, number }| ContactRecord { name, number }).collect(),
+        contacts: contacts.collect::<Result<_, _>>()?,
+        blocked: written.blocked,
+        muted: written.muted,
+        unread: written.unread,
+        parents: parents.map(|Parent { name, number }| ParentRecord { name, number }).collect(),
+        guarded: written.guarded,
         calls: calls
             .map(|Call { number, incoming, answered, at_millis, seconds }| CallRecord {
                 number,
@@ -118,30 +218,107 @@ pub fn place(text: &str) -> Option<(f64, f64)> {
 pub fn answer(phone: &mut PhoneView, ask: PhoneAsk, now: i64) -> String {
     match ask {
         PhoneAsk::Dial(number) => format!("telephony: dial {number} (the preview calls no one)"),
+        PhoneAsk::Remind(number) => format!("telephony: reminds of {number}"),
+        PhoneAsk::ForgetCalls(number) => {
+            phone.calls.retain(|call| call.number != number);
+            format!("telephony: forgot the calls with {number}")
+        }
         PhoneAsk::Send { number, text } => {
             let said = format!("messaging: sent {number}: {text}");
             phone.messages.push(MessageRecord { number, text, incoming: false, at_millis: now });
             said
         }
-        PhoneAsk::SaveContact(contact) => {
-            let said = format!("contacts: saved {} {}", contact.name, contact.number);
-            match phone.contacts.iter_mut().find(|kept| kept.number == contact.number) {
-                Some(kept) => kept.name = contact.name,
-                None => phone.contacts.push(contact),
-            }
-            said
+        PhoneAsk::Reading(number) => {
+            phone.unread.retain(|unread| *unread != number);
+            format!("messaging: reading {number:?}")
         }
-        PhoneAsk::Reading(number) => format!("messaging: reading {number:?}"),
+        PhoneAsk::Seen(number) => {
+            phone.unread.retain(|unread| *unread != number);
+            format!("messaging: seen {number}")
+        }
+        PhoneAsk::RemoveMessage(message) => {
+            phone.forget_message(&message);
+            format!("messaging: removed a message with {}", message.number)
+        }
+        PhoneAsk::ForgetMessages(number) => {
+            phone.messages.retain(|message| message.number != number);
+            phone.unread.retain(|unread| *unread != number);
+            format!("messaging: forgot the messages with {number}")
+        }
+        PhoneAsk::Mute { number, on } => {
+            turn(&mut phone.muted, &number, on);
+            format!("messaging: muted {number}: {on}")
+        }
+        ask => answer_of_people(phone, ask),
+    }
+}
+
+/// The same, asked of the contacts.
+fn answer_of_people(phone: &mut PhoneView, ask: PhoneAsk) -> String {
+    match ask {
+        PhoneAsk::TryRingtone(name) => format!("contacts: the ringtone {name} heard"),
+        PhoneAsk::SaveContact(contact) => save(phone, contact),
         PhoneAsk::RemoveContact(number) => {
             phone.contacts.retain(|kept| kept.number != number);
             format!("contacts: removed {number}")
         }
+        PhoneAsk::SetPicture { number, picture } => set_picture(phone, &number, picture),
+        PhoneAsk::Block { number, on } => {
+            turn(&mut phone.blocked, &number, on);
+            format!("contacts: blocked {number}: {on}")
+        }
+        _ => String::new(),
+    }
+}
+
+/// `contact` kept: a new one, or its number's as it is now.
+fn save(phone: &mut PhoneView, contact: ContactRecord) -> String {
+    let said = format!("contacts: saved {} {}", contact.name, contact.number);
+    match phone.contacts.iter_mut().find(|kept| kept.number == contact.number) {
+        Some(kept) => *kept = contact,
+        None => phone.contacts.push(contact),
+    }
+    said
+}
+
+/// `picture` kept as that of the contact of `number`.
+fn set_picture(phone: &mut PhoneView, number: &str, picture: Option<Picture>) -> String {
+    let said = format!("contacts: picture of {number}: {picture:?}");
+    if let Some(kept) = phone.contacts.iter_mut().find(|kept| kept.number == number) {
+        kept.picture = picture;
+    }
+    said
+}
+
+/// `number` among `numbers`, once, or not.
+fn turn(numbers: &mut Vec<String>, number: &str, on: bool) {
+    numbers.retain(|kept| kept != number);
+    if on {
+        numbers.push(number.to_owned());
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_contact_is_read_with_all_the_file_says_of_them() {
+        let folder = std::env::temp_dir().join(format!("bek-preview-cards-{}", std::process::id()));
+        fs::create_dir_all(&folder).unwrap();
+        let path = folder.join("phone.json");
+        let written = r#"{"contacts": [{"name": "Onam", "number": "+998901111111",
+            "full_name": "Dilnoza Karimova", "kin": "family", "favourite": true}],
+            "parents": [{"name": "Onam", "number": "+998901111111"}], "guarded": false}"#;
+        fs::write(&path, written).unwrap();
+        let phone = read(Some(&path), None).unwrap();
+        let mother = &phone.contacts[0];
+        assert_eq!((mother.kin, mother.favourite, mother.emergency), (Kin::Family, true, false));
+        assert_eq!((phone.parents.len(), phone.guarded), (1, false));
+        let without = r#"{"contacts": [{"name": "A", "number": "1", "picture": "none.jpg"}]}"#;
+        fs::write(&path, without).unwrap();
+        assert!(read(Some(&path), None).unwrap_err().contains("none.jpg"));
+    }
 
     #[test]
     fn a_phone_is_read_and_answers_what_an_app_asks() {
@@ -159,6 +336,14 @@ mod tests {
         answer(&mut phone, PhoneAsk::RemoveContact("+998901234567".to_owned()), 5);
         assert_eq!(phone.contacts, []);
         assert!(place("91,0").is_none() && place("x").is_none());
+        answer(&mut phone, PhoneAsk::ForgetMessages("+1".to_owned()), 5);
+        assert_eq!(phone.messages.len(), 1);
+        let block = |on| PhoneAsk::Block { number: "+1".to_owned(), on };
+        answer(&mut phone, block(true), 5);
+        answer(&mut phone, block(true), 5);
+        assert_eq!(phone.blocked, ["+1"]);
+        answer(&mut phone, block(false), 5);
+        assert!(phone.blocked.is_empty() && phone.guarded);
         fs::write(&path, r#"{"friends": []}"#).unwrap();
         assert!(read(Some(&path), None).is_err());
     }

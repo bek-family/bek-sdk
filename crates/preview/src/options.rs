@@ -15,7 +15,7 @@ options:
   --port <n>          the page's port on 127.0.0.1 (7300)
   --manifest <file>   the app's manifest.toml (else its package's own, else the one above it)
   --data <folder>     where the app keeps its store (else one in the temporary folder)
-  --size <WxH>        the page's size (360x716: a phone's, without its bars)
+  --size <WxH>        the page's size (402x800: a phone's, without its bars)
   --dark              the dark theme
   --locale <tag>      the phone's language (en-US)
   --text-size <n>     the text's size, in percent (100), as a phone's font size setting
@@ -29,7 +29,7 @@ options:
   --tree              shot: the page's nodes printed after the steps
 
 steps (shot):
-  tap:X,Y   scroll:X,Y,DX,DY   drag:X,Y,DX,DY   release   back   type:TEXT
+  tap:X,Y   hold:X,Y   scroll:X,Y,DX,DY   drag:X,Y,DX,DY   release   back   type:TEXT
   key:enter|backspace   wait:MS";
 
 /// The port the page is on when none is named.
@@ -156,7 +156,7 @@ fn described(read: &mut Read, option: &str, value: &str) -> Result<(), String> {
     match option {
         "--size" => {
             (read.settings.width, read.settings.height) =
-                settings::size(value).ok_or(format!("{value}: a size is like 360x716"))?;
+                settings::size(value).ok_or(format!("{value}: a size is like 402x800"))?;
         }
         "--density" => {
             let density = value.parse().ok().filter(|density| (50..=500).contains(density));
@@ -176,8 +176,9 @@ fn described(read: &mut Read, option: &str, value: &str) -> Result<(), String> {
     Ok(())
 }
 
-/// A step: `tap:X,Y`, `scroll:X,Y,DX,DY`, `drag:X,Y,DX,DY` (a finger
-/// moved), `release` (lifted), `back`, `type:TEXT`, `key:K` or `wait:MS`.
+/// A step: `tap:X,Y`, `hold:X,Y`, `scroll:X,Y,DX,DY`, `drag:X,Y,DX,DY` (a
+/// finger moved), `release` (lifted), `back`, `type:TEXT`, `key:K` or
+/// `wait:MS`.
 fn step(text: &str) -> Result<Step, String> {
     let (word, rest) = text.split_once(':').unwrap_or((text, ""));
     let numbers = || -> Result<Vec<f32>, String> {
@@ -188,6 +189,7 @@ fn step(text: &str) -> Result<Step, String> {
     };
     let action = match (word, numbers().as_deref()) {
         ("tap", Ok(&[x, y])) => Action::Tap { x, y },
+        ("hold", Ok(&[x, y])) => Action::Hold { x, y },
         ("scroll", Ok(&[x, y, dx, dy])) => Action::Scroll { x, y, dx, dy },
         ("drag", Ok(&[x, y, dx, dy])) => Action::Drag { x, y, dx, dy },
         ("release", _) if rest.is_empty() => Action::Release,
@@ -225,7 +227,8 @@ mod tests {
 
     #[test]
     fn a_shot_has_its_steps_in_order_and_time_standing_still() {
-        let line = "shot app.wasm out.png --size 360x740 tap:10,20 wait:50 type:hi key:enter back";
+        let line = "shot app.wasm out.png --size 360x740 tap:10,20 hold:10,20 wait:50 type:hi \
+                    key:enter back";
         let Ok(Command::Shot { app, out, steps, tree }) = parsed(line) else {
             panic!("shot");
         };
@@ -236,6 +239,7 @@ mod tests {
             steps,
             [
                 Step::Act(Action::Tap { x: 10.0, y: 20.0 }),
+                Step::Act(Action::Hold { x: 10.0, y: 20.0 }),
                 Step::Wait(Duration::from_millis(50)),
                 Step::Act(Action::Type("hi".to_owned())),
                 Step::Act(Action::Key(Key::Enter)),
