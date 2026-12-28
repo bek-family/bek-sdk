@@ -2,8 +2,6 @@
 //! something like speech at a pitch of their own, by which the other knows
 //! them.
 
-pub mod relay;
-
 use std::f32::consts::{PI, TAU};
 use std::sync::Arc;
 use std::thread::sleep;
@@ -45,7 +43,7 @@ impl Speaker {
     }
 
     /// 20 ms of what they say, given to the line, and of what they hear.
-    fn speak(&mut self) {
+    pub fn speak(&mut self) {
         let voice = self.line.voice();
         let samples = self.said..self.said + FRAME;
         let said: Vec<i16> = samples.map(|at| speech(at, self.pitch)).collect();

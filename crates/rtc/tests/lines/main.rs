@@ -1,14 +1,16 @@
 //! Two lines to one another, on this computer alone.
 
-mod common;
+mod browser;
+mod relay;
+mod speaker;
 
 use std::sync::atomic::Ordering;
 use std::thread::sleep;
 use std::time::{Duration, Instant};
 
 use bek_rtc::{Event, Line, Net, RATE, Servers, State};
-use common::relay::Relay;
-use common::{Speaker, assert_heard, both_heard, call, net, trusting};
+use relay::Relay;
+use speaker::{Speaker, assert_heard, both_heard, call, net, trusting};
 
 #[test]
 fn two_lines_find_one_another_and_carry_both_voices() {

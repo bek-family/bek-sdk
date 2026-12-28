@@ -1,0 +1,73 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>A call's other end</title>
+<script>
+// A call from a browser's side: a tone in syllables is said, no microphone
+// opened, and what is heard is told by its pitch.
+const role = new URLSearchParams(location.search).get("role");
+const PITCH = 520;
+
+const say = (kind, text) => fetch("/say", { method: "POST", body: kind + "\n" + text });
+
+function spoken(audio) {
+  const voice = new OscillatorNode(audio, { frequency: PITCH });
+  const syllables = new OscillatorNode(audio, { frequency: 3 });
+  const loudness = new GainNode(audio, { gain: 0.3 });
+  const out = audio.createMediaStreamDestination();
+  syllables.connect(new GainNode(audio, { gain: 0.3 })).connect(loudness.gain);
+  voice.connect(loudness).connect(out);
+  voice.start();
+  syllables.start();
+  return out.stream;
+}
+
+function listen(audio, stream) {
+  // Chrome gives a far stream's sound only once an element plays it.
+  const player = new Audio();
+  player.muted = true;
+  player.srcObject = stream;
+  player.play();
+  const heard = new AnalyserNode(audio, { fftSize: 8192 });
+  audio.createMediaStreamSource(stream).connect(heard);
+  const levels = new Float32Array(heard.frequencyBinCount);
+  setInterval(() => {
+    heard.getFloatFrequencyData(levels);
+    const top = levels.indexOf(Math.max(...levels));
+    if (levels[top] > -50) {
+      say("heard", String(Math.round((top * audio.sampleRate) / heard.fftSize)));
+    }
+  }, 200);
+}
+
+async function run() {
+  const audio = new AudioContext({ sampleRate: 48000 });
+  const line = new RTCPeerConnection({ bundlePolicy: "max-bundle", rtcpMuxPolicy: "require" });
+  const stream = spoken(audio);
+  line.addTrack(stream.getAudioTracks()[0], stream);
+  line.ontrack = (event) => event.track.kind === "audio" && listen(audio, new MediaStream([event.track]));
+  line.onicecandidate = (event) => event.candidate?.candidate && say("candidate", event.candidate.candidate);
+  line.onconnectionstatechange = () => say("state", line.connectionState);
+  if (role === "offer") {
+    line.addTransceiver("video");
+    await line.setLocalDescription();
+    await say("description", line.localDescription.sdp);
+  }
+  for (;;) {
+    const told = await (await fetch("/hear")).text();
+    const text = told.slice(told.indexOf("\n") + 1);
+    if (told.startsWith("description")) {
+      await line.setRemoteDescription({ type: role === "offer" ? "answer" : "offer", sdp: text });
+      if (role === "answer") {
+        await line.setLocalDescription();
+        await say("description", line.localDescription.sdp);
+      }
+    } else if (told.startsWith("candidate")) {
+      await line.addIceCandidate({ candidate: text, sdpMid: "0", sdpMLineIndex: 0 });
+    } else {
+      await new Promise((done) => setTimeout(done, 50));
+    }
+  }
+}
+
+run().catch((error) => say("error", String(error)));
+</script>
