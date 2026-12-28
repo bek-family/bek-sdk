@@ -167,7 +167,9 @@ pub fn step<A: App>() {
             let (target, current) = (event.target, event.current);
             let place = match event.kind.as_str() {
                 "click" => Some(format!("{} {}", event.x, event.y)),
-                "point" | "hold" => Some(format!("{} {} {}", event.value, event.x, event.y)),
+                "point" | "hold" | "finger" | "pinch" => {
+                    Some(format!("{} {} {}", event.value, event.x, event.y))
+                }
                 _ => None,
             };
             let value = place.as_deref().unwrap_or(&event.value);

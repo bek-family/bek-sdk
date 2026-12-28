@@ -38,8 +38,8 @@ options:
   --tree              shot: the page's nodes printed after the steps
 
 steps (shot):
-  tap:X,Y   hold:X,Y   scroll:X,Y,DX,DY   drag:X,Y,DX,DY   release   back   type:TEXT
-  key:enter|backspace   wait:MS";
+  tap:X,Y   hold:X,Y   scroll:X,Y,DX,DY   press:X,Y   drag:X,Y,DX,DY   release
+  pinch:X,Y,SCALE   back   type:TEXT   key:enter|backspace   wait:MS";
 
 /// The port the page is on when none is named.
 const DEFAULT_PORT: u16 = 7300;
@@ -227,9 +227,10 @@ fn described(read: &mut Read, option: &str, value: &str) -> Result<(), String> {
     Ok(())
 }
 
-/// A step: `tap:X,Y`, `hold:X,Y`, `scroll:X,Y,DX,DY`, `drag:X,Y,DX,DY` (a
-/// finger moved), `release` (lifted), `back`, `type:TEXT`, `key:K` or
-/// `wait:MS`.
+/// A step: `tap:X,Y`, `hold:X,Y`, `scroll:X,Y,DX,DY`, `press:X,Y` (a finger
+/// put down and kept), `drag:X,Y,DX,DY` (moved), `release` (lifted),
+/// `pinch:X,Y,SCALE` (two fingers about a place, moved to so many times as
+/// far apart), `back`, `type:TEXT`, `key:K` or `wait:MS`.
 fn step(text: &str) -> Result<Step, String> {
     let (word, rest) = text.split_once(':').unwrap_or((text, ""));
     let numbers = || -> Result<Vec<f32>, String> {
@@ -243,6 +244,8 @@ fn step(text: &str) -> Result<Step, String> {
         ("hold", Ok(&[x, y])) => Action::Hold { x, y },
         ("scroll", Ok(&[x, y, dx, dy])) => Action::Scroll { x, y, dx, dy },
         ("drag", Ok(&[x, y, dx, dy])) => Action::Drag { x, y, dx, dy },
+        ("press", Ok(&[x, y])) => Action::Press { x, y },
+        ("pinch", Ok(&[x, y, scale])) if scale > 0.0 => Action::Pinch { x, y, scale },
         ("release", _) if rest.is_empty() => Action::Release,
         ("back", _) if rest.is_empty() => Action::Back,
         ("type", _) => Action::Type(rest.to_owned()),
@@ -312,6 +315,21 @@ mod tests {
     }
 
     #[test]
+    fn a_finger_is_put_down_moved_and_lifted_and_two_are_moved_apart() {
+        let shot = parsed("shot app.wasm out.png press:1,2 drag:3,4,2,2 release pinch:5,6,1.5");
+        let Ok(Command::Shot { steps, .. }) = shot else {
+            panic!("a shot");
+        };
+        let actions = [
+            Action::Press { x: 1.0, y: 2.0 },
+            Action::Drag { x: 3.0, y: 4.0, dx: 2.0, dy: 2.0 },
+            Action::Release,
+            Action::Pinch { x: 5.0, y: 6.0, scale: 1.5 },
+        ];
+        assert_eq!(steps, actions.map(Step::Act));
+    }
+
+    #[test]
     fn what_is_not_understood_is_refused_with_why() {
         assert!(parsed("").is_err());
         assert!(parsed("a.wasm b.wasm").is_err());
@@ -319,6 +337,7 @@ mod tests {
         assert!(parsed("app.wasm --colour red").is_err());
         assert!(parsed("app.wasm --fonts /no/such/folder").is_err());
         assert!(parsed("shot app.wasm out.png tap:1").is_err());
+        assert!(parsed("shot app.wasm out.png pinch:1,2,0").is_err());
         assert!(parsed("shot app.wasm").is_err());
     }
 }

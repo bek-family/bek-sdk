@@ -176,7 +176,9 @@ fn action(request: &Request, current: impl FnOnce() -> Settings) -> Result<Actio
         "/api/drag" => {
             Action::Drag { x: number("x")?, y: number("y")?, dx: number("dx")?, dy: number("dy")? }
         }
+        "/api/press" => Action::Press { x: number("x")?, y: number("y")? },
         "/api/release" => Action::Release,
+        "/api/pinch" => Action::Pinch { x: number("x")?, y: number("y")?, scale: number("scale")? },
         "/api/back" => Action::Back,
         "/api/type" => Action::Type(String::from_utf8_lossy(&request.body).into_owned()),
         "/api/key" => Action::Key(match request.query("name") {

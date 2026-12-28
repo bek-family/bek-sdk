@@ -62,7 +62,7 @@ pub use layout::{
     text, tile, title,
 };
 pub use list::{ListTile, avatar, badge, check, empty, option};
-pub use node::{Handler, Node, Seen, Swipe};
+pub use node::{Handler, Node, Pinch, Seen, Swipe};
 pub use overlays::{app_bar, dialog, fab, nav_bar, nav_item, sheet, snackbar};
 pub use parts::{
     Soft, act, action, acts, alert, asking_sheet, foot, hero, note, soft_tile, tag, titled_sheet,

@@ -31,6 +31,8 @@ const PATIENCE: Duration = Duration::from_secs(10);
 /// as it is told what shows of it.
 const SHOWINGS: usize = 8;
 /// The color under a page that paints none: the phone's, in each theme.
+/// How far apart two fingers are put down for a pinch, in the page's pixels.
+const FINGERS_APART: f32 = 100.0;
 const LIGHT_BASE: Color = Color::WHITE;
 const DARK_BASE: Color = Color::BLACK;
 
@@ -63,8 +65,21 @@ pub enum Action {
         dx: f32,
         dy: f32,
     },
+    /// A finger put down at a place on the page and kept there: what
+    /// listens for a finger has it until `Release`, through every `Drag`.
+    Press {
+        x: f32,
+        y: f32,
+    },
     /// The finger lifted after moving: what it swiped far enough swiped.
     Release,
+    /// Two fingers put down about a place on the page, moved until they are
+    /// `scale` times as far apart, and lifted.
+    Pinch {
+        x: f32,
+        y: f32,
+        scale: f32,
+    },
     /// The phone's Back.
     Back,
     /// Text typed at the end of the field in focus.
@@ -153,6 +168,8 @@ pub struct Session {
     watch: Watch,
     /// What the finger moving on the page does.
     drag: page::Drag,
+    /// Where on the page a finger was put down or moved to last.
+    finger: (f32, f32),
     /// What was drawn last, to draw only what changed.
     drawn: page::Drawn,
     /// Its sound and its video.
@@ -189,6 +206,7 @@ impl Session {
             timing: Timing::default(),
             watch,
             drag: page::Drag::default(),
+            finger: (0.0, 0.0),
             drawn: page::Drawn::default(),
             media: Media::default(),
             recorder: Recorder::default(),
@@ -204,12 +222,20 @@ impl Session {
             Action::Tap { x, y } => self.on_page(|page| page.tap((x, y))),
             Action::Hold { x, y } => self.on_page(|page| page.hold((x, y))),
             Action::Scroll { x, y, dx, dy } => self.on_page(|page| page.scroll((x, y), (dx, dy))),
-            Action::Drag { x, y, dx, dy } => self.on_page(|page| page.drag((x, y), (dx, dy))),
+            Action::Drag { x, y, dx, dy } => {
+                self.finger = (x, y);
+                self.on_page(|page| page.drag((x, y), (dx, dy)));
+            }
+            Action::Press { x, y } => {
+                self.finger = (x, y);
+                self.on_page(|page| page.press((x, y)));
+            }
             Action::Release => {
                 if let Some(app) = &mut self.app {
                     self.drag.released(app.page().0);
                 }
             }
+            Action::Pinch { x, y, scale } => self.on_page(|page| page.pinch((x, y), scale)),
             Action::Back => self.back(),
             Action::Type(text) => self.on_page(|page| page.type_text(&text)),
             Action::Key(key) => self.on_page(|page| page.key(key)),
@@ -295,6 +321,18 @@ impl Session {
         &self.origin.identity
     }
 
+    /// Where on the page a finger was put down or moved to last.
+    #[must_use]
+    pub fn finger(&self) -> (f32, f32) {
+        self.finger
+    }
+
+    /// Whether something of the page has the finger put down on it.
+    #[must_use]
+    pub fn has_finger(&self) -> bool {
+        self.drag.has_finger()
+    }
+
     /// Why the app is not running; `None` while it runs.
     #[must_use]
     pub fn failure(&self) -> Option<&str> {
@@ -336,6 +374,7 @@ impl Session {
 
     fn start(&mut self) {
         self.app = None;
+        self.drag = page::Drag::default();
         self.failure = None;
         self.recorder = Recorder::default();
         self.recorder.still = self.settings.context().fixed_millis.is_some();
@@ -582,8 +621,14 @@ struct OnPage<'a> {
 }
 
 impl OnPage<'_> {
+    /// A finger put down and lifted: a tap, but for what has the finger.
     fn tap(&mut self, at: (f32, f32)) {
-        page::tap(self.app.page().0, self.viewport, self.fonts, at);
+        self.press(at);
+        if self.drag.has_finger() {
+            self.release();
+        } else {
+            page::tap(self.app.page().0, self.viewport, self.fonts, at);
+        }
     }
 
     /// Held on what listens for no hold, a finger taps as it is lifted.
@@ -591,6 +636,24 @@ impl OnPage<'_> {
         if !page::hold(self.app.page().0, self.viewport, self.fonts, at) {
             self.tap(at);
         }
+    }
+
+    fn press(&mut self, at: (f32, f32)) {
+        self.drag.put(self.app.page().0, self.viewport, self.fonts, at);
+    }
+
+    fn release(&mut self) {
+        self.drag.released(self.app.page().0);
+    }
+
+    fn pinch(&mut self, (x, y): (f32, f32), scale: f32) {
+        for apart in [1.0, scale].map(|scale| FINGERS_APART * scale / 2.0) {
+            let fingers = [(x, y - apart), (x, y + apart)];
+            if !self.drag.pinched(self.app.page().0, self.viewport, self.fonts, fingers) {
+                return;
+            }
+        }
+        self.release();
     }
 
     fn scroll(&mut self, at: (f32, f32), by: (f32, f32)) {

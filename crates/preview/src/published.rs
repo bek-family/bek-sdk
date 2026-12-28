@@ -26,6 +26,8 @@ struct State<'a> {
     running: bool,
     /// Why the app is not running, when it is not.
     error: Option<&'a str>,
+    /// Whether something of the page has the finger put down on it.
+    finger: bool,
     settings: &'a Settings,
     timing: Timing,
     /// The number of the last log line.
@@ -106,6 +108,7 @@ fn state(session: &Session, published: &Published) -> String {
         app: session.identity(),
         running: session.failure().is_none(),
         error: session.failure(),
+        finger: session.has_finger(),
         settings: session.settings(),
         timing: session.timing(),
         last_log: session.log().last(),

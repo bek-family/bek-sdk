@@ -231,6 +231,33 @@ impl<M> Node<M> {
         self.on("point", move |told| make(pointed(told).map(|[down, across, ..]| (across, down))))
     }
 
+    /// It has a finger put on it from that moment until it is lifted, moved
+    /// or not: told where on it as it is put down and at each move, across
+    /// and down in the page's pixels, past its edges too, from its top left
+    /// as it was put down, wherever it goes meanwhile; and of none once
+    /// it is lifted, or taken away by something else (a call, the screen
+    /// turned off). That finger is no tap and no hold, and neither scrolls
+    /// nor swipes. A microphone held to speak. Shown again otherwise
+    /// meanwhile, it goes on being told while it is the same node: given a
+    /// [`Node::key`], where others come and go beside it.
+    #[must_use]
+    pub fn on_finger(self, make: impl Fn(Option<(f32, f32)>) -> M + 'static) -> Self {
+        self.on("finger", move |told| {
+            make(pointed(told).map(|[_, _, across, down]| (across, down)))
+        })
+    }
+
+    /// Two fingers on it, coming apart or together: told as they move, and
+    /// of none once one of them is lifted. A photo seen from nearer.
+    #[must_use]
+    pub fn on_pinch(self, make: impl Fn(Option<Pinch>) -> M + 'static) -> Self {
+        self.on("pinch", move |told| {
+            let mut numbers = told.split(' ').map_while(|part| part.parse::<f32>().ok());
+            let mut next = || numbers.next();
+            make(next().zip(next()).zip(next()).map(|((scale, x), y)| Pinch { scale, x, y }))
+        })
+    }
+
     /// Seen at the top of what scrolls it, as it shows next: a list moved to
     /// its first contact of a letter. Asked again with another `ask` each
     /// time, as it is done once for each.
@@ -250,6 +277,16 @@ fn pointed(told: &str) -> Option<[f32; 4]> {
     let mut told = told.split(' ').map(|part| part.parse().ok());
     let [down, across, x, y] = [(); 4].map(|()| told.next().flatten());
     Some([down?, across?, x?, y?])
+}
+
+/// Two fingers on an element: how many times farther apart they are than as
+/// they were put down (less than 1, nearer), and where on it the middle
+/// between them is now, in the page's pixels.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Pinch {
+    pub scale: f32,
+    pub x: f32,
+    pub y: f32,
 }
 
 /// Something held, as the person sees it, in the page's pixels: where on it
@@ -321,6 +358,19 @@ mod tests {
         let sketch: Node<Option<(f32, f32)>> = Node::new("div").on_sketch(|at| at);
         assert_eq!((sketch.handlers[0].1)("0.250 0.6 12 -3.5"), Some((0.6, 0.25)));
         assert_eq!((sketch.handlers[0].1)("up 0 0"), None);
+    }
+
+    #[test]
+    fn a_finger_put_on_it_is_told_where_and_two_how_far_apart() {
+        let node: Node<Option<(f32, f32)>> = Node::new("button").on_finger(|at| at);
+        let (kind, make) = &node.handlers[0];
+        assert_eq!(*kind, "finger");
+        assert_eq!((make("0.250 0.6 12 -3.5"), make("up 0 0")), (Some((12.0, -3.5)), None));
+        let node: Node<Option<Pinch>> = Node::new("img").on_pinch(|pinch| pinch);
+        let (kind, make) = &node.handlers[0];
+        assert_eq!(*kind, "pinch");
+        assert_eq!(make("1.5000 40 -2.5"), Some(Pinch { scale: 1.5, x: 40.0, y: -2.5 }));
+        assert_eq!(make("up 0 0"), None);
     }
 
     #[test]

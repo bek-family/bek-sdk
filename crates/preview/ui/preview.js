@@ -10,6 +10,9 @@ const LOG_KEPT = 2000;
 /** A wheel's line, in pixels, for a wheel that counts lines. */
 const WHEEL_LINE = 16;
 
+/** How far a wheel goes, in pixels, for two fingers 2.7 times as far apart. */
+const WHEEL_PINCH = 300;
+
 const $ = (id) => document.getElementById(id);
 const ui = {
   status: $('status'), title: $('title'), timing: $('timing'),
@@ -143,7 +146,9 @@ function onPage(event) {
 }
 
 // Touches: a press that does not move is a tap; one that moves drags,
-// which scrolls what is under it or swipes it sideways, and is lifted.
+// which scrolls what is under it or swipes it sideways, and is lifted. What
+// listens for a finger has it from the press on, told of its every move. The
+// wheel turned with Ctrl held, as a touchpad's two fingers come, is a pinch.
 
 let press = null;
 const scrolling = { x: 0, y: 0, dx: 0, dy: 0, sending: false };
@@ -155,6 +160,7 @@ ui.screen.addEventListener('pointerdown', (event) => {
   ui.screen.setPointerCapture(event.pointerId);
   const at = onPage(event);
   press = { start: at, last: at, dragging: false };
+  if (!inspecting) act(`/api/press?x=${at.x.toFixed(1)}&y=${at.y.toFixed(1)}`);
   event.preventDefault();
 });
 
@@ -163,7 +169,8 @@ ui.screen.addEventListener('pointermove', (event) => {
   const at = onPage(event);
   if (inspecting && !press) place(ui.hovered, nodeAt(at));
   if (!press) return;
-  if (!press.dragging && Math.hypot(at.x - press.start.x, at.y - press.start.y) > SLOP) {
+  const slop = state.finger ? 0 : SLOP;
+  if (!press.dragging && Math.hypot(at.x - press.start.x, at.y - press.start.y) > slop) {
     press.dragging = true;
     // The first move is from where the finger was put down.
     press.last = press.start;
@@ -174,20 +181,23 @@ ui.screen.addEventListener('pointermove', (event) => {
   press.last = at;
 });
 
-ui.screen.addEventListener('pointerup', (event) => {
+ui.screen.addEventListener('pointerup', async (event) => {
   if (!press) return;
   const at = onPage(event);
-  if (!press.dragging) {
-    if (inspecting) {
-      pick(nodeAt(at));
-    } else {
-      act(`/api/tap?x=${at.x.toFixed(1)}&y=${at.y.toFixed(1)}`);
-    }
-  } else if (!inspecting) {
+  const moved = press.dragging;
+  press = null;
+  if (inspecting) {
+    if (!moved) pick(nodeAt(at));
+    return;
+  }
+  // Whether the press was taken is known once it is answered.
+  await queue;
+  if (moved || state.finger) {
     dragging.lifted = true;
     sendDrag();
+  } else {
+    act(`/api/tap?x=${at.x.toFixed(1)}&y=${at.y.toFixed(1)}`);
   }
-  press = null;
 });
 
 ui.screen.addEventListener('pointerleave', () => place(ui.hovered, null));
@@ -195,6 +205,12 @@ ui.screen.addEventListener('pointerleave', () => place(ui.hovered, null));
 ui.screen.addEventListener('wheel', (event) => {
   if (!state) return;
   event.preventDefault();
+  if (event.ctrlKey) {
+    const { x, y } = onPage(event);
+    const scale = Math.exp(-event.deltaY / WHEEL_PINCH);
+    act(`/api/pinch?x=${x.toFixed(1)}&y=${y.toFixed(1)}&scale=${scale.toFixed(4)}`);
+    return;
+  }
   const unit = event.deltaMode === WheelEvent.DOM_DELTA_LINE ? WHEEL_LINE : 1;
   scrollBy(onPage(event), event.deltaX * unit, event.deltaY * unit);
 }, { passive: false });

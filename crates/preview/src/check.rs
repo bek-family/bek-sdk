@@ -37,6 +37,16 @@
 //! drag = ["Milk", 30, -80]  # moved from them, right and down (and again,
 //!                    # by each two more), and lifted
 //! [[step]]
+//! press = "Milk"     # a finger put down on these words and kept there through
+//!                    # the steps after it
+//! [[step]]
+//! move = [30, -80]   # that finger moved, right and down (and again)
+//! [[step]]
+//! release = true     # and lifted
+//! [[step]]
+//! pinch = ["Milk", 200]  # two fingers put down about these words, moved until
+//!                    # they are 200 percent as far apart, and lifted
+//! [[step]]
 //! see = "1"          # some text, or a field's value, is these words
 //! [[step]]
 //! type = "milk"      # typed into the field in focus
@@ -276,13 +286,16 @@ fn do_step(
 ) -> Result<(), String> {
     let mut entries = step.iter();
     let (Some((what, value)), None) = (entries.next(), entries.next()) else {
-        return Err("a step is one of tap, hold, swipe_left, swipe_right, drag, see, type, key, \
-                    back, wait, shot"
+        return Err("a step is one of tap, hold, swipe_left, swipe_right, drag, press, move, \
+                    release, pinch, see, type, key, back, wait, shot"
             .to_owned());
     };
     let text = || value.as_str().ok_or(format!("{what} is given words"));
     match what.as_str() {
-        "tap" | "hold" | "drag" | "swipe_left" | "swipe_right" => touch(session, what, value)?,
+        "tap" | "hold" | "drag" | "press" | "move" | "pinch" | "swipe_left" | "swipe_right" => {
+            touch(session, what, value)?;
+        }
+        "release" => session.act(Action::Release),
         "see" => seen(&session.nodes(), text()?)?,
         "type" => session.act(Action::Type(text()?.to_owned())),
         "key" => session.act(Action::Key(match text()? {
@@ -347,14 +360,27 @@ fn touch(session: &mut Session, what: &str, value: &toml::Value) -> Result<(), S
         }
         "drag" => {
             let (words, moves) = dragged(value).ok_or("drag is given words, right and down")?;
-            let from = place_of(&session.nodes(), words)?;
-            move_finger(session, from, &moves);
+            let (x, y) = place_of(&session.nodes(), words)?;
+            put_and_moved(session, (x, y), &moves);
+        }
+        "press" => {
+            let (x, y) = place_of(&session.nodes(), words()?)?;
+            session.act(Action::Press { x, y });
+        }
+        "move" => {
+            let moves = value.as_array().and_then(|moves| moved_by(moves));
+            move_finger(session, &moves.ok_or("move is given right and down")?);
+        }
+        "pinch" => {
+            let (words, percent) = pinched(value).ok_or("pinch is given words and percent")?;
+            let (x, y) = place_of(&session.nodes(), words)?;
+            session.act(Action::Pinch { x, y, scale: percent / 100.0 });
         }
         "swipe_left" | "swipe_right" => {
             let from = place_of(&session.nodes(), words()?)?;
             let half = session.settings().width as f32 / 2.0;
             let half = if what == "swipe_left" { -half } else { half };
-            move_finger(session, from, &[(half / 4.0, 0.0), (half * 3.0 / 4.0, 0.0)]);
+            put_and_moved(session, from, &[(half / 4.0, 0.0), (half * 3.0 / 4.0, 0.0)]);
         }
         _ => {}
     }
@@ -365,26 +391,45 @@ fn touch(session: &mut Session, what: &str, value: &toml::Value) -> Result<(), S
 /// given.
 fn dragged(value: &toml::Value) -> Option<(&str, Vec<(f32, f32)>)> {
     let (words, moves) = value.as_array()?.split_first()?;
-    let far = |value: &toml::Value| {
-        value.as_integer().and_then(|by| i16::try_from(by).ok()).map(f32::from)
-    };
-    let moves = moves.chunks(2).map(|by| Some((far(by.first()?)?, far(by.get(1)?)?)));
-    let moves = moves.collect::<Option<Vec<_>>>()?;
-    (!moves.is_empty()).then_some((words.as_str()?, moves))
+    Some((words.as_str()?, moved_by(moves)?))
 }
 
-/// A finger put down at `from` and moved by each of `moves`, right and down,
-/// then lifted.
-fn move_finger(session: &mut Session, from: (f32, f32), moves: &[(f32, f32)]) {
-    let (mut x, mut y) = from;
+/// The words, and how many percent as far apart two fingers go, a `pinch`
+/// step is given.
+fn pinched(value: &toml::Value) -> Option<(&str, f32)> {
+    let [words, percent] = value.as_array()?.as_slice() else {
+        return None;
+    };
+    Some((words.as_str()?, far(percent).filter(|to| *to > 0.0)?))
+}
+
+/// Moves right and down, a pair of numbers each; at least one.
+fn moved_by(moves: &[toml::Value]) -> Option<Vec<(f32, f32)>> {
+    let moves = moves.chunks(2).map(|by| Some((far(by.first()?)?, far(by.get(1)?)?)));
+    moves.collect::<Option<Vec<_>>>().filter(|moves| !moves.is_empty())
+}
+
+fn far(value: &toml::Value) -> Option<f32> {
+    value.as_integer().and_then(|by| i16::try_from(by).ok()).map(f32::from)
+}
+
+/// A finger put down at `(x, y)`, moved by each of `moves`, and lifted.
+fn put_and_moved(session: &mut Session, (x, y): (f32, f32), moves: &[(f32, f32)]) {
+    session.act(Action::Press { x, y });
+    move_finger(session, moves);
+    session.act(Action::Release);
+}
+
+/// The finger put down moved by each of `moves`, right and down.
+fn move_finger(session: &mut Session, moves: &[(f32, f32)]) {
     for &(dx, dy) in moves {
-        (x, y) = (x + dx, y + dy);
+        let (x, y) = session.finger();
+        let (x, y) = (x + dx, y + dy);
         session.act(Action::Drag { x, y, dx, dy });
         // The app follows the finger as it goes: what it does of one move
         // may be under the next.
         session.settle();
     }
-    session.act(Action::Release);
 }
 
 /// Whether some text of the page, or a field's value, is `words`.

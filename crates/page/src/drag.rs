@@ -9,9 +9,13 @@
 //! way (`data-swipe-most`), and no further. Over one that listens for where
 //! a finger is along it (`point`: a list's letters at its edge), any way it
 //! goes it says so, from its top to its foot, and `up` once it is lifted.
+//! One that listens for the finger itself (`finger`: a microphone held to
+//! speak) has it from the moment it is put down ([`Drag::put`]), moved or
+//! not. Two fingers are told, as they come apart or together, to what
+//! listens for that (`pinch`: a photo seen from nearer).
 
 use bek_dom::{Document, NodeId};
-use render::Fonts;
+use render::{Fonts, Rect};
 
 use crate::Viewport;
 
@@ -59,9 +63,96 @@ pub enum Drag {
     Sliding { element: NodeId, x: f32 },
     /// Telling `element` where along it the finger is.
     Pointing { element: NodeId },
+    /// Telling the same to `element`, which has the finger from where it was
+    /// put down until it is lifted, moved or not; of its `place` on the
+    /// screen as it was then, wherever it goes meanwhile.
+    Touching { element: NodeId, place: Rect },
+    /// Telling `element` how far two fingers have come apart, which were
+    /// `apart` of the screen's pixels from each other as they were put down.
+    Pinching { element: NodeId, apart: f32 },
 }
 
 impl Drag {
+    /// A finger put down at `at` on the screen: what listens for a finger
+    /// there (`finger`) has it from now, and is told where on it it is.
+    /// Whether something does: it is then no tap and no hold, and every move
+    /// of it is to be given to `moved`, however small. Else it is nothing
+    /// until it is a drag.
+    pub fn put(
+        &mut self,
+        document: &mut Document,
+        viewport: Viewport,
+        fonts: &mut Fonts,
+        at: (f32, f32),
+    ) -> bool {
+        self.taken(document);
+        let under = crate::element_at(document, viewport, fonts, at);
+        let Some(element) = under.and_then(|under| taking(document, under)) else {
+            return false;
+        };
+        let Some(place) = crate::on_screen(document, element, viewport) else {
+            return false;
+        };
+        *self = Drag::Touching { element, place };
+        tell_place(document, ("finger", element), (place, viewport.factor()), at)
+    }
+
+    /// Two fingers at `fingers` on the screen: the element under the middle
+    /// between them, or one around it, that listens for them (`pinch`) told
+    /// how many times farther apart they are than as they were put down, and
+    /// where on it that middle is. Whether one does; what the first finger
+    /// did until then ends so.
+    pub fn pinched(
+        &mut self,
+        document: &mut Document,
+        viewport: Viewport,
+        fonts: &mut Fonts,
+        fingers: [(f32, f32); 2],
+    ) -> bool {
+        let [one, other] = fingers;
+        let now = (one.0 - other.0).hypot(one.1 - other.1).max(1.0);
+        let middle = (f32::midpoint(one.0, other.0), f32::midpoint(one.1, other.1));
+        if !matches!(self, Drag::Pinching { .. }) {
+            let under = crate::element_at(document, viewport, fonts, middle);
+            let Some(element) = under.and_then(|under| listening(document, under, "pinch")) else {
+                return false;
+            };
+            self.taken(document);
+            *self = Drag::Pinching { element, apart: now };
+        }
+        let Drag::Pinching { element, apart } = *self else {
+            return false;
+        };
+        if let Some(place) = crate::on_screen(document, element, viewport) {
+            let (x, y) = place_on((place, viewport.factor()), middle).1;
+            document.dispatch("pinch", element, &format!("{:.4}", now / apart), x, y);
+        }
+        true
+    }
+
+    /// Whether an element of the page has the finger, or both: it is to be
+    /// told of all they do.
+    #[must_use]
+    pub fn has_finger(&self) -> bool {
+        matches!(self, Drag::Touching { .. } | Drag::Pinching { .. })
+    }
+
+    /// The finger taken away for something else: what it moved put back, and
+    /// what was told where it is told that it is no more. Whether the page
+    /// changed.
+    pub fn taken(&mut self, document: &mut Document) -> bool {
+        match std::mem::take(self) {
+            Drag::Begun | Drag::Scrolling { .. } | Drag::Sliding { .. } => false,
+            Drag::Swiping { .. } | Drag::Pulling { .. } => {
+                document.shift = None;
+                true
+            }
+            Drag::Pointing { element } => tell_lifted(document, "point", element),
+            Drag::Touching { element, .. } => tell_lifted(document, "finger", element),
+            Drag::Pinching { element, .. } => tell_lifted(document, "pinch", element),
+        }
+    }
+
     /// The finger, now at `at` on the screen, moved by `by` since its last
     /// move (since it was put down, the first time, all the way it went
     /// until it was a drag, which says the way it goes): what is under it
@@ -79,7 +170,8 @@ impl Drag {
             *self = begun(document, viewport, fonts, at, by);
         }
         match self {
-            Drag::Begun => false,
+            // Two fingers are told of together (`pinched`).
+            Drag::Begun | Drag::Pinching { .. } => false,
             Drag::Scrolling { at, way } => {
                 let (dx, dy) = way.of(by);
                 crate::scroll_at(document, viewport, *at, (-dx, -dy))
@@ -88,19 +180,12 @@ impl Drag {
                 *x = viewport.to_page(at.0, at.1).0;
                 crate::slide::slide(document, *element, *x, false)
             }
-            Drag::Pointing { element } => {
-                let Some(rect) = crate::on_screen(document, *element, viewport) else {
-                    return false;
-                };
-                let share = |from: f32, size: f32| (from / size.max(1.0)).clamp(0.0, 1.0);
-                let down = share(at.1 - rect.y, rect.height);
-                let across = share(at.0 - rect.x, rect.width);
-                // And where on it, in the page's pixels, past its edges too:
-                // what is dragged both ways.
-                let scale = viewport.factor();
-                let (x, y) = ((at.0 - rect.x) / scale, (at.1 - rect.y) / scale);
-                document.dispatch("point", *element, &format!("{down:.4} {across:.4}"), x, y);
-                true
+            Drag::Pointing { element } => crate::on_screen(document, *element, viewport)
+                .is_some_and(|place| {
+                    tell_place(document, ("point", *element), (place, viewport.factor()), at)
+                }),
+            Drag::Touching { element, place } => {
+                tell_place(document, ("finger", *element), (*place, viewport.factor()), at)
             }
             Drag::Swiping { element, moved } => {
                 // In the page's pixels, as the element's width is.
@@ -123,10 +208,9 @@ impl Drag {
         let (element, moved) = match std::mem::take(self) {
             Drag::Swiping { element, moved } => (element, moved),
             Drag::Sliding { element, x } => return crate::slide::slide(document, element, x, true),
-            Drag::Pointing { element } => {
-                document.dispatch("point", element, "up", 0.0, 0.0);
-                return true;
-            }
+            Drag::Pointing { element } => return tell_lifted(document, "point", element),
+            Drag::Touching { element, .. } => return tell_lifted(document, "finger", element),
+            Drag::Pinching { element, .. } => return tell_lifted(document, "pinch", element),
             Drag::Pulling { element, moved, most } => {
                 document.shift = None;
                 if -moved >= LEFT_ENOUGH.min(most) {
@@ -147,6 +231,54 @@ impl Drag {
     }
 }
 
+/// Where on an element at `place`, drawn at `scale`, the place `at` of the
+/// screen is: as shares of it, down and across, never past its edges; and
+/// across and down in the page's pixels, past them too, as what is dragged
+/// both ways is.
+fn place_on((place, scale): (Rect, f32), at: (f32, f32)) -> ((f32, f32), (f32, f32)) {
+    let share = |from: f32, size: f32| (from / size.max(1.0)).clamp(0.0, 1.0);
+    let shares = (share(at.1 - place.y, place.height), share(at.0 - place.x, place.width));
+    (shares, ((at.0 - place.x) / scale, (at.1 - place.y) / scale))
+}
+
+/// The element told, by an event of that kind, where on it the finger is,
+/// it being at a place drawn at a scale.
+fn tell_place(
+    document: &mut Document,
+    (kind, element): (&str, NodeId),
+    drawn: (Rect, f32),
+    at: (f32, f32),
+) -> bool {
+    let ((down, across), (x, y)) = place_on(drawn, at);
+    document.dispatch(kind, element, &format!("{down:.4} {across:.4}"), x, y);
+    true
+}
+
+/// The element told that the finger, or the two, are there no more.
+fn tell_lifted(document: &mut Document, kind: &str, element: NodeId) -> bool {
+    document.dispatch(kind, element, "up", 0.0, 0.0);
+    true
+}
+
+/// What has a finger put down on `under`: it, or the nearest around it, that
+/// listens for that; none when what takes its tap, its hold or its text is
+/// nearer.
+fn taking(document: &Document, under: NodeId) -> Option<NodeId> {
+    let mut at = Some(under);
+    while let Some(id) = at {
+        if listens(document, id, "finger") {
+            return Some(id);
+        }
+        let control = document.node(id).and_then(crate::dom::Node::element);
+        let control = control.is_some_and(|it| it.is_field() || it.is_select() || it.is_toggle());
+        if control || ["click", "hold", "point"].iter().any(|kind| listens(document, id, kind)) {
+            return None;
+        }
+        at = document.parent(id);
+    }
+    None
+}
+
 /// What a finger's first move, by `by` to `at`, makes it do: tell the
 /// element it was put down on, or one around it, that listens for it where
 /// the finger is along it; swipe one that listens for swipes, that way,
@@ -161,6 +293,12 @@ fn begun(
     let from = (at.0 - by.0, at.1 - by.1);
     let under = crate::element_at(document, viewport, fonts, from);
     let page_x = viewport.to_page(from.0, from.1).0;
+    // One its host did not say was put down.
+    if let Some(element) = under.and_then(|under| taking(document, under))
+        && let Some(place) = crate::on_screen(document, element, viewport)
+    {
+        return Drag::Touching { element, place };
+    }
     if let Some(element) = under.and_then(|under| listening(document, under, "point")) {
         return Drag::Pointing { element };
     }
@@ -214,7 +352,7 @@ pub(crate) fn listens(document: &Document, id: NodeId, kind: &str) -> bool {
 mod tests {
     use super::*;
     use crate::{dom, draw};
-    use render::{Canvas, Rect};
+    use render::Canvas;
 
     /// A page of two rows 200 pixels wide, the first listening for swipes,
     /// in a list that scrolls; and the first row's id.
@@ -263,6 +401,81 @@ mod tests {
         assert!(drag.released(&mut document));
         assert_eq!(document.shift, None);
         assert_eq!(document.take_events().len(), 0, "no swipe");
+    }
+
+    fn told(document: &mut Document) -> Vec<(String, String, (f32, f32))> {
+        let events = document.take_events().into_iter();
+        events.map(|event| (event.kind, event.value, (event.x, event.y))).collect()
+    }
+
+    #[test]
+    fn what_listens_for_a_finger_has_it_from_when_it_is_put_down_until_it_is_lifted() {
+        let (mut document, one) = page();
+        let (mut drag, fonts) = (Drag::default(), &mut Fonts::new());
+        assert!(!drag.put(&mut document, viewport(), fonts, (50.0, 10.0)), "none listens");
+        document.listen(one, "finger").unwrap();
+        assert!(drag.put(&mut document, viewport(), fonts, (50.0, 10.0)));
+        assert!(drag.has_finger());
+        let said = |kind: &str, value: &str, at| (kind.to_owned(), value.to_owned(), at);
+        assert_eq!(told(&mut document), [said("finger", "0.2500 0.2500", (50.0, 10.0))]);
+        // A pixel's move is told too, and one far to its left; the row,
+        // which listens for swipes, is not swiped.
+        drag.moved(&mut document, viewport(), fonts, (49.0, 10.0), (-1.0, 0.0));
+        drag.moved(&mut document, viewport(), fonts, (-90.0, 60.0), (-139.0, 50.0));
+        let moves = [
+            said("finger", "0.2500 0.2450", (49.0, 10.0)),
+            said("finger", "1.0000 0.0000", (-90.0, 60.0)),
+        ];
+        assert_eq!(told(&mut document), moves);
+        assert_eq!(document.shift, None);
+        // The row put elsewhere as it is held: it is told of where it was.
+        document.set_attribute(one, "style", "margin-left: 100px").unwrap();
+        crate::lay_out(&mut document, viewport(), fonts, &images());
+        drag.moved(&mut document, viewport(), fonts, (60.0, 20.0), (150.0, -40.0));
+        assert_eq!(told(&mut document), [said("finger", "0.5000 0.3000", (60.0, 20.0))]);
+        assert!(drag.released(&mut document));
+        assert_eq!(told(&mut document), [said("finger", "up", (0.0, 0.0))]);
+        assert!(!drag.has_finger());
+    }
+
+    #[test]
+    fn a_finger_taken_away_is_told_as_lifted_and_a_button_in_it_keeps_its_tap() {
+        let (mut document, one) = page();
+        document.listen(one, "finger").unwrap();
+        let (mut drag, fonts) = (Drag::default(), &mut Fonts::new());
+        assert!(drag.put(&mut document, viewport(), fonts, (5.0, 10.0)));
+        assert!(drag.taken(&mut document));
+        assert_eq!(told(&mut document).last().unwrap().1, "up");
+        assert!(!drag.taken(&mut document), "once");
+        let bold = document.query_all(one, "b")[0];
+        document.listen(bold, "click").unwrap();
+        assert!(!drag.put(&mut document, viewport(), fonts, (5.0, 10.0)));
+        // A row it was moving is put back, unswiped.
+        document.unlisten(one, "finger").unwrap();
+        drag.moved(&mut document, viewport(), fonts, (150.0, 10.0), (100.0, 0.0));
+        assert_eq!(document.shift, Some((one, 100.0)));
+        assert!(drag.taken(&mut document));
+        assert_eq!((document.shift, document.take_events().len()), (None, 0));
+    }
+
+    #[test]
+    fn two_fingers_are_told_as_they_come_apart_and_end_what_one_did() {
+        let (mut document, one) = page();
+        let (mut drag, fonts) = (Drag::default(), &mut Fonts::new());
+        let fingers = |apart: f32| [(50.0, 20.0), (50.0 + apart, 20.0)];
+        assert!(!drag.pinched(&mut document, viewport(), fonts, fingers(40.0)), "none listens");
+        document.listen(one, "pinch").unwrap();
+        drag.moved(&mut document, viewport(), fonts, (50.0, 20.0), (20.0, 0.0));
+        assert_eq!(document.shift, Some((one, 20.0)));
+        assert!(drag.pinched(&mut document, viewport(), fonts, fingers(40.0)));
+        assert_eq!(document.shift, None);
+        assert!(drag.pinched(&mut document, viewport(), fonts, fingers(80.0)));
+        assert!(!drag.moved(&mut document, viewport(), fonts, (60.0, 20.0), (10.0, 0.0)));
+        assert!(drag.released(&mut document));
+        let said = |value: &str, at| ("pinch".to_owned(), value.to_owned(), at);
+        let all =
+            [said("1.0000", (70.0, 20.0)), said("2.0000", (90.0, 20.0)), said("up", (0.0, 0.0))];
+        assert_eq!(told(&mut document), all);
     }
 
     #[test]
