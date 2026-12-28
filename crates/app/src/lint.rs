@@ -7,7 +7,10 @@
 //! - its words are in its translations only, and English, Uzbek and
 //!   Russian have every one, each word its code or its markup names among
 //!   them;
-//! - its look takes colors from the system's tokens only (`var(--bek-…)`);
+//! - its look takes colors from the system's tokens only (`var(--bek-…)`),
+//!   or from a palette of its own: one file, `ui/palette.css`, which holds
+//!   nothing but colors by names of the app's (`--chat-bubble: #effdde;`),
+//!   and which its `ui/style.css` imports, as it may others;
 //! - it has a headless test (`tests/*.toml`);
 //! - Rust's code is as rustfmt has it, and clippy (pedantic, functions of
 //!   at most 40 lines, as its template says) finds nothing; C's is as
@@ -25,6 +28,8 @@ use crate::build::{self, Language};
 
 /// The longest a line may be, in characters.
 const LONGEST: usize = 100;
+/// The one file of an app that may say what its own colors are.
+const PALETTE: &str = "ui/palette.css";
 /// The phone's languages, each a translation an app has.
 const LANGUAGES: [&str; 3] = ["en", "uz", "ru"];
 /// Words of CSS that name a color without a token.
@@ -68,7 +73,12 @@ pub fn lint(folder: &Path) -> Result<Vec<String>, String> {
         markup_in_code(folder, file, &mut found);
     }
     for file in &looks {
-        raw_colors(folder, file, &mut found);
+        if shown(folder, file) == PALETTE {
+            only_names(file, &mut found);
+        } else {
+            raw_colors(folder, file, &mut found);
+        }
+        imports(folder, file, &mut found);
     }
     translations(folder, (&code, &markup), &mut found);
     if files(folder, "tests", &["toml"]).is_empty() {
@@ -289,6 +299,36 @@ fn raw_colors(folder: &Path, file: &Path, found: &mut Vec<String>) {
     }
 }
 
+/// Each declaration of the palette `file` that is not a color of the app's
+/// own by its name.
+fn only_names(file: &Path, found: &mut Vec<String>) {
+    let text = without_comments(&fs::read_to_string(file).unwrap_or_default());
+    let mut line = 1;
+    for piece in text.split_inclusive(['{', '}', ';']) {
+        let said = piece.trim_end_matches(['{', '}', ';']).trim();
+        let blank = &piece[..piece.len() - piece.trim_start().len()];
+        let begins = line + blank.matches('\n').count();
+        line += piece.matches('\n').count();
+        let own = said.starts_with("--") && !said.starts_with("--bek-");
+        if !said.is_empty() && !piece.ends_with('{') && !own {
+            let name = said.split_once(':').map_or(said, |(name, _)| name.trim());
+            let what = "a palette holds colors by the app's own names only (--name: #…)";
+            found.push(format!("{PALETTE}:{begins}: {name}: {what}"));
+        }
+    }
+}
+
+/// Each file the stylesheet `file` imports that is not there.
+fn imports(folder: &Path, file: &Path, found: &mut Vec<String>) {
+    let text = without_comments(&fs::read_to_string(file).unwrap_or_default());
+    for import in text.split("@import").skip(1) {
+        let name = import.split(';').next().unwrap_or_default().trim().trim_matches(['"', '\'']);
+        if !file.with_file_name(name).is_file() {
+            found.push(format!("{}: imports {name}, which is not there", shown(folder, file)));
+        }
+    }
+}
+
 /// CSS with its comments blanked, its lines where they were.
 fn without_comments(css: &str) -> String {
     let mut out = String::with_capacity(css.len());
@@ -482,6 +522,30 @@ mod tests {
         assert_eq!(raw_color("border: 1px solid white;").as_deref(), Some("white"));
         assert_eq!(raw_color("color: var(--bek-color-ink);"), None);
         assert_eq!(raw_color("#main {"), None, "an id is no color");
+    }
+
+    #[test]
+    fn a_palette_holds_an_apps_own_colors_and_nothing_else() {
+        let folder = std::env::temp_dir().join(format!("bek-palette-{}", std::process::id()));
+        fs::create_dir_all(folder.join("ui")).unwrap();
+        let file = folder.join(PALETTE);
+        let palette = "/* Its own. */\n:root {\n  --chat-out: #effdde; --chat-in: white;\n}\n\n\
+                       @media (prefers-color-scheme: dark) {\n  :root { --chat-out: #223; }\n}\n";
+        fs::write(&file, palette).unwrap();
+        let mut found = Vec::new();
+        only_names(&file, &mut found);
+        assert_eq!(found, Vec::<String>::new());
+        fs::write(&file, ":root {\n  color: red;\n  --bek-card: #fff;\n}\n").unwrap();
+        only_names(&file, &mut found);
+        assert_eq!(found.len(), 2);
+        assert!(found[0].starts_with("ui/palette.css:2: color:"), "{found:?}");
+        assert!(found[1].starts_with("ui/palette.css:3: --bek-card:"), "{found:?}");
+        found.clear();
+        let style = folder.join("ui/style.css");
+        fs::write(&style, "@import \"palette.css\";\n@import \"chat.css\";\n").unwrap();
+        imports(&folder, &style, &mut found);
+        assert_eq!(found, ["ui/style.css: imports chat.css, which is not there"]);
+        fs::remove_dir_all(folder).unwrap();
     }
 
     #[test]
