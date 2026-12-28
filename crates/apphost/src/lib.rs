@@ -14,6 +14,7 @@ mod edit;
 mod emergency;
 mod family;
 mod files;
+mod films;
 mod glance;
 mod host_api;
 mod launch;
@@ -62,6 +63,7 @@ pub use family::{
     SleepHours, Wish, WishAnswer,
 };
 pub use files::FOLDERS as SHARED_FOLDERS;
+pub use films::{Film, OpenFilm, open_film};
 pub use glance::{Glance, GlanceAsk, GlanceLine};
 pub use media::{AudioAsk, AudioView, Skip, VideoAsk, VideoClock};
 pub use messages::{MessageProgress, MessageRecord, MessageTrouble};
@@ -199,6 +201,9 @@ pub struct Setup {
     /// The phone's shared files, for an app whose manifest needs `files`;
     /// none when the phone has none to give.
     pub shared: Option<PathBuf>,
+    /// What opens a video other than the camera's own, for its first frame;
+    /// none where the device decodes no others.
+    pub films: Option<OpenFilm>,
     /// The phone's cameras, for an app whose manifest needs `camera`.
     pub cameras: Cameras,
     /// Whether the phone has a microphone, for an app whose manifest needs
@@ -246,7 +251,7 @@ impl App {
         let mut state = AppState::new(storage, fetches, setup.context, setup.needs, limits);
         (state.alarm, state.woken) = (setup.alarm, setup.woken);
         state.shared = files::Shared::new(setup.shared);
-        state.shared.private = private;
+        (state.shared.private, state.shared.films.open) = (private, setup.films);
         state.camera.cameras = setup.cameras;
         state.recorder.offered = setup.microphone;
         state.own = own;
@@ -301,10 +306,19 @@ impl App {
     }
 
     /// Whether it waits for an answer to a request of its own (`fetch`,
-    /// `transfer`).
+    /// `transfer`), or for a picture it has written.
     #[must_use]
     pub fn is_asking(&self) -> bool {
-        self.store.data().fetches.any() || self.store.data().transfers.any()
+        let state = self.store.data();
+        state.fetches.any() || state.transfers.any() || self.is_making()
+    }
+
+    /// Whether a picture is being made for it on another thread: one it has
+    /// written, or a video's first frame. It wants an update once that is
+    /// done.
+    #[must_use]
+    pub fn is_making(&self) -> bool {
+        self.store.data().fetches.is_making()
     }
 
     /// Whether something came of its requests or its connections since it

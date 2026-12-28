@@ -1,22 +1,21 @@
 //! The phone's sound and its video, stood in for: a song an app plays is
 //! said to play, paused, moved and stopped as it asks, and its volume kept,
 //! but nothing is heard; a voice message (Ogg Opus) is said to be as long as
-//! it is. A video shows its first frame, when it is one the phone's camera
-//! recorded, and is as far into it as the app moves it. Time does not go on
+//! it is. A video shows its first frame, when the preview can open it
+//! (`films`), and is as far into it as the app moves it. Time does not go on
 //! in either, so a screen is the same each time.
 
-use std::fs;
 use std::path::Path;
 
-use apphost::{App, AudioAsk, AudioView, VideoAsk, VideoClock};
+use apphost::{App, AudioAsk, AudioView, Film, VideoAsk, VideoClock};
 use sound::OpusReader;
+
+use crate::films;
 
 /// How loud the phone is at first, in percent.
 const VOLUME: u8 = 60;
 /// The room of the phone's disk, in bytes: all of it, and what is free.
 const ROOM: (u64, u64) = (64 << 30, 46 << 30);
-/// The most of a video read for its length and its first frame.
-const HEAD: usize = 4 << 20;
 
 /// What plays, as the preview says it.
 pub struct Media {
@@ -87,16 +86,11 @@ impl Media {
     fn show(&mut self, app: &mut App, ask: VideoAsk) {
         match ask {
             VideoAsk::Play(path) => {
-                let bytes = app.file_at(&path).and_then(|file| fs::read(file).ok());
-                let head = bytes.as_deref().map_or(&[][..], |all| &all[..all.len().min(HEAD)]);
-                self.video = VideoClock {
-                    duration_ms: avi_length(head).unwrap_or(0),
-                    ..VideoClock::default()
-                };
-                let frame = first_frame(head).and_then(|jpeg| image::load_from_memory(jpeg).ok());
-                if let Some(frame) = frame {
-                    let rgba = frame.into_rgba8();
-                    app.put_video_frame(rgba.width(), rgba.height(), rgba.into_raw());
+                let film = app.file_at(&path).and_then(|file| films::film(&file));
+                let duration_ms = film.as_ref().map_or(0, |film| film.length_ms);
+                self.video = VideoClock { duration_ms, ..VideoClock::default() };
+                if let Some(Film { width, height, rgba, .. }) = film {
+                    app.put_video_frame(width, height, rgba);
                 }
             }
             VideoAsk::Stop => self.video = VideoClock::default(),
@@ -112,27 +106,6 @@ fn voice_length(file: &Path) -> u32 {
     let voice = OpusReader::open(file).ok().flatten();
     let frames = voice.map_or(0, |voice| voice.frames());
     u32::try_from(frames * 1000 / u64::from(sound::RATE)).unwrap_or(u32::MAX)
-}
-
-/// How long an AVI is, in ms, from its main header: how long a frame
-/// lasts, and how many there are.
-fn avi_length(head: &[u8]) -> Option<u32> {
-    let at = find(head, *b"avih")?;
-    let word =
-        |at: usize| head.get(at..at + 4)?.try_into().ok().map(u32::from_le_bytes).map(u64::from);
-    u32::try_from(word(at + 8)? * word(at + 24)? / 1000).ok()
-}
-
-/// The JPEG of an AVI's first frame.
-fn first_frame(head: &[u8]) -> Option<&[u8]> {
-    let at =
-        find(head, *b"movi").and_then(|movie| Some(movie + find(&head[movie..], *b"00dc")?))?;
-    let size = u32::from_le_bytes(head.get(at + 4..at + 8)?.try_into().ok()?) as usize;
-    head.get(at + 8..at + 8 + size)
-}
-
-fn find(bytes: &[u8], word: [u8; 4]) -> Option<usize> {
-    bytes.windows(4).position(|four| four == word)
 }
 
 #[cfg(test)]
@@ -151,17 +124,5 @@ mod tests {
         assert!(media.audio.paused);
         media.turn(AudioAsk::Stop);
         assert_eq!((media.audio.playing, media.audio.volume), (None, 35));
-    }
-
-    #[test]
-    fn an_avi_says_its_length_and_has_its_first_frame() {
-        let mut head = b"RIFF....AVI avih8...".to_vec();
-        head.extend(40_000_u32.to_le_bytes());
-        head.extend([0; 12]);
-        head.extend(50_u32.to_le_bytes());
-        head.extend(b"LIST....movi00dc\x03\0\0\0abc");
-        assert_eq!(avi_length(&head), Some(2_000));
-        assert_eq!(first_frame(&head), Some(&b"abc"[..]));
-        assert_eq!((avi_length(b"no"), first_frame(b"no")), (None, None));
     }
 }

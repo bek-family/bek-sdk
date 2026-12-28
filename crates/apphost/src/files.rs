@@ -6,7 +6,8 @@
 //! that no app reaches past it. A file is read whole up to 64 MiB, a part
 //! of one up to a megabyte; a picture is decoded by the phone, turned as
 //! its EXIF says and fitted within the size asked, and one fitted small is
-//! kept for the next time a gallery asks. What is moved goes whole at once,
+//! kept for the next time a gallery asks; a video's is its first frame
+//! (`films`). What is moved goes whole at once,
 //! and never over another file. A path that begins with `~/` is one of the
 //! app's own files (`private`), reached the same way.
 
@@ -22,6 +23,7 @@ use render::Bitmap;
 
 use crate::bindings::bek::phone::files;
 use crate::edit::Edits;
+use crate::films::{Films, is_film};
 use crate::private::{Private, own_path};
 use crate::state::AppState;
 
@@ -52,6 +54,8 @@ pub struct Shared {
     /// The files its transfers write, by their numbers.
     pub(crate) coming: Vec<(u32, String)>,
     pub(crate) edits: Edits,
+    /// The videos it looks at before they play.
+    pub(crate) films: Films,
     /// The disk's room as it is told to be, rather than as it is.
     pub(crate) room: Option<(u64, u64)>,
 }
@@ -241,16 +245,24 @@ impl files::Host for AppState {
         edit: files::Edit,
         to: String,
     ) -> wasmtime::Result<u32> {
-        let (Some(from), Some(new)) = (self.shared_at(&path), self.place_for(&to, 0)) else {
-            return Ok(0);
-        };
-        self.shared.private.changed();
-        let fits = from.is_file() && new.symlink_metadata().is_err();
-        Ok(if fits { self.shared.edits.save(from, edit, new) } else { 0 })
+        let bell = self.fetches.bell();
+        let ways = self.picture_made_new(&path, &to);
+        Ok(ways.map_or(0, |ways| self.shared.edits.save(ways, edit, &bell)))
+    }
+
+    fn save_fitted(&mut self, path: String, max: u32, to: String) -> wasmtime::Result<u32> {
+        let (max, bell) = (max.clamp(1, MAX_SIDE), self.fetches.bell());
+        let ways = self.picture_made_new(&path, &to);
+        let open = self.shared.films.open.clone();
+        Ok(ways.map_or(0, |ways| self.shared.edits.save_fitted(ways, max, open, &bell)))
     }
 
     fn saved(&mut self, id: u32) -> wasmtime::Result<Option<bool>> {
-        Ok(self.shared.edits.saved(id))
+        let saved = self.shared.edits.saved(id);
+        if saved.is_some() {
+            self.shared.private.changed();
+        }
+        Ok(saved)
     }
 }
 
@@ -270,14 +282,28 @@ impl AppState {
         Some(self.images.insert(bitmap))
     }
 
-    /// The picture at `path` fitted within `max` pixels a side: kept from
-    /// before, or decoded now, and kept when it is small.
+    /// Where the picture at `path` is, and where one made of it goes, a new
+    /// file at `to`; none when there is none, or something is there.
+    fn picture_made_new(&mut self, path: &str, to: &str) -> Option<(PathBuf, PathBuf)> {
+        let (from, new) = (self.shared_at(path)?, self.place_for(to, 0)?);
+        (from.is_file() && new.symlink_metadata().is_err()).then_some((from, new))
+    }
+
+    /// The picture at `path`, or the video's first frame, fitted within
+    /// `max` pixels a side: kept from before, or decoded now, and kept when
+    /// it is small.
     fn fitted(&mut self, path: &str, max: u32) -> Option<Bitmap> {
         let key = (path.to_owned(), max);
         if let Some(bitmap) = self.shared.kept.get(&key) {
             return Some(bitmap.clone());
         }
-        let bitmap = self.shared_at(path).and_then(|file| picture(&file, max))?;
+        let file = self.shared_at(path)?;
+        let bitmap = if is_film(&file) {
+            let frame = self.shared.films.picture(&file, max, &self.fetches.bell())?;
+            crate::host_api::bitmap(frame).ok()?
+        } else {
+            picture(&file, max)?
+        };
         if max <= KEPT_SIDE && self.shared.kept.len() < MAX_KEPT {
             self.shared.kept.insert(key, bitmap.clone());
         }

@@ -14,6 +14,7 @@ use render::{Canvas, Color, Fonts};
 use serde::Serialize;
 
 use crate::camera::Camera;
+use crate::films;
 use crate::inspect::{self, Node};
 use crate::log::{Log, Source};
 use crate::media::Media;
@@ -24,6 +25,8 @@ use crate::watch::Watch;
 
 /// How often the component and the app's own files are looked at.
 const WATCH_EVERY: Duration = Duration::from_millis(250);
+/// The longest a screen waits for the pictures the app has made for it.
+const PATIENCE: Duration = Duration::from_secs(10);
 /// The color under a page that paints none: the phone's, in each theme.
 const LIGHT_BASE: Color = Color::WHITE;
 const DARK_BASE: Color = Color::BLACK;
@@ -227,11 +230,22 @@ impl Session {
         self.app.as_ref().is_some_and(|app| app.wants_update(now))
     }
 
-    /// The app updated if it has something to answer, a link of its to the
-    /// web tapped said, and its page drawn.
+    /// The app updated if it has something to answer, and again as the
+    /// pictures it has made for it (a video's first frame, one to be sent)
+    /// are there, a link of its to the web tapped said, and its page drawn.
     pub fn settle(&mut self) {
-        if self.app.as_ref().is_some_and(|app| app.wants_update(Instant::now())) {
-            self.update();
+        let until = Instant::now() + PATIENCE;
+        let is_making = |it: &Self| it.app.as_ref().is_some_and(App::is_making);
+        loop {
+            // Looked at before: what is made meanwhile is still to be shown.
+            let made = !is_making(self);
+            if self.app.as_ref().is_some_and(|app| app.wants_update(Instant::now())) {
+                self.update();
+            }
+            if (made && !is_making(self)) || Instant::now() > until {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(1));
         }
         if let Some(link) = self.app.as_mut().and_then(App::take_link) {
             let said = format!("a link to {link} was tapped (the preview opens no browser)");
@@ -357,6 +371,7 @@ impl Session {
             },
             origins: self.origin.origins.clone(),
             shared: self.shared(),
+            films: Some(Arc::new(films::open)),
             // A computer has no phone's camera, but a picture may stand in.
             cameras: self.origin.camera.as_ref().map_or_else(Cameras::default, |_| Camera::ALL),
             microphone: true,

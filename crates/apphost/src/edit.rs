@@ -3,7 +3,9 @@
 //! turned, cropped and drawn on. For its view the picture is worked on
 //! fitted, and kept so between calls, as a slider moves; to save it, every
 //! pixel of it is, on a thread of its own, into a new file: the picture
-//! edited is never written over.
+//! edited is never written over. So is a picture made fit to be sent
+//! (`files.save-fitted`): smaller, and without what a camera wrote in it of
+//! where and when it was taken.
 
 use std::fs::{self, File};
 use std::io::{self, BufWriter, Write};
@@ -17,9 +19,13 @@ use image::{DynamicImage, Rgba, RgbaImage, imageops};
 
 use crate::bindings::bek::phone::files::{Edit, Filter, Part, Stroke};
 use crate::files::picture_of;
+use crate::films::{self, OpenFilm, is_film};
+use crate::net::Bell;
 
-/// The quality of a JPEG written, as the camera's photos have.
+/// The quality of a JPEG written, as the camera's photos have; and of one
+/// to be sent.
 const QUALITY: u8 = 92;
+const SENT_QUALITY: u8 = 80;
 /// The size a picture is looked at in to say what suits it.
 const LOOKED_AT: u32 = 256;
 /// The most lines and places of one drawn: a finger's for some minutes.
@@ -54,15 +60,47 @@ impl Edits {
         Some(edited(if whole { image.clone() } else { smaller(image, max) }, edit))
     }
 
-    /// The picture at `from`, whole, written as `edit` makes it at `to`, on
-    /// a thread of its own: the number that says when it is.
-    pub fn save(&mut self, from: PathBuf, edit: Edit, to: PathBuf) -> u32 {
-        let (done, wait) = mpsc::channel();
-        let spawned = thread::Builder::new().name("edited".to_owned()).spawn(move || {
+    /// The picture at `from`, whole, written as `edit` makes it at `to`: the
+    /// number that says when it is.
+    pub fn save(&mut self, (from, to): (PathBuf, PathBuf), edit: Edit, bell: &Bell) -> u32 {
+        self.begin(bell, move || {
             let image = picture_of(&from, None).map(|image| edited(image, &edit));
-            let _ = done.send(image.is_some_and(|image| written(image, &to).is_ok()));
+            image.is_some_and(|image| written(image, &to, QUALITY).is_ok())
+        })
+    }
+
+    /// The picture at `from`, or the first frame of the video there, which
+    /// `open` opens, fitted within `max` pixels a side and written at `to`
+    /// to be sent: the number that says when it is.
+    pub fn save_fitted(
+        &mut self,
+        (from, to): (PathBuf, PathBuf),
+        max: u32,
+        open: Option<OpenFilm>,
+        bell: &Bell,
+    ) -> u32 {
+        self.begin(bell, move || {
+            let image = if is_film(&from) {
+                films::first_frame(&from, open.as_ref(), max)
+            } else {
+                picture_of(&from, Some(max))
+            };
+            image.is_some_and(|image| written(on_white(image), &to, SENT_QUALITY).is_ok())
+        })
+    }
+
+    /// `write`, which writes a picture, done on a thread of its own, and
+    /// `bell` rung then: its number, 0 when there is no thread for it.
+    fn begin(&mut self, bell: &Bell, write: impl FnOnce() -> bool + Send + 'static) -> u32 {
+        let (done, wait) = mpsc::channel();
+        let rung = bell.clone();
+        bell.begin();
+        let spawned = thread::Builder::new().name("edited".to_owned()).spawn(move || {
+            let _ = done.send(write());
+            rung.ring();
         });
         if spawned.is_err() {
+            bell.ring();
             return 0;
         }
         self.last += 1;
@@ -83,8 +121,20 @@ impl Edits {
     }
 }
 
+/// `image` as it is seen on white: a JPEG has no transparency.
+fn on_white(mut image: RgbaImage) -> RgbaImage {
+    for Rgba([red, green, blue, alpha]) in image.pixels_mut() {
+        let there = u16::from(*alpha);
+        for channel in [red, green, blue] {
+            *channel = ((u16::from(*channel) * there + 255 * (255 - there)) / 255) as u8;
+        }
+        *alpha = 255;
+    }
+    image
+}
+
 /// `image` fitted within `max` pixels a side.
-fn smaller(image: &RgbaImage, max: u32) -> RgbaImage {
+pub fn smaller(image: &RgbaImage, max: u32) -> RgbaImage {
     let (width, height) = image.dimensions();
     let longest = width.max(height);
     let fit = |side: u32| (side * max / longest).max(1);
@@ -340,13 +390,14 @@ fn line(image: &mut RgbaImage, (from, to): ((f32, f32), (f32, f32)), radius: f32
     }
 }
 
-/// `image` written as a new file at `to`: beside it under a hidden name
+/// `image` written as a new file at `to`, a JPEG of `quality` unless it is
+/// named a PNG: beside it under a hidden name
 /// first, so that a half of it is never seen; not over what came to be
 /// there meanwhile.
-fn written(image: RgbaImage, to: &Path) -> io::Result<()> {
+fn written(image: RgbaImage, to: &Path, quality: u8) -> io::Result<()> {
     let name = to.file_name().map(|name| name.to_string_lossy()).unwrap_or_default();
     let part = to.with_file_name(format!(".{name}.part"));
-    let result = encoded(image, &part, is_png(to)).and_then(|()| {
+    let result = encoded(image, &part, (!is_png(to)).then_some(quality)).and_then(|()| {
         if to.symlink_metadata().is_ok() {
             return Err(io::ErrorKind::AlreadyExists.into());
         }
@@ -362,14 +413,15 @@ fn is_png(path: &Path) -> bool {
     path.extension().is_some_and(|end| end.eq_ignore_ascii_case("png"))
 }
 
-fn encoded(image: RgbaImage, at: &Path, png: bool) -> io::Result<()> {
+/// `image` written at `at`: a JPEG of the quality given, else a PNG.
+fn encoded(image: RgbaImage, at: &Path, jpeg: Option<u8>) -> io::Result<()> {
     let mut out = BufWriter::new(File::create(at)?);
-    let result = if png {
-        image.write_with_encoder(PngEncoder::new(&mut out))
-    } else {
+    let result = if let Some(quality) = jpeg {
         // A JPEG has no transparency.
         let whole = DynamicImage::ImageRgba8(image).into_rgb8();
-        whole.write_with_encoder(JpegEncoder::new_with_quality(&mut out, QUALITY))
+        whole.write_with_encoder(JpegEncoder::new_with_quality(&mut out, quality))
+    } else {
+        image.write_with_encoder(PngEncoder::new(&mut out))
     };
     result.map_err(io::Error::other)?;
     out.flush()?;
@@ -491,6 +543,49 @@ mod tests {
         fs::remove_dir_all(folder).unwrap();
     }
 
+    /// Whether the picture numbered `id` was written, waited for.
+    fn waited(edits: &mut Edits, id: u32) -> bool {
+        loop {
+            if let Some(saved) = edits.saved(id) {
+                return saved;
+            }
+            thread::sleep(std::time::Duration::from_millis(2));
+        }
+    }
+
+    #[test]
+    fn a_picture_to_be_sent_is_small_turned_and_says_nothing_of_itself() {
+        let folder = std::env::temp_dir().join(format!("bek-fitted-{}", std::process::id()));
+        fs::create_dir_all(&folder).unwrap();
+        let place = |name: &str| folder.join(name);
+        // Its EXIF says that it is lying, and holds a word of its own.
+        let mut exif = b"Exif\0\0II*\0\x08\0\0\0\x01\0\x12\x01\x03\0\x01\0\0\0\x06\0\0\0".to_vec();
+        exif.extend(b"\0\0\0\0whereabouts");
+        let mut jpeg = Vec::new();
+        let picture = image::RgbImage::from_pixel(400, 200, image::Rgb([200, 40, 90]));
+        picture.write_with_encoder(JpegEncoder::new(&mut jpeg)).unwrap();
+        let mut taken = [b"\xFF\xD8\xFF\xE1", &(exif.len() as u16 + 2).to_be_bytes()[..]].concat();
+        taken.extend([&exif[..], &jpeg[2..]].concat());
+        fs::write(place("taken.jpg"), taken).unwrap();
+        fs::write(place("film.avi"), films::tests::avi((64, 32), 5)).unwrap();
+        RgbaImage::new(30, 30).save(place("clear.png")).unwrap();
+        let mut edits = Edits::default();
+        let mut sent = |from: &str| {
+            let to = place(from).with_extension("sent.jpg");
+            let id = edits.save_fitted((place(from), to.clone()), 100, None, &Bell::silent());
+            waited(&mut edits, id).then(|| fs::read(&to).unwrap())
+        };
+        let taken = sent("taken.jpg").unwrap();
+        assert!(!taken.windows(4).any(|four| four == b"Exif" || four == b"wher"));
+        assert_eq!(image::load_from_memory(&taken).unwrap().into_rgb8().dimensions(), (50, 100));
+        let film = image::load_from_memory(&sent("film.avi").unwrap()).unwrap().into_rgb8();
+        assert_eq!(film.dimensions(), (64, 32), "none is made larger");
+        let clear = image::load_from_memory(&sent("clear.png").unwrap()).unwrap().into_rgb8();
+        assert!(clear.get_pixel(9, 9).0[0] > 250, "nothing is seen as white");
+        assert!(sent("none.jpg").is_none());
+        fs::remove_dir_all(folder).unwrap();
+    }
+
     #[test]
     fn an_edited_picture_is_a_new_file_never_over_one() {
         let folder = std::env::temp_dir().join(format!("bek-saved-{}", std::process::id()));
@@ -499,14 +594,12 @@ mod tests {
         plain([200, 40, 90]).save(&from).unwrap();
         let mut edits = Edits::default();
         let mut save = |to: &Path| {
-            let id = edits.save(from.clone(), Edit { turns: 1, ..nothing() }, to.to_owned());
-            loop {
-                if let Some(saved) = edits.saved(id) {
-                    assert_eq!(edits.saved(id), None, "said once");
-                    return saved;
-                }
-                thread::sleep(std::time::Duration::from_millis(2));
-            }
+            let (turned, bell) = (Edit { turns: 1, ..nothing() }, Bell::silent());
+            let id = edits.save((from.clone(), to.to_owned()), turned, &bell);
+            let saved = waited(&mut edits, id);
+            assert_eq!(edits.saved(id), None, "said once");
+            assert!(bell.rang());
+            saved
         };
         assert!(save(&to));
         assert!(!save(&to), "it is there");

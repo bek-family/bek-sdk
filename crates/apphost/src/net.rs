@@ -13,7 +13,7 @@ mod pieces;
 use std::cell::Cell;
 use std::collections::{HashMap, HashSet};
 use std::net::IpAddr;
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
@@ -193,6 +193,41 @@ pub struct Way {
     pub answered: Arc<dyn Fn() + Send + Sync>,
 }
 
+/// What says that something the phone makes for an app on another thread is
+/// made: the app is run for it, off the screen too if it runs there.
+#[derive(Clone)]
+pub struct Bell {
+    arrived: Arc<AtomicBool>,
+    making: Arc<AtomicUsize>,
+    answered: Arc<dyn Fn() + Send + Sync>,
+}
+
+impl Bell {
+    /// Something more is being made: once it is, `ring`.
+    pub fn begin(&self) {
+        self.making.fetch_add(1, Ordering::AcqRel);
+    }
+
+    /// One of what was begun is made.
+    pub fn ring(&self) {
+        self.arrived.store(true, Ordering::Release);
+        self.making.fetch_sub(1, Ordering::AcqRel);
+        (self.answered)();
+    }
+
+    /// One nobody hears.
+    #[cfg(test)]
+    pub fn silent() -> Self {
+        Self { arrived: Arc::default(), making: Arc::default(), answered: Arc::new(|| {}) }
+    }
+
+    /// Whether it was rung.
+    #[cfg(test)]
+    pub fn rang(&self) -> bool {
+        self.arrived.load(Ordering::Acquire)
+    }
+}
+
 /// What requests go by: its TLS trusting Mozilla's roots and `trusted`.
 fn agent(trusted: &[Vec<u8>]) -> Agent {
     let mozilla = webpki_root_certs::TLS_SERVER_ROOT_CERTS.iter();
@@ -224,6 +259,7 @@ pub struct Fetches {
     flying: HashSet<u32>,
     answers: Arc<Mutex<HashMap<u32, Answer>>>,
     arrived: Arc<AtomicBool>,
+    making: Arc<AtomicUsize>,
     carried: Arc<AtomicU64>,
 }
 
@@ -238,6 +274,7 @@ impl Fetches {
             flying: HashSet::new(),
             answers: Arc::default(),
             arrived: Arc::default(),
+            making: Arc::default(),
             carried: Arc::default(),
         }
     }
@@ -311,6 +348,17 @@ impl Fetches {
     #[must_use]
     pub fn any(&self) -> bool {
         !self.flying.is_empty()
+    }
+
+    /// What says that something else the app waits for is made.
+    pub fn bell(&self) -> Bell {
+        let answered = Arc::clone(&self.network.answered);
+        Bell { arrived: Arc::clone(&self.arrived), making: Arc::clone(&self.making), answered }
+    }
+
+    /// Whether something else is being made for it.
+    pub fn is_making(&self) -> bool {
+        self.making.load(Ordering::Acquire) > 0
     }
 
     /// Whether an answer came since this was last taken.

@@ -9,6 +9,7 @@
 use render::Bitmap;
 
 use crate::bindings::bek::phone::{audio, video};
+use crate::films::Known;
 use crate::private::own_path;
 use crate::state::AppState;
 
@@ -184,6 +185,14 @@ impl video::Host for AppState {
         Ok(())
     }
 
+    fn dimensions(&mut self, path: String) -> wasmtime::Result<Option<(u32, u32)>> {
+        Ok(self.film(&path).map(|film| film.size))
+    }
+
+    fn length(&mut self, path: String) -> wasmtime::Result<u32> {
+        Ok(self.film(&path).map_or(0, |film| film.length_ms))
+    }
+
     fn view(&mut self) -> wasmtime::Result<Option<u32>> {
         Ok(self.video.view)
     }
@@ -237,6 +246,12 @@ impl AppState {
     /// Whether `path` is a file of the shared files the app may read.
     fn is_shared_file(&self, path: &str) -> bool {
         self.shared_at(path).is_some_and(|file| file.is_file())
+    }
+
+    /// What is known of the video at `path`, once it was looked at.
+    fn film(&mut self, path: &str) -> Option<&Known> {
+        let (file, bell) = (self.shared_at(path)?, self.fetches.bell());
+        self.shared.films.about(&file, &bell)
     }
 
     /// What plays, for an app that may hear of it: one that needs no files

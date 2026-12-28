@@ -12,6 +12,7 @@
 
 pub mod camera;
 pub mod check;
+mod films;
 mod http;
 pub mod inspect;
 pub mod log;

@@ -400,7 +400,9 @@ interface files {
     /// 512 or less is kept, and comes at once the next time. Put in the
     /// place of the picture numbered into, when that is one of the app's,
     /// else a new one. None for no picture, or past the pixels an app may
-    /// hold.
+    /// hold. Of a video (AVI, MP4, QuickTime, Matroska) it is the first
+    /// frame: none while the phone opens it, a moment, after which the app
+    /// is updated and may ask again.
     image: func(path: string, max: u32, into: u32) -> option<u32>;
     /// A picture an app has the bytes of (PNG or JPEG), as a song's cover
     /// among its tags: shown as image shows a file's, fitted within max
@@ -497,8 +499,15 @@ interface files {
     /// over one: a number to ask saved by, as it takes a moment; 0 when it
     /// is not begun.
     save-edited: func(path: string, edit: edit, to: string) -> u32;
+    /// The picture at path, or a video's first frame, fit to be sent:
+    /// turned as its EXIF says, fitted within max pixels a side and written
+    /// at to, a new file, never over one, as a JPEG (a PNG when its name
+    /// ends so) with nothing in it of where and when it was taken. A number
+    /// to ask saved by, as save-edited's.
+    save-fitted: func(path: string, max: u32, to: string) -> u32;
     /// Whether the picture of that number is written: none while it is not
-    /// yet, or for a number that is none's. Said once.
+    /// yet, or for a number that is none's. Said once; the app is updated
+    /// when there is an answer.
     saved: func(id: u32) -> option<bool>;
 }
 
@@ -714,6 +723,13 @@ interface video {
     /// start, with its sound, in the place of one that played. It stops as
     /// its app is left.
     play: func(path: string);
+    /// How wide and how high the video at path is, upright, in pixels, and
+    /// how long it lasts, in ms, as a message says it before it plays; its
+    /// first frame is files' image. None and 0 while the phone opens it, a
+    /// moment, after which the app is updated and may ask again; and for no
+    /// video, or a length its file does not say.
+    dimensions: func(path: string) -> option<tuple<u32, u32>>;
+    length: func(path: string) -> u32;
     /// What the video shows: the number of an image, as image-load's; none
     /// before one plays, or when path was not a video.
     view: func() -> option<u32>;
