@@ -93,6 +93,12 @@ impl Mounted {
 /// What makes each element's messages, by its number.
 pub(crate) type Handlers<M> = HashMap<Id, Vec<(&'static str, Handler<M>)>>;
 
+/// Whether what listens so is a control of its own, which a person does
+/// something to: not only told of what becomes of it.
+pub(crate) fn is_control<M>(its: &[(&'static str, Handler<M>)]) -> bool {
+    its.iter().any(|(kind, _)| !matches!(*kind, "sight" | "end" | LEFT | "transitionend"))
+}
+
 /// `node` made on the page, with all under it; its handlers kept.
 pub(crate) fn mount<M>(dom: &mut impl Dom, node: Node<M>, handlers: &mut Handlers<M>) -> Mounted {
     let id = dom.create(node.tag);
