@@ -8,8 +8,8 @@
 
 use std::time::Instant;
 
-use bek_dom::Document;
 use bek_dom::paint::Item;
+use bek_dom::{Document, NodeId};
 use render::{Canvas, Cells, Color, Fonts, Rect, Roll};
 
 use crate::bounds::moved_by;
@@ -80,6 +80,8 @@ struct Last {
     stamp: u64,
     look: Look,
     list: List,
+    /// The field that was drawn with the caret in it.
+    field: Option<NodeId>,
 }
 
 /// What all of a page is drawn by: another, and it is drawn whole.
@@ -159,10 +161,12 @@ impl Drawn {
         }
         let first = kept.as_ref().and_then(|kept| kept.list.first_unlike(&list));
         let kept = kept.filter(|kept| canvas.stamp() == Some(kept.stamp));
+        let left = kept.as_ref().and_then(|kept| kept.field);
         let changes = kept.and_then(|kept| Changes::of(&kept.list, &list, viewport));
-        let changes = changes.and_then(|changes| {
-            changes.worth(list.fields(field).map(|(_, reach)| reach), viewport)
-        });
+        // The caret left the one it was in, which is otherwise as it was.
+        let carets = [field, left.filter(|left| Some(*left) != field)].into_iter().flatten();
+        let carets = carets.flat_map(|field| list.fields(Some(field)).map(|(_, reach)| reach));
+        let changes = changes.and_then(|changes| changes.worth(carets, viewport));
         let (change, places) = self.moved(canvas, changes, (viewport, ground));
         let (origin, scale) = ((viewport.rect.x, viewport.rect.y), viewport.factor());
         let layers = &mut self.layers;
@@ -176,7 +180,7 @@ impl Drawn {
         let same = canvas.stamp().filter(|_| places.is_empty());
         let stamp = same.unwrap_or_else(|| canvas.name());
         self.layers.keep(&list.items);
-        self.last = Some(Last { stamp, look, list });
+        self.last = Some(Last { stamp, look, list, field });
         change
     }
 
@@ -412,6 +416,29 @@ mod tests {
         Drawn::default().draw(document, viewport, parts, None, GROUND);
         let off = again.rgba().iter().zip(whole.rgba()).map(|(a, b)| a.abs_diff(*b));
         (off.clone().max().unwrap(), off.filter(|off| *off > LIKE).count())
+    }
+
+    #[test]
+    fn the_caret_is_gone_from_the_field_it_left() {
+        let mut document = Document::new();
+        let fields = "<input id='one' value='bir'><input id='other' value='ikki'>";
+        document.set_markup(crate::dom::ROOT, fields).unwrap().unwrap();
+        document.add_stylesheet("input:focus { border-color: #000; box-shadow: none; }").unwrap();
+        let [one, other] = ["one", "other"].map(|id| document.element_by_id(id).unwrap());
+        let (images, now) = (Images::default(), Instant::now());
+        let (mut fonts, mut editor) = (Fonts::new(), Editor::new(now));
+        let (mut again, mut whole) = (Canvas::new(300, 200), Canvas::new(300, 200));
+        let viewport = Viewport::new(again.bounds(), false);
+        let mut drawn = Drawn::default();
+        for field in [one, other] {
+            document.user_focus(field);
+            let parts = (&mut again, &mut fonts, &images);
+            drawn.draw(&mut document, viewport, parts, Some((&mut editor, now)), Color::WHITE);
+            let parts = (&mut whole, &mut fonts, &images);
+            let new = &mut Drawn::default();
+            new.draw(&mut document, viewport, parts, Some((&mut editor, now)), Color::WHITE);
+        }
+        assert!(again.rgba() == whole.rgba());
     }
 
     #[test]
