@@ -12,6 +12,7 @@ use std::time::{Duration, Instant};
 use apphost::{App, RecorderAsk, Recording};
 use sound::OpusWriter;
 
+use crate::filming::Films;
 use crate::log::{Log, Source};
 
 /// How long a recording is while the clock stands still.
@@ -33,17 +34,24 @@ struct Going {
     since: Option<Instant>,
 }
 
-/// The microphone, and what it records.
+/// The microphone, and what it records; and the films (`filming`).
 #[derive(Default)]
 pub struct Recorder {
     going: Option<Going>,
     /// Whether the clock stands still.
-    pub still: bool,
+    still: bool,
+    films: Films,
 }
 
 impl Recorder {
+    /// The clock stands still, or goes.
+    pub fn hold_still(&mut self, still: bool) {
+        (self.still, self.films.still) = (still, still);
+    }
+
     /// The app told how its recording goes on.
     pub fn tell(&self, app: &mut App) {
+        self.films.tell(app);
         if let Some(going) = &self.going {
             let ms = millis(self.length(going));
             let loudness = 40 + (ms % SWELL_MS) * 50 / SWELL_MS;
@@ -51,8 +59,10 @@ impl Recorder {
         }
     }
 
-    /// What `app` asked of the microphone done.
-    pub fn answer(&mut self, app: &mut App, log: &mut Log) {
+    /// What `app` asked of the microphone done, and of its films; `camera` is
+    /// the picture its camera sees.
+    pub fn answer(&mut self, app: &mut App, camera: Option<&Path>, log: &mut Log) {
+        self.films.answer(app, camera, log);
         for ask in app.take_recorder_asks() {
             log.push(Source::App, said(&ask));
             match ask {

@@ -240,6 +240,23 @@ impl video::Host for AppState {
         }
         Ok(())
     }
+
+    fn make(&mut self, path: String, to: String, how: video::Making) -> wasmtime::Result<u32> {
+        Ok(self.make_film(&path, &to, how))
+    }
+
+    fn made(&mut self, id: u32) -> wasmtime::Result<Option<video::Progress>> {
+        Ok(self.film_made(id))
+    }
+
+    fn stop_making(&mut self, id: u32) -> wasmtime::Result<()> {
+        self.stop_film_made(id);
+        Ok(())
+    }
+
+    fn frames(&mut self, path: String, moments: Vec<u32>, side: u32) -> wasmtime::Result<Vec<u32>> {
+        Ok(self.film_frames(&path, &moments, side))
+    }
 }
 
 impl AppState {

@@ -13,6 +13,7 @@
 pub mod calling;
 mod camera;
 pub mod check;
+mod filming;
 mod films;
 mod http;
 pub mod inspect;

@@ -651,6 +651,34 @@ interface camera {
     pause-video: func();
     resume-video: func();
     video-paused: func() -> bool;
+
+    /// A film as it is recorded.
+    record filming {
+        /// How long it is so far, in ms: 0 until its first frame.
+        ms: u32,
+        /// How loud what the microphone hears now is, of 100.
+        loudness: u32,
+    }
+    /// What the view shows recorded to be sent, from now until stop-film,
+    /// with what the microphone hears, into a new file at path of the app's
+    /// own ("~/…"), its folders made; whether it was asked to. It is a
+    /// square of side pixels (even, 64 to 1080), the middle of the view, as
+    /// the view shows it: an MP4 file any phone plays (H.264 with AAC), some
+    /// 8 MB a minute at 384. It goes on as use-front turns to the other
+    /// camera. Only for an app whose manifest needs microphone too; not
+    /// while another goes on, or a video is recorded, nor over a file there.
+    start-film: func(path: string, side: u32) -> bool;
+    /// The app's film as it goes on; none when it records none.
+    film: func() -> option<filming>;
+    /// The film ended and kept: film-ended says so once its file is whole.
+    /// The phone does so itself as a call comes or the app is left.
+    stop-film: func();
+    /// The film ended, and none kept.
+    drop-film: func();
+    /// The length in ms of the app's film that ended since this was last
+    /// asked, kept in its file; 0 for one that could not be recorded, or was
+    /// dropped, of which there is no file. None when none ended.
+    film-ended: func() -> option<u32>;
 }
 
 /// The phone's microphone, recorded into a sound file: a note spoken, a
@@ -785,6 +813,48 @@ interface video {
     /// The video moved to ms into it, paused or not; one that ended goes on
     /// from there.
     seek: func(ms: u32);
+
+    /// How a video is made of another.
+    record making {
+        /// The part of it that is kept, in ms: from where, and until where,
+        /// to its end for none.
+        start: u32,
+        end: option<u32>,
+        /// How long its shorter side is, in pixels; as it is for none, or
+        /// for more than that.
+        side: option<u32>,
+        /// Without its sound.
+        muted: bool,
+        /// How many bits a second its pictures are made of.
+        bitrate: u32,
+    }
+    /// How far a video being made is.
+    variant progress {
+        /// So many thousandths of it are.
+        going(u32),
+        /// All of it: its file is whole.
+        made,
+        /// It could not be, or was stopped: there is no file.
+        failed,
+    }
+    /// The video at path made into another, cut, smaller, or without its
+    /// sound, written at to, a new file, never over one: an MP4 file any
+    /// phone plays (H.264 with AAC). A number to ask made by, as it takes
+    /// about as long as the video lasts; 0 when it is not begun, as where the
+    /// phone makes none. One is made after another.
+    make: func(path: string, to: string, how: making) -> u32;
+    /// How far the video of that number is: none for a number that is none's.
+    /// The app is updated a few times a second as it goes on; that it is made
+    /// or failed is said once.
+    made: func(id: u32) -> option<progress>;
+    /// The video of that number is not made: what there is of it is gone.
+    stop-making: func(id: u32);
+    /// What the video at path shows at each of moments, in ms into it, or a
+    /// little before, for a strip to cut it by: each the number of an image,
+    /// as image-load's, fitted within side pixels, clear until the phone read
+    /// it, for which the app is not updated; let go of by files'
+    /// forget-picture. None of them where the phone reads none.
+    frames: func(path: string, moments: list<u32>, side: u32) -> list<u32>;
 }
 
 /// The phone's own settings, for its Settings app: the theme, the
