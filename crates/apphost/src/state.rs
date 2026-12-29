@@ -250,8 +250,9 @@ pub struct AppState {
     pub own: OwnFiles,
     pub words: Words,
     pub limits: StoreLimits,
-    wasi: WasiCtx,
-    table: ResourceTable,
+    /// What it has of WASI, which is nothing of the phone; and what it holds
+    /// of the host by number.
+    wasi: (WasiCtx, ResourceTable),
 }
 
 impl AppState {
@@ -301,8 +302,7 @@ impl AppState {
             own: OwnFiles::default(),
             words: Words::default(),
             limits,
-            wasi: WasiCtx::builder().build(),
-            table: ResourceTable::new(),
+            wasi: (WasiCtx::builder().build(), ResourceTable::new()),
         }
     }
 
@@ -332,6 +332,6 @@ impl AppState {
 
 impl WasiView for AppState {
     fn ctx(&mut self) -> WasiCtxView<'_> {
-        WasiCtxView { ctx: &mut self.wasi, table: &mut self.table }
+        WasiCtxView { ctx: &mut self.wasi.0, table: &mut self.wasi.1 }
     }
 }
