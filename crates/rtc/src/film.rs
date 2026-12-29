@@ -7,7 +7,7 @@ use std::time::{Duration, Instant};
 
 use str0m::Rtc;
 use str0m::bwe::{Bitrate, BweKind};
-use str0m::format::Codec;
+use str0m::format::{Codec, PayloadParams};
 use str0m::media::{KeyframeRequestKind, Mid, Pt};
 use str0m::rtp::{RtpPacket, RtpWrite, SeqNo};
 use str0m::stats::MediaEgressStats;
@@ -39,10 +39,14 @@ pub struct Film {
     needed: bool,
 }
 
-/// The number the two have for VP8.
+/// What the two have agreed on of VP8.
+fn agreed(rtc: &Rtc) -> Option<&PayloadParams> {
+    rtc.codec_config().find(|it| it.spec().codec == Codec::Vp8)
+}
+
+/// The number they have for it.
 fn vp8(rtc: &Rtc) -> Option<Pt> {
-    let config = rtc.codec_config();
-    config.find(|it| it.spec().codec == Codec::Vp8).map(str0m::format::PayloadParams::pt)
+    agreed(rtc).map(PayloadParams::pt)
 }
 
 impl Film {
@@ -77,6 +81,13 @@ impl Film {
     /// picture's.
     pub fn is_of(&self, rtc: &Rtc, kind: u8) -> Option<Mid> {
         self.mid.filter(|_| vp8(rtc).is_some_and(|vp8| *vp8 == kind))
+    }
+
+    /// Whether a packet of the kind `kind` is of a picture's sent again,
+    /// which have a source of their own.
+    pub fn is_again(&self, rtc: &Rtc, kind: u8) -> bool {
+        self.mid.is_some()
+            && agreed(rtc).and_then(PayloadParams::resend).is_some_and(|again| *again == kind)
     }
 
     /// `frame`, of what was seen at `at`, sent.

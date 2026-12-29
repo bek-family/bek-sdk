@@ -291,6 +291,9 @@ impl Talk {
         let Some((kind, source)) = source(packet) else {
             return;
         };
+        if self.film.is_again(&self.rtc, kind) {
+            return;
+        }
         let Some(mid) = self.film.is_of(&self.rtc, kind).or(self.terms.mid) else {
             return;
         };

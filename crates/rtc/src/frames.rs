@@ -126,10 +126,10 @@ impl Frames {
             self.missing = None;
             return Some(self.put_together(from, to));
         }
-        if self.next.is_some() && !self.waiting.is_empty() {
+        if self.comes() {
             let since = *self.missing.get_or_insert(now);
             if now.saturating_duration_since(since) >= PATIENCE {
-                self.lose();
+                self.give_up();
             }
         }
         None
@@ -167,6 +167,21 @@ impl Frames {
         frame
     }
 
+    /// Whether there is some of a frame that would be given once the rest of
+    /// it came, and of those before it.
+    fn comes(&self) -> bool {
+        let waits = |part: &Part| self.next.is_some() || part.key;
+        self.waiting.values().any(waits)
+    }
+
+    /// What waits let go of, but for one that stands alone and began since.
+    fn give_up(&mut self) {
+        if self.next.is_none() {
+            self.waiting.clear();
+        }
+        self.lose();
+    }
+
     /// None is given from now on until one that stands alone.
     pub fn lose(&mut self) {
         (self.next, self.missing) = (None, None);
@@ -174,9 +189,9 @@ impl Frames {
         self.waiting = key.map(|key| self.waiting.split_off(&key)).unwrap_or_default();
     }
 
-    /// Whether only a frame that stands alone helps.
+    /// Whether only a frame that stands alone helps, and none is on its way.
     pub fn is_lost(&self) -> bool {
-        self.any && self.next.is_none()
+        self.any && self.next.is_none() && !self.comes()
     }
 
     /// When what is missing is given up.
@@ -248,6 +263,16 @@ mod tests {
         let (key, packets) = frame(true, 3000, 8);
         give(&mut frames, packets);
         assert_eq!(frames.take(soon + PATIENCE), Some(key));
+    }
+
+    #[test]
+    fn a_first_frame_whose_packets_come_is_not_asked_for_until_it_is_late() {
+        let (mut frames, now) = (Frames::default(), Instant::now());
+        let (_, mut packets) = frame(true, 3000, 0);
+        packets.remove(1);
+        give(&mut frames, packets);
+        assert!(frames.take(now).is_none() && !frames.is_lost(), "the rest is on its way");
+        assert!(frames.take(now + PATIENCE).is_none() && frames.is_lost());
     }
 
     #[test]
