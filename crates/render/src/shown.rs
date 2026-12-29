@@ -4,7 +4,7 @@
 
 use std::ops::Range;
 
-use crate::{Canvas, bands};
+use crate::{Canvas, Cells, bands};
 
 /// A screen's memory.
 pub struct Memory<'a> {
@@ -14,13 +14,18 @@ pub struct Memory<'a> {
     pub order: Order,
 }
 
-/// The order a pixel's channels are in, the fourth of them not looked at.
+/// The order a pixel's channels are in.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Order {
     /// Red first, as a canvas has them.
     Rgba,
-    /// Blue first, as most computers' screens have them.
+    /// Blue first, as most computers' screens have them, all opaque: the
+    /// fourth is not looked at.
     Bgra,
+    /// Blue first, and how opaque the pixel is, which the others are
+    /// multiplied by: a window what is behind shows through (Wayland's
+    /// ARGB8888).
+    BgraClear,
 }
 
 /// Which way up what is drawn lies on the screen of a device held that way.
@@ -104,13 +109,34 @@ impl Canvas {
             }
         });
     }
+
+    /// Its pixels in `place`, put where they are in memory as large as it:
+    /// what changed of a window, in the buffer it shows next.
+    pub fn put_cells(&self, place: Cells, memory: &mut Memory<'_>) {
+        let (stride, pitch) = (self.width() as usize * 4, memory.pitch);
+        let order = memory.order;
+        let right = (place.x + place.width).min(self.width()) as usize * 4;
+        let (left, bottom) = (place.x as usize * 4, (place.y + place.height).min(self.height()));
+        if left >= right || place.y >= bottom {
+            return;
+        }
+        let first = place.y as usize;
+        let end = ((bottom as usize - 1) * pitch + right).min(memory.pixels.len());
+        let source = self.rgba();
+        bands::each(&mut memory.pixels[first * pitch..end], pitch, |from, band| {
+            for (index, row) in band.chunks_mut(pitch).enumerate() {
+                let y = first + from + index;
+                put_row(&source[y * stride + left..][..right - left], &mut row[left..right], order);
+            }
+        });
+    }
 }
 
 /// A row of RGBA pixels put in a screen's memory, in its order.
 pub(crate) fn put_row(row: &[u8], onto: &mut [u8], order: Order) {
     match order {
         Order::Rgba => onto.copy_from_slice(row),
-        Order::Bgra => {
+        Order::Bgra | Order::BgraClear => {
             for (onto, pixel) in onto.as_chunks_mut::<4>().0.iter_mut().zip(row.as_chunks::<4>().0)
             {
                 *onto = ordered(*pixel, order);
@@ -125,6 +151,7 @@ pub(crate) const fn ordered(pixel: [u8; 4], order: Order) -> [u8; 4] {
     match order {
         Order::Rgba => pixel,
         Order::Bgra => [pixel[2], pixel[1], pixel[0], 0xFF],
+        Order::BgraClear => [pixel[2], pixel[1], pixel[0], pixel[3]],
     }
 }
 
@@ -146,6 +173,21 @@ mod tests {
             let others = pixels[..2 * 14].iter().chain(&pixels[2 * 14 + 12..]);
             assert!(others.copied().all(|byte| byte == 7), "nothing else is touched");
         }
+    }
+
+    #[test]
+    fn a_place_of_a_window_is_put_with_how_opaque_it_is() {
+        let mut canvas = Canvas::new(4, 4);
+        canvas.fill(Rect::new(1.0, 1.0, 2.0, 2.0), 0.0, Color::rgb(0xFF_80_00).with_alpha(128));
+        let mut pixels = vec![7; 4 * 16];
+        let memory = &mut Memory { pixels: &mut pixels, pitch: 16, order: Order::BgraClear };
+        canvas.put_cells(Cells { x: 1, y: 1, width: 1, height: 9 }, memory);
+        let at = |x: usize, y: usize| &pixels[y * 16 + x * 4..][..4];
+        let [blue, green, red, alpha] = at(1, 1) else { unreachable!("four bytes a pixel") };
+        assert_eq!((*blue, *alpha), (0, 128));
+        assert!(red.abs_diff(128) <= 1 && green.abs_diff(64) <= 1, "multiplied: {red} {green}");
+        assert_eq!(at(1, 3), [0; 4], "nothing is drawn there: clear");
+        assert_eq!((at(0, 1), at(2, 1), at(1, 0)), (&[7; 4][..], &[7; 4][..], &[7; 4][..]));
     }
 
     #[test]

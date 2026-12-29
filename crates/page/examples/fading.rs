@@ -23,7 +23,7 @@ fn main() {
     let tabs = ["one", "two"].map(|id| document.element_by_id(id).unwrap());
     let mut anew = Canvas::new(SIZE.0, SIZE.1);
     let rect = Rect::new(0.0, 100.0, SIZE.0 as f32, SIZE.1 as f32 - 240.0);
-    let viewport = Viewport { rect, dark: false, scale: SCALE };
+    let viewport = Viewport { scale: SCALE, ..Viewport::new(rect, false) };
     let (mut fonts, images, mut drawn) = (Fonts::new(), Images::default(), Drawn::kept_elsewhere());
     let mut roll = Roll::of(&anew, anew.cells(rect));
     let mut memory = vec![0u8; SIZE.0 as usize * SIZE.1 as usize * 4];

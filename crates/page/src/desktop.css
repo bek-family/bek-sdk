@@ -1,0 +1,20 @@
+/* What a page gets on a computer beside its own look: what the pointer is
+   over washed a little, and a ring round what the keyboard is on. The rules
+   weigh as little as they can, so that an app's own say more. */
+@media (hover: hover) {
+  x-chip:not(.selected):hover, x-tab:not(.selected):hover,
+  x-nav-item:not(.selected):hover, x-app-bar > x-icon:hover,
+  x-app-bar > x-icon:not(.filled):hover, x-act:not(.filled):hover {
+    background: var(--bek-hairline);
+  }
+  x-fab:hover, button.filled:hover, button.tonal:hover, button.critical:hover,
+  button.quiet:hover {
+    opacity: 0.9;
+  }
+  button.filled:hover { background: var(--bek-accent); }
+  button.tonal:hover { background: var(--bek-tint); }
+  button.critical:hover { background: var(--bek-critical); }
+}
+[data-keyboard-on] {
+  box-shadow: 0 0 0 2px var(--bek-ground, var(--bek-bg)), 0 0 0 4px var(--bek-accent) !important;
+}

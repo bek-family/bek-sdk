@@ -6,6 +6,7 @@ mod again;
 mod bounds;
 mod color;
 mod controls;
+pub mod desktop;
 mod drag;
 mod edit;
 mod flick;
@@ -54,21 +55,25 @@ pub struct Viewport {
     /// the phone, 2 on a desktop's high-density screen, more as a page is zoomed
     /// in. The page is laid out in its own pixels and drawn in the screen's.
     pub scale: f32,
+    /// Whether a pointer that can hover is over it, as on a computer; not on
+    /// a touch screen.
+    pub hover: bool,
 }
 
 impl Viewport {
     /// A page shown at `rect` on the screen, a CSS pixel a pixel of it.
     #[must_use]
     pub fn new(rect: Rect, dark: bool) -> Self {
-        Self { rect, dark, scale: 1.0 }
+        Self { rect, dark, scale: 1.0, hover: false }
     }
 
-    /// What the page's CSS sees: its size and theme, on a touch screen.
+    /// What the page's CSS sees: its size and theme, and whether a pointer
+    /// hovers.
     #[must_use]
     pub fn env(self) -> Env {
         let scale = self.factor();
         let (width, height) = (self.rect.width / scale, self.rect.height / scale);
-        Env { width, height, dark: self.dark, hover: false }
+        Env { width, height, dark: self.dark, hover: self.hover }
     }
 
     /// The scale, never 0 or less: a page cannot be drawn smaller than

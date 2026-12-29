@@ -258,7 +258,7 @@ impl Painter<'_> {
         };
         let page = self.canvas.bounds();
         let there = Rect::new(past.0, past.1, page.width * size, page.height * size);
-        let area = extent(layer.items, Viewport { rect: there, dark: false, scale });
+        let area = extent(layer.items, Viewport { scale, ..Viewport::new(there, false) });
         let most = page.width * page.height * MOST;
         let area = if area.width * area.height > most {
             let seen = around(&onto.inverse()?, self.canvas.clip_rect());
@@ -282,7 +282,7 @@ impl Painter<'_> {
         let mut canvas = Canvas::new(sheet.area.width as u32, sheet.area.height as u32);
         let origin = (sheet.past.0 - sheet.area.x, sheet.past.1 - sheet.area.y);
         let size = Rect::new(origin.0, origin.1, canvas.width() as f32, canvas.height() as f32);
-        let viewport = Viewport { rect: size, dark: false, scale: sheet.scale };
+        let viewport = Viewport { scale: sheet.scale, ..Viewport::new(size, false) };
         let reach: Vec<Rect> = layer.items.iter().map(|item| bounds(item, viewport)).collect();
         let mut painter = Painter {
             canvas: &mut canvas,
