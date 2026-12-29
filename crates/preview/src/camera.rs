@@ -1,13 +1,14 @@
 //! The phone's camera, stood in for by a picture the preview is given
 //! (`--camera`, a test's `camera`): the app sees it as it would what is
-//! before the phone, on the back and on the front, near and wide alike; a
+//! before the phone, on the back and on the front, near and wide alike, in
+//! a call too; a
 //! photo is that picture among the shared files, a video its name alone;
 //! and a code in it is read as the phone reads one.
 
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use apphost::{App, CameraAsk, Cameras};
+use apphost::{App, CameraAsk, Cameras, Sight};
 use image::RgbaImage;
 
 /// The names of the photos and videos taken: as the phone names them, at
@@ -27,12 +28,12 @@ fn cut((width, height): (u32, u32), (across, down): (u32, u32)) -> (u32, u32) {
     }
 }
 
-/// The camera: its picture and the file that is, whether the app was shown
+/// The camera: its picture and the file that is, what the app was shown of
 /// it, and how many photos and videos were taken.
 pub struct Camera {
     file: PathBuf,
     picture: RgbaImage,
-    shown: bool,
+    shown: Option<Sight>,
     looked: bool,
     taken: u32,
 }
@@ -46,7 +47,7 @@ impl Camera {
     pub fn of(file: &Path) -> Result<Self, String> {
         let picture =
             image::open(file).map_err(|error| format!("{}: {error}", file.display()))?.into_rgba8();
-        Ok(Self { file: file.to_owned(), picture, shown: false, looked: false, taken: 0 })
+        Ok(Self { file: file.to_owned(), picture, shown: None, looked: false, taken: 0 })
     }
 
     /// The cameras of a phone that has them all.
@@ -54,17 +55,21 @@ impl Camera {
 
     /// An app begun: it has seen nothing yet.
     pub fn begin(&mut self) {
-        (self.shown, self.looked) = (Default::default(), Default::default());
+        (self.shown, self.looked) = (None, false);
     }
 
     /// The app shown what the camera sees, once it asks, and what it asked
     /// done, a line for each; `shared` is the shared files' folder.
     pub fn answer(&mut self, app: &mut App, shared: Option<&Path>) -> Vec<String> {
         let (width, height) = self.picture.dimensions();
-        if !self.shown && app.camera_view().is_some() {
-            self.shown = app.put_camera_frame(width, height, self.picture.as_raw().clone());
-            app.set_loudness(Some(LOUDNESS));
-            app.refresh();
+        let sight = app.camera_view();
+        if sight != self.shown {
+            self.shown = sight
+                .filter(|_| app.put_camera_frame(width, height, self.picture.as_raw().clone()));
+            if self.shown.is_some() {
+                app.set_loudness(Some(LOUDNESS));
+                app.refresh();
+            }
         }
         if let Some(sight) = app.camera_view() {
             app.set_photo_size(cut((width, height), sight.shape));

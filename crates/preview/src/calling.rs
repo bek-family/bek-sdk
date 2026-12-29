@@ -1,7 +1,9 @@
-//! Voice calls as the preview has them (`rtc`): the lines are real, their
-//! sound is not. The microphone hums, as the one that records does, nothing
-//! is played, and the log says how loud the other was heard. Who it rings
-//! for the log says too.
+//! Calls as the preview has them (`rtc`): the lines are real, their sound
+//! is not. The microphone hums, as the one that records does, nothing is
+//! played, and the log says how loud the other was heard; what is seen is
+//! drawn (`pictures`). Who it rings for the log says too.
+
+mod pictures;
 
 use std::f32::consts::TAU;
 use std::sync::mpsc::{Receiver, channel};
@@ -9,6 +11,7 @@ use std::time::{Duration, Instant};
 
 use apphost::{App, FRAME, Ring, VOICE_RATE, Voice};
 
+use self::pictures::Pictures;
 use crate::log::{Log, Source};
 
 /// The hum, and how it comes and goes: a steady one would be taken for the
@@ -31,6 +34,8 @@ struct Heard {
 pub struct Calling {
     going: Option<Receiver<Heard>>,
     ringing: Option<Ring>,
+    /// What is seen in it.
+    pub pictures: Pictures,
 }
 
 impl Calling {
