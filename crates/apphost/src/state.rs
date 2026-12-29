@@ -16,6 +16,7 @@ use crate::camera::{CameraAsk, CameraState};
 use crate::clipboard::Copied;
 use crate::contacts::Faces;
 use crate::files::Shared;
+use crate::filming::{FilmAsk, Films};
 use crate::glance::GlanceAsk;
 use crate::media::{AudioAsk, AudioView, Skip, VideoAsk, VideoState};
 use crate::moving::Moves;
@@ -164,6 +165,8 @@ pub struct Requests {
     pub video: Vec<VideoAsk>,
     /// What it asked of the microphone, in order.
     pub recorder: Vec<RecorderAsk>,
+    /// What it asked of its films, in order.
+    pub films: Vec<FilmAsk>,
     /// What it asked of the web engine, in order.
     pub web: Vec<WebAsk>,
     /// The picker it asked for (`pick`), if it did.
@@ -225,6 +228,8 @@ pub struct AppState {
     pub video: VideoState,
     /// The microphone, as it records with it.
     pub recorder: RecorderState,
+    /// The videos it records and has made, to be sent.
+    pub films: Films,
     /// Its tabs of the web.
     pub web: WebState,
     /// What another app opened it with, until it reads it.
@@ -283,6 +288,7 @@ impl AppState {
             skips: VecDeque::new(),
             video: VideoState::default(),
             recorder: RecorderState::default(),
+            films: Films::default(),
             web: WebState::default(),
             argument: None,
             given: None,

@@ -96,6 +96,8 @@ impl Media {
             VideoAsk::Stop => self.video = VideoClock::default(),
             VideoAsk::Pause => self.video.paused = true,
             VideoAsk::Resume => self.video.paused = false,
+            // Nothing is heard here at all.
+            VideoAsk::Mute(_) => {}
             VideoAsk::Seek(ms) => self.video.position_ms = ms.min(self.video.duration_ms),
         }
     }

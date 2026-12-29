@@ -49,6 +49,12 @@ impl Camera {
         Ok(Self { file: file.to_owned(), picture, shown: false, looked: false, taken: 0 })
     }
 
+    /// The file its picture is.
+    #[must_use]
+    pub fn file(&self) -> &Path {
+        &self.file
+    }
+
     /// The cameras of a phone that has them all.
     pub const ALL: Cameras = Cameras { back: true, front: true, wide: true, light: true };
 

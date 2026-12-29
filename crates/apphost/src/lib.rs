@@ -14,6 +14,7 @@ mod edit;
 mod emergency;
 mod family;
 mod files;
+mod filming;
 mod films;
 mod glance;
 mod host_api;
@@ -66,6 +67,7 @@ pub use family::{
     SleepHours, Wish, WishAnswer,
 };
 pub use files::FOLDERS as SHARED_FOLDERS;
+pub use filming::{FilmAsk, Filming, Made, Making};
 pub use films::{Film, OpenFilm, open_film};
 pub use glance::{Glance, GlanceAsk, GlanceLine};
 pub use media::{AudioAsk, AudioView, Skip, VideoAsk, VideoClock};
@@ -573,6 +575,58 @@ impl App {
         (recorder.going, recorder.ended) = (None, Some(ms));
         self.store.data_mut().shared.private.changed();
         self.refresh();
+    }
+
+    /// Whether the device records films and makes videos of others, for
+    /// `camera`'s `start-film` and `video`'s `make` and `frames`: not, until
+    /// this says so.
+    pub fn offer_films(&mut self, makes: bool) {
+        self.store.data_mut().films.offered = makes;
+    }
+
+    /// What it asked of its films since it was last asked, in order.
+    pub fn take_film_asks(&mut self) -> Vec<FilmAsk> {
+        std::mem::take(&mut self.store.data_mut().requests.films)
+    }
+
+    /// How the film it records goes on, for its `film` to say.
+    pub fn set_film(&mut self, filming: Filming) {
+        self.store.data_mut().films.going = Some(filming);
+    }
+
+    /// The film it recorded ended, `ms` long in its file, or 0 when there is
+    /// none; an update asked for, for it to see.
+    pub fn film_ended(&mut self, ms: u32) {
+        let state = self.store.data_mut();
+        (state.films.going, state.films.ended) = (None, Some(ms));
+        state.shared.private.changed();
+        self.refresh();
+    }
+
+    /// How far the video of that number, made of another, is; an update
+    /// asked for, for it to see.
+    pub fn film_made(&mut self, id: u32, made: Made) {
+        let state = self.store.data_mut();
+        if let Some(its) = state.films.making.iter_mut().find(|(its, _)| *its == id) {
+            its.1 = made;
+            if !matches!(made, Made::Going(_)) {
+                state.shared.private.changed();
+            }
+            self.refresh();
+        }
+    }
+
+    /// What a video of its shows at a moment it asked for, `rgba`, `width`
+    /// by `height`, in the place of its clear picture of that number.
+    /// Whether it still has it, and its page is to be drawn again.
+    pub fn put_film_picture(
+        &mut self,
+        picture: u32,
+        (width, height): (u32, u32),
+        rgba: Vec<u8>,
+    ) -> bool {
+        let frame = Bitmap::from_rgba(width, height, rgba);
+        frame.is_some_and(|frame| self.store.data_mut().images.replace(picture, frame))
     }
 
     /// Whether the device has a web engine, for an app that needs `web`.

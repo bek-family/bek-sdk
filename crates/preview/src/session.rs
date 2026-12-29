@@ -223,7 +223,7 @@ pub struct Session {
     moves_at: Option<Instant>,
     /// Its sound and its video.
     media: Media,
-    /// The microphone, as a computer's preview has one.
+    /// The microphone, as a computer's preview has one, and the films.
     recorder: Recorder,
     /// Its call.
     calling: Calling,
@@ -448,7 +448,7 @@ impl Session {
         self.failure = None;
         self.recorder = Recorder::default();
         self.calling = Calling::default();
-        self.recorder.still = self.settings.context().fixed_millis.is_some();
+        self.recorder.hold_still(self.settings.context().fixed_millis.is_some());
         let started = Instant::now();
         let setup = self.setup();
         let app = fs::read(&self.origin.identity.component)
@@ -459,6 +459,7 @@ impl Session {
         self.timing = Timing { start: millis_since(started), ..Timing::default() };
         match app {
             Ok(mut app) => {
+                app.offer_films(true);
                 app.set_phone(self.origin.phone.clone());
                 if let Some(store) = &self.origin.store {
                     app.set_store(store.view.clone());
@@ -597,7 +598,7 @@ impl Session {
         }
         let now = self.settings.context().fixed_millis.unwrap_or_else(now_millis);
         answer_phone(app, &mut self.origin.phone, (&mut self.log, now));
-        self.recorder.answer(app, &mut self.log);
+        self.recorder.answer(app, self.origin.camera.as_ref().map(Camera::file), &mut self.log);
         self.calling.answer(app, &mut self.log);
         handed_over(app, &mut self.log);
         for notice in app.take_notices() {

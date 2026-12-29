@@ -121,7 +121,8 @@ impl camera::Host for AppState {
     }
 
     fn start_video(&mut self) -> wasmtime::Result<()> {
-        if !self.camera.recording && self.camera.view.is_some() {
+        let films = self.films.going.is_some();
+        if !self.camera.recording && !films && self.camera.view.is_some() {
             (self.camera.recording, self.camera.paused) = (true, false);
             self.ask_camera(CameraAsk::StartVideo);
         }
@@ -154,6 +155,28 @@ impl camera::Host for AppState {
 
     fn video_paused(&mut self) -> wasmtime::Result<bool> {
         Ok(self.camera.recording && self.camera.paused)
+    }
+
+    fn start_film(&mut self, path: String, side: u32) -> wasmtime::Result<bool> {
+        Ok(self.begin_film(&path, side))
+    }
+
+    fn film(&mut self) -> wasmtime::Result<Option<camera::Filming>> {
+        Ok(self.film_now())
+    }
+
+    fn stop_film(&mut self) -> wasmtime::Result<()> {
+        self.end_film(true);
+        Ok(())
+    }
+
+    fn drop_film(&mut self) -> wasmtime::Result<()> {
+        self.end_film(false);
+        Ok(())
+    }
+
+    fn film_ended(&mut self) -> wasmtime::Result<Option<u32>> {
+        Ok(self.films.ended.take())
     }
 
     fn photo_size(&mut self) -> wasmtime::Result<Option<(u32, u32)>> {
