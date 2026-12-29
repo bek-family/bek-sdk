@@ -422,7 +422,7 @@ mod tests {
     fn the_caret_is_gone_from_the_field_it_left() {
         let mut document = Document::new();
         let fields = "<input id='one' value='bir'><input id='other' value='ikki'>";
-        document.set_markup(crate::dom::ROOT, fields).unwrap().unwrap();
+        document.set_markup(dom::ROOT, fields).unwrap().unwrap();
         document.add_stylesheet("input:focus { border-color: #000; box-shadow: none; }").unwrap();
         let [one, other] = ["one", "other"].map(|id| document.element_by_id(id).unwrap());
         let (images, now) = (Images::default(), Instant::now());
