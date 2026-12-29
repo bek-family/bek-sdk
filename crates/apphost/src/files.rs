@@ -92,9 +92,18 @@ pub(crate) fn is_named(path: &str) -> bool {
     })
 }
 
+impl AppState {
+    /// What is in the folder at `path`. The shared folders themselves may be
+    /// links to the person's own, as a computer has them; in one, a link
+    /// leads nowhere: it could lead out of what the app may see, or round.
+    fn listed(&self, path: &str) -> Vec<files::DatedEntry> {
+        self.shared_at(path).map(|folder| dated(&folder, path.is_empty())).unwrap_or_default()
+    }
+}
+
 impl files::Host for AppState {
     fn list(&mut self, path: String) -> wasmtime::Result<Vec<files::Entry>> {
-        let entries = self.shared_at(&path).map(|folder| dated(&folder)).unwrap_or_default();
+        let entries = self.listed(&path);
         let undated = |entry: files::DatedEntry| files::Entry {
             name: entry.name,
             folder: entry.folder,
@@ -104,7 +113,7 @@ impl files::Host for AppState {
     }
 
     fn dated(&mut self, path: String) -> wasmtime::Result<Vec<files::DatedEntry>> {
-        Ok(self.shared_at(&path).map(|folder| dated(&folder)).unwrap_or_default())
+        Ok(self.listed(&path))
     }
 
     fn rename(&mut self, from: String, to: String) -> wasmtime::Result<bool> {
@@ -356,11 +365,13 @@ fn length(path: &Path) -> u64 {
 }
 
 /// What is in `folder`, by name: what is hidden, or cannot be read, left
-/// out.
-fn dated(folder: &Path) -> Vec<files::DatedEntry> {
+/// out. A link is what it leads to only where `links` says so.
+fn dated(folder: &Path, links: bool) -> Vec<files::DatedEntry> {
     let entry = |entry: fs::DirEntry| {
         let name = entry.file_name().into_string().ok()?;
-        let meta = entry.metadata().ok()?;
+        let own = entry.metadata().ok()?;
+        let leads = links && own.is_symlink();
+        let meta = if leads { fs::metadata(entry.path()).ok()? } else { own };
         let folder = meta.is_dir();
         let since = meta.modified().ok().and_then(|at| at.duration_since(UNIX_EPOCH).ok());
         let changed_millis =
@@ -495,6 +506,27 @@ mod tests {
     }
 
     #[test]
+    fn the_shared_folders_may_be_links_and_a_link_in_one_leads_nowhere() {
+        let root = std::env::temp_dir().join(format!("bek-linked-files-{}", std::process::id()));
+        let (persons, shared) = (root.join("Rasmlar"), root.join("shared"));
+        fs::create_dir_all(&persons).unwrap();
+        fs::create_dir_all(&shared).unwrap();
+        fs::write(persons.join("a.jpg"), b"a").unwrap();
+        std::os::unix::fs::symlink(&root, persons.join("round")).unwrap();
+        std::os::unix::fs::symlink(&persons, shared.join("Pictures")).unwrap();
+        let mut app = crate::calls::tests::state(&["files"]);
+        app.shared.root = Some(shared);
+        let folders = |app: &mut AppState, path: &str| {
+            let entries = app.list(path.to_owned()).unwrap().into_iter();
+            entries.map(|entry| (entry.name, entry.folder)).collect::<Vec<_>>()
+        };
+        assert_eq!(folders(&mut app, ""), [("Pictures".to_owned(), true)]);
+        let inside = [("a.jpg".to_owned(), false), ("round".to_owned(), false)];
+        assert_eq!(folders(&mut app, "Pictures"), inside);
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
     fn an_apps_own_files_are_written_part_by_part_and_need_no_files() {
         let data = std::env::temp_dir().join(format!("bek-own-files-{}", std::process::id()));
         let mut app = crate::calls::tests::state(&["storage"]);
@@ -549,9 +581,10 @@ mod tests {
         assert!(renamed(&folder.join("a.txt"), &folder.join("in/a.txt")));
         assert!(!renamed(&folder.join("a.txt"), &folder.join("c.txt")), "it is gone");
         assert!(!renamed(&folder.join("in"), &folder.join("in/in")), "not into itself");
-        let names: Vec<String> = dated(&folder).into_iter().map(|entry| entry.name).collect();
+        let names: Vec<String> =
+            dated(&folder, false).into_iter().map(|entry| entry.name).collect();
         assert_eq!(names, ["b.txt", "in"]);
-        assert!(dated(&folder)[0].changed_millis > 1_700_000_000_000);
+        assert!(dated(&folder, false)[0].changed_millis > 1_700_000_000_000);
         assert_eq!(fs::read(folder.join("in/a.txt")).unwrap(), b"one");
         fs::remove_dir_all(folder).unwrap();
     }
