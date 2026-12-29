@@ -518,6 +518,7 @@ impl Session {
             // Its page is a browser's, which shows no picker of its own.
             picker: self.origin.offers,
             wallpaper: self.origin.offers,
+            secrecy: self.origin.offers,
         }
     }
 

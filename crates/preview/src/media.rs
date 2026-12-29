@@ -99,6 +99,8 @@ impl Media {
             // Nothing is heard here at all.
             VideoAsk::Mute(_) => {}
             VideoAsk::Seek(ms) => self.video.position_ms = ms.min(self.video.duration_ms),
+            // Said in the log: no time goes on for it to be quicker.
+            VideoAsk::Speed(_) => {}
         }
     }
 }

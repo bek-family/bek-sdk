@@ -31,6 +31,7 @@ mod private;
 mod radio;
 mod recorder;
 mod rtc;
+mod secrecy;
 mod share;
 mod socket;
 mod state;
@@ -225,6 +226,9 @@ pub struct Setup {
     /// Whether the device has a wallpaper its `wallpaper` offers pictures
     /// for ([`App::take_wallpaper_offer`]).
     pub wallpaper: bool,
+    /// Whether the device leaves a page its app hides (`secrecy`,
+    /// [`App::hides`]) out of its pictures of the screen.
+    pub secrecy: bool,
 }
 
 /// An app, running.
@@ -265,6 +269,7 @@ impl App {
         state.own = own;
         state.picks.offered = setup.picker;
         state.wallpaper.offered = setup.wallpaper;
+        state.secrecy = secrecy::Secrecy::begun(setup.secrecy);
         let mut store = Store::new(engine, state);
         store.limiter(|state| &mut state.limits);
         // Before instantiation too: a component may run code while it is
@@ -708,6 +713,13 @@ impl App {
     /// embedder to put on its device's clipboard.
     pub fn take_copied(&mut self) -> Option<Copied> {
         self.store.data_mut().requests.copied.take()
+    }
+
+    /// Whether its page is to be in no picture of the screen (`secrecy`): the
+    /// embedder's screenshots, its recordings, its cards of the apps open.
+    #[must_use]
+    pub fn hides(&self) -> bool {
+        self.store.data().secrecy == secrecy::Secrecy::Hidden
     }
 
     /// What it said at a glance since it was last asked (`glance`), for the
