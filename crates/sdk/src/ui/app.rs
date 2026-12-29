@@ -6,8 +6,9 @@ use std::any::Any;
 use std::cell::RefCell;
 
 use super::dom::{Dom, HostDom, Id};
+use super::native::Happened;
 use super::node::Node;
-use super::patch::{self, Handlers, LEFT, Mounted};
+use super::patch::{self, Handlers, Mounted};
 
 /// An app written with widgets, as Flutter's are: a state, its view, and
 /// what each message does to it.
@@ -58,8 +59,13 @@ pub(crate) struct Runtime<A: App> {
 
 impl<A: App> Runtime<A> {
     pub(crate) fn new() -> Self {
+        Self::of(A::default())
+    }
+
+    /// `app` as it is, not on a page yet.
+    pub(crate) fn of(app: A) -> Self {
         let (page, handlers, language) = (None, Handlers::new(), String::new());
-        Self { app: A::default(), page, handlers, back: false, language, focused: None }
+        Self { app, page, handlers, back: false, language, focused: None }
     }
 
     /// The page made as the app's view says now.
@@ -95,7 +101,7 @@ impl<A: App> Runtime<A> {
     }
 
     /// The animation of `id` ended: whether it was going out, and is gone.
-    fn has_left(&self, dom: &mut impl Dom, id: Id) -> bool {
+    pub(super) fn has_left(&self, dom: &mut impl Dom, id: Id) -> bool {
         self.page.as_ref().is_some_and(|page| page.has_left(dom, id))
     }
 
@@ -170,19 +176,15 @@ pub fn step<A: App>() {
             changed = true;
         }
         for event in &events {
-            let (target, current) = (event.target, event.current);
-            if event.kind == LEFT && runtime.has_left(&mut HostDom, target) {
-                continue;
-            }
-            let place = match event.kind.as_str() {
-                "click" => Some(format!("{} {}", event.x, event.y)),
-                "point" | "hold" | "finger" | "pinch" => {
-                    Some(format!("{} {} {}", event.value, event.x, event.y))
-                }
-                _ => None,
+            let happened = Happened {
+                kind: &event.kind,
+                target: event.target,
+                current: event.current,
+                value: &event.value,
+                x: event.x,
+                y: event.y,
             };
-            let value = place.as_deref().unwrap_or(&event.value);
-            changed |= runtime.answer(&event.kind, (target, current), value);
+            changed |= runtime.happened(&mut HostDom, &happened);
         }
         if changed {
             runtime.render(&mut HostDom);
