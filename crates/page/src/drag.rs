@@ -11,7 +11,8 @@
 //! it back to the one it was opened on ([`crate::turn`]). Over one that
 //! listens for where a finger is along it (`point`: a list's letters at its
 //! edge), any way it goes it says so, from its top to its foot, and `up`
-//! once it is lifted.
+//! once it is lifted. Down over what is at its top, in one that listens for
+//! that (`pull`: a sheet drawn down to be shut), it says how far.
 //! One that listens for the finger itself (`finger`: a microphone held to
 //! speak) has it from the moment it is put down ([`Drag::put`]), moved or
 //! not. Two fingers are told, as they come apart or together, to what
@@ -65,6 +66,8 @@ pub enum Drag {
     /// Moving `element` to the left, by `most` at most, the finger gone
     /// `moved` so far.
     Pulling { element: NodeId, moved: f32, most: f32 },
+    /// Telling `element`, at its top, how far `down` the finger has drawn it.
+    Drawing { element: NodeId, down: f32 },
     /// Turning a page back to the one it was opened on.
     Turning(Finger),
     /// Sliding the slider `element`, last to `x` in the page's pixels.
@@ -177,6 +180,7 @@ impl Drag {
                 true
             }
             Drag::Turning(finger) => finger.lifted(document, true, Instant::now()),
+            Drag::Drawing { element, .. } => tell_lifted(document, "pull", element),
             Drag::Pointing { element } => tell_lifted(document, "point", element),
             Drag::Touching { element, .. } => tell_lifted(document, "finger", element),
             Drag::Pinching { element, .. } => tell_lifted(document, "pinch", element),
@@ -230,6 +234,9 @@ impl Drag {
                 document.shift = Some((*element, moved.clamp(-*most, 0.0)));
                 true
             }
+            Drag::Drawing { element, down } => {
+                tell_drawn(document, (*element, down), by.1 / viewport.factor())
+            }
             Drag::Turning(finger) => {
                 let by = (by.0 / viewport.factor(), by.1 / viewport.factor());
                 finger.moved(document, by, Instant::now())
@@ -255,6 +262,7 @@ impl Drag {
                 return true;
             }
             Drag::Turning(finger) => return finger.lifted(document, false, Instant::now()),
+            Drag::Drawing { element, .. } => return tell_lifted(document, "pull", element),
             Drag::Begun | Drag::Scrolling { .. } => return false,
         };
         document.shift = None;
@@ -291,6 +299,14 @@ fn tell_place(
     true
 }
 
+/// The element told how far `down` it is drawn (`pull`), which is `more`
+/// than it was.
+fn tell_drawn(document: &mut Document, (element, down): (NodeId, &mut f32), more: f32) -> bool {
+    *down += more;
+    document.dispatch("pull", element, &format!("{:.1}", down.max(0.0)), 0.0, 0.0);
+    true
+}
+
 /// The element told that the finger, or the two, are there no more.
 fn tell_lifted(document: &mut Document, kind: &str, element: NodeId) -> bool {
     document.dispatch(kind, element, "up", 0.0, 0.0);
@@ -319,8 +335,8 @@ fn taking(document: &Document, under: NodeId) -> Option<NodeId> {
 /// What a finger's first move, by `by` to `at`, makes it do: tell the
 /// element it was put down on, or one around it, that listens for it where
 /// the finger is along it; swipe one that listens for swipes, that way,
-/// when it went more sideways than up or down, or turn back the page; else
-/// scroll.
+/// when it went more sideways than up or down, or turn back the page; draw
+/// down one that listens for that and is at its top; else scroll.
 fn begun(
     document: &mut Document,
     viewport: Viewport,
@@ -350,8 +366,7 @@ fn begun(
         return Drag::Sliding { element, x: page_x };
     }
     if by.0.abs() <= by.1.abs() {
-        crate::scrolling::blur(document, under);
-        return Drag::Scrolling { at: from, way: Way::UpAndDown };
+        return up_or_down(document, (under, from), by.1);
     }
     let (mut at, mut scrolls) = (under, false);
     while let Some(element) = at {
@@ -370,6 +385,36 @@ fn begun(
         at = document.parent(element);
     }
     Drag::Scrolling { at: from, way: Way::Sideways }
+}
+
+/// What a finger put down on `under`, at `from`, does as it goes `down`, or
+/// up.
+fn up_or_down(
+    document: &mut Document,
+    (under, from): (Option<NodeId>, (f32, f32)),
+    down: f32,
+) -> Drag {
+    crate::scrolling::blur(document, under);
+    let element = under.filter(|_| down > 0.0).and_then(|under| drawn(document, under));
+    let scrolls = Drag::Scrolling { at: from, way: Way::UpAndDown };
+    element.map_or(scrolls, |element| Drag::Drawing { element, down: 0.0 })
+}
+
+/// What a finger put down on `from` draws down (`pull`): it, or the nearest
+/// around it that listens for that; none while that, or what is in it there,
+/// is scrolled away from its top.
+fn drawn(document: &Document, from: NodeId) -> Option<NodeId> {
+    let mut at = Some(from);
+    while let Some(id) = at {
+        if document.scroll.get(&id).is_some_and(|(_, down)| *down > 0.0) {
+            return None;
+        }
+        if listens(document, id, "pull") {
+            return Some(id);
+        }
+        at = document.parent(id);
+    }
+    None
 }
 
 /// How far `element` says it is moved to the left at most.
@@ -450,6 +495,29 @@ mod tests {
         assert!(drag.released(&mut document));
         assert_eq!(document.shift, None);
         assert_eq!(document.take_events().len(), 0, "no swipe");
+    }
+
+    #[test]
+    fn a_list_at_its_top_is_drawn_down_and_one_away_from_it_scrolls() {
+        let (mut document, _) = page();
+        let list = document.element_by_id("list").unwrap();
+        document.listen(list, "pull").unwrap();
+        let fonts = &mut Fonts::new();
+        let mut go = |document: &mut Document, moves: &[f32]| {
+            let mut drag = Drag::default();
+            for by in moves {
+                drag.moved(document, viewport(), fonts, (50.0, 30.0 + by), (0.0, *by));
+            }
+            drag.released(document);
+            let said = document.take_events().into_iter().filter(|event| event.kind == "pull");
+            said.map(|event| event.value).collect::<Vec<_>>()
+        };
+        assert_eq!(go(&mut document, &[12.0, 8.0, -30.0]), ["12.0", "20.0", "0.0", "up"]);
+        let down = |document: &Document| document.scroll.get(&list).map_or(0.0, |at| at.1);
+        assert!(down(&document) <= 0.0, "nothing of it was scrolled");
+        assert!(go(&mut document, &[-20.0]).is_empty() && down(&document) > 0.0);
+        assert!(go(&mut document, &[10.0]).is_empty(), "it scrolls to its top");
+        assert!(down(&document) > 0.0);
     }
 
     fn told(document: &mut Document) -> Vec<(String, String, (f32, f32))> {

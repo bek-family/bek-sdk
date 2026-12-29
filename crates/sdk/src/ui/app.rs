@@ -119,8 +119,8 @@ impl<A: App> Runtime<A> {
         message.map(|message| self.app.update(message)).is_some()
     }
 
-    /// Whether `target`, under `current`, is in an element between them
-    /// (or is one) that the app listens to itself.
+    /// Whether `target`, under `current`, is in a control between them (or
+    /// is one).
     fn inside_another(&self, target: Id, current: Id) -> bool {
         let Some(path) = self.page.as_ref().and_then(|page| page.path_to(target)) else {
             return false;
@@ -128,7 +128,8 @@ impl<A: App> Runtime<A> {
         let Some(at) = path.iter().position(|id| *id == current) else {
             return false;
         };
-        path[at + 1..].iter().any(|id| self.handlers.contains_key(id))
+        let its = |id: &Id| self.handlers.get(id).is_some_and(|its| patch::is_control(its));
+        path[at + 1..].iter().any(its)
     }
 }
 

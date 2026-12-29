@@ -61,14 +61,15 @@ impl<M> Place<M> {
         own.iter().find(|(own_kind, _)| *own_kind == kind).map(|(_, make)| make(value))
     }
 
-    /// Whether `target`, under `current`, is in an element between them (or
-    /// is one) that is listened to itself.
+    /// Whether `target`, under `current`, is in a control between them (or
+    /// is one).
     fn inside_another(&self, target: Id, current: Id) -> bool {
         let Some(path) = self.view.as_ref().and_then(|view| view.path_to(target)) else {
             return false;
         };
         let under = path.iter().skip_while(|id| **id != current).skip(1);
-        under.into_iter().any(|id| self.handlers.contains_key(id))
+        let its = |id: &Id| self.handlers.get(id).is_some_and(|its| patch::is_control(its));
+        under.into_iter().any(its)
     }
 }
 
@@ -90,6 +91,16 @@ mod tests {
         dom.calls.clear();
         place.show_on(&mut dom, row("on"));
         assert_eq!(dom.calls.len(), 1, "{:?}: its switch only", dom.calls);
+    }
+
+    #[test]
+    fn a_tap_on_a_picture_only_watched_for_being_seen_is_the_rows() {
+        let (mut place, mut dom) = (Place::new(7), Recorded::default());
+        let picture = Node::new("img").on_sight(600.0, |_| "seen");
+        place.show_on(&mut dom, Node::new("x-row").child(picture).on_tap("opened"));
+        let view = place.view.as_ref().and_then(|view| view.path_to(3));
+        assert_eq!(view.as_deref(), Some(&[2, 3][..]), "{:?}", dom.calls);
+        assert_eq!(place.hears("click", (3, 2), ""), Some("opened"));
     }
 
     #[test]

@@ -329,6 +329,15 @@ impl<M> Node<M> {
         })
     }
 
+    /// Of what scrolls, or of what is around that: a finger drawing it down
+    /// while it is at its top sends what `make` makes of how far down it is
+    /// drawn, in the page's pixels, and of none once the finger is lifted;
+    /// it does not scroll meanwhile. A sheet drawn down to be shut.
+    #[must_use]
+    pub fn on_pull(self, make: impl Fn(Option<f32>) -> M + 'static) -> Self {
+        self.on("pull", move |told| make(told.parse().ok()))
+    }
+
     /// Two fingers on it, coming apart or together, or turning: told as they
     /// move, and
     /// of none once one of them is lifted. A photo seen from nearer.
@@ -483,6 +492,13 @@ mod tests {
         let pinch = Pinch { scale: 1.5, turn: -30.0, x: 40.0, y: -2.5 };
         assert_eq!(make("1.5000 -30.00 40 -2.5"), Some(pinch));
         assert_eq!(make("up 0 0"), None);
+    }
+
+    #[test]
+    fn a_pull_says_how_far_down_it_is_drawn() {
+        let node: Node<Option<f32>> = Node::new("div").on_pull(|down| down);
+        let (kind, make) = &node.handlers[0];
+        assert_eq!((*kind, make("12.5"), make("up")), ("pull", Some(12.5), None));
     }
 
     #[test]
