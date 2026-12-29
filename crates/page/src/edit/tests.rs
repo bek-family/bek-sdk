@@ -323,10 +323,14 @@ fn a_menus_click_keeps_what_is_selected_under_it() {
     page.typed("salom dunyo");
     page.act(Action::SelectAll);
     page.draw();
+    let parts = (&page.document, Page::viewport(), &mut page.fonts);
+    assert!(page.editor.is_selected_at(parts, (20.0, 20.0)));
     let parts = (&mut page.document, Page::viewport(), &mut page.fonts);
     assert!(page.editor.context(parts, (20.0, 20.0), page.now));
     assert_eq!(page.editor.selection(), (0, 11), "kept");
     page.go(Motion::End, false);
+    let parts = (&page.document, Page::viewport(), &mut page.fonts);
+    assert!(!page.editor.is_selected_at(parts, (20.0, 20.0)), "nothing is selected");
     let parts = (&mut page.document, Page::viewport(), &mut page.fonts);
     assert!(page.editor.context(parts, (11.0, 20.0), page.now));
     assert_eq!(page.editor.selection(), (0, 0), "else the caret goes there");

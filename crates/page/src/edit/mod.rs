@@ -288,6 +288,24 @@ impl Editor {
             && self.press((document, viewport, fonts), at, (count, false), now)
     }
 
+    /// Whether what is selected is under `at` on the screen: a press there may
+    /// be to take it elsewhere.
+    pub fn is_selected_at(
+        &self,
+        (document, viewport, fonts): (&Document, Viewport, &mut Fonts),
+        at: (f32, f32),
+    ) -> bool {
+        let field = self.field.and_then(|id| Field::of(document, id));
+        let Some(field) = field.filter(|_| self.anchor != self.caret) else {
+            return false;
+        };
+        let (x, y) = viewport.to_page(at.0, at.1);
+        let rect = &field.rect;
+        let inside = x >= rect.x && x < rect.x + rect.w && y >= rect.y && y < rect.y + rect.h;
+        let (from, to) = self.selection();
+        inside && (from..=to).contains(&self.place_at(&field, fonts, (x, y)))
+    }
+
     /// A menu asked for at `at` on the screen (the second button): the
     /// field under it given the focus, what is selected kept when it is
     /// under it, else the caret put there. Whether it was on a text field.
@@ -297,17 +315,8 @@ impl Editor {
         at: (f32, f32),
         now: Instant,
     ) -> bool {
-        let field = self.field.and_then(|id| Field::of(document, id));
-        if let Some(field) = field.filter(|_| self.anchor != self.caret) {
-            let (x, y) = viewport.to_page(at.0, at.1);
-            let inside = |rect: &bek_dom::layout::Rect| {
-                x >= rect.x && x < rect.x + rect.w && y >= rect.y && y < rect.y + rect.h
-            };
-            let (from, to) = self.selection();
-            let place = self.place_at(&field, fonts, (x, y));
-            if inside(&field.rect) && (from..=to).contains(&place) {
-                return true;
-            }
+        if self.is_selected_at((document, viewport, fonts), at) {
+            return true;
         }
         self.press((document, viewport, fonts), at, (1, false), now)
     }
