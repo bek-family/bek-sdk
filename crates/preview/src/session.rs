@@ -322,7 +322,11 @@ impl Session {
             self.start();
             return true;
         }
-        let moved = self.app.as_mut().is_some_and(|app| app.move_pictures(now));
+        let pictures = &mut self.calling.pictures;
+        let moved = self.app.as_mut().is_some_and(|app| {
+            let seen = pictures.go_on(app, now);
+            app.move_pictures(now) || seen
+        });
         moved
             || self.moves_at.is_some_and(|at| at <= now)
             || self.app.as_ref().is_some_and(|app| app.wants_update(now))
@@ -371,7 +375,8 @@ impl Session {
         let app = self.app.as_ref();
         let drawn = app.is_some_and(App::draws_pictures).then(soon);
         let picture = app.and_then(App::pictures_move_at).into_iter().chain(drawn);
-        let frame = frame.into_iter().chain(self.moves_at).chain(picture).min();
+        let call = self.calling.pictures.due(now);
+        let frame = frame.into_iter().chain(self.moves_at).chain(picture).chain(call).min();
         frame.map_or(WATCH_EVERY, |at| at.saturating_duration_since(now).min(WATCH_EVERY))
     }
 

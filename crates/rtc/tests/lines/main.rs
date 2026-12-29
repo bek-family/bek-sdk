@@ -1,6 +1,7 @@
 //! Two lines to one another, on this computer alone.
 
 mod browser;
+mod pictures;
 mod relay;
 mod speaker;
 
@@ -8,7 +9,7 @@ use std::sync::atomic::Ordering;
 use std::thread::sleep;
 use std::time::{Duration, Instant};
 
-use bek_rtc::{Event, Line, Net, RATE, Servers, State};
+use bek_rtc::{Event, Line, Net, Pictures, RATE, Servers, State};
 use relay::Relay;
 use speaker::{Speaker, assert_heard, both_heard, call, net, trusting};
 
@@ -75,7 +76,7 @@ fn events(line: &Line, enough: impl Fn(&Event) -> bool) -> Vec<Event> {
 
 #[test]
 fn an_offer_is_of_a_voice_alone_and_its_ways_come_after_it() {
-    let line = Line::offer(&Servers::default(), net()).unwrap();
+    let line = Line::offer(&Servers::default(), Pictures::None, net()).unwrap();
     let events = events(&line, |event| matches!(event, Event::Candidate(_)));
     let [Event::Described(sdp), Event::Candidate(way)] = &events[..] else {
         panic!("{events:?}");
@@ -91,7 +92,9 @@ fn an_offer_is_of_a_voice_alone_and_its_ways_come_after_it() {
 
 #[test]
 fn an_offer_with_a_picture_is_taken_without_it() {
-    let line = Line::answer(include_str!("offer-video.sdp"), &Servers::default(), net()).unwrap();
+    let line =
+        Line::answer(include_str!("offer-video.sdp"), &Servers::default(), Pictures::None, net())
+            .unwrap();
     let Some(Event::Described(sdp)) = line.heard() else {
         panic!("a line says first what it is");
     };
@@ -99,7 +102,7 @@ fn an_offer_with_a_picture_is_taken_without_it() {
     assert_eq!(lines.len(), 2, "{sdp}");
     assert!(lines[0].starts_with("m=audio 9 ") && lines[1].starts_with("m=video 0 "), "{sdp}");
     assert!(sdp.contains("a=group:BUNDLE 0\r\n"), "{sdp}");
-    assert!(Line::answer("v=0", &Servers::default(), net()).is_err());
+    assert!(Line::answer("v=0", &Servers::default(), Pictures::None, net()).is_err());
 }
 
 #[test]
