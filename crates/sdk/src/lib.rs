@@ -45,6 +45,7 @@ pub mod moving;
 pub mod number;
 pub mod people;
 pub mod rtc;
+pub mod share;
 pub mod ui;
 pub mod when;
 

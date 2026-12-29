@@ -30,6 +30,7 @@ mod private;
 mod radio;
 mod recorder;
 mod rtc;
+mod share;
 mod socket;
 mod state;
 mod storage;
@@ -77,6 +78,7 @@ pub use private::{own_folder, own_path};
 pub use radio::{WifiDoing, WifiTrouble};
 pub use recorder::{RecorderAsk, Recording};
 pub use rtc::{FRAME, MAX_LINES, RINGS_FOR, Ring, VOICE_RATE, Voice};
+pub use share::{Given, Offer, Offered, kind_of, share_into, small_picture};
 pub use state::{
     AlarmAnswer, AlarmManner, AlarmRequest, AlarmState, CatalogEntry, Context, Notice,
 };
@@ -667,6 +669,21 @@ impl App {
     /// update asked for, for it to.
     pub fn give_argument(&mut self, argument: String) {
         self.store.data_mut().argument = Some(argument);
+        self.refresh();
+    }
+
+    /// What it shares, if it did since it was last asked: for the person to
+    /// say with which app (`share`).
+    pub fn take_share(&mut self) -> Option<Offer> {
+        self.store.data_mut().requests.share.take()
+    }
+
+    /// What another app shared, its files copied among this one's by
+    /// [`share_into`], for it to read once; an update asked for, for it to.
+    pub fn give_shared(&mut self, given: Given) {
+        let state = self.store.data_mut();
+        state.given = Some(given);
+        state.shared.private.changed();
         self.refresh();
     }
 

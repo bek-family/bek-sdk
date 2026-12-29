@@ -24,6 +24,7 @@ use crate::own::OwnFiles;
 use crate::pick::{PickAsk, Picks};
 use crate::recorder::{RecorderAsk, RecorderState};
 use crate::rtc::Lines;
+use crate::share::{Given, Offer};
 use crate::socket::Sockets;
 use crate::storage::Storage;
 use crate::store::{StoreAsk, StorePictures, StoreView};
@@ -132,6 +133,8 @@ pub struct Requests {
     /// it asked it opened with (`launch`), if it did.
     pub open: Option<String>,
     pub open_argument: Option<String>,
+    /// What it shares (`share`), if it did.
+    pub share: Option<Offer>,
     /// What it logged.
     pub logs: Vec<String>,
     /// What it posted and cancelled, in order.
@@ -226,6 +229,8 @@ pub struct AppState {
     pub web: WebState,
     /// What another app opened it with, until it reads it.
     pub argument: Option<String>,
+    /// What another app shared with it, until it reads it.
+    pub given: Option<Given>,
     /// Its pickers (`pick`): whether the device has one, and what came of
     /// them.
     pub picks: Picks,
@@ -280,6 +285,7 @@ impl AppState {
             recorder: RecorderState::default(),
             web: WebState::default(),
             argument: None,
+            given: None,
             picks: Picks::default(),
             wallpaper: Offers::default(),
             own: OwnFiles::default(),

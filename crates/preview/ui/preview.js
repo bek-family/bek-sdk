@@ -16,7 +16,7 @@ const WHEEL_PINCH = 300;
 const $ = (id) => document.getElementById(id);
 const ui = {
   status: $('status'), title: $('title'), timing: $('timing'),
-  reload: $('reload'), reset: $('reset'), inspect: $('inspect'), theme: $('theme'),
+  reload: $('reload'), reset: $('reset'), share: $('share'), inspect: $('inspect'), theme: $('theme'),
   locale: $('locale'), size: $('size'), fixedTime: $('fixed-time'), zoom: $('zoom'),
   textSize: $('text-size'),
   stage: $('stage'), clock: $('clock'), screen: $('screen'), picture: $('picture'),
@@ -291,6 +291,7 @@ ui.reload.addEventListener('click', () => act('/api/reload'));
 ui.reset.addEventListener('click', () => {
   if (confirm('Start the app again with its store emptied?')) act('/api/reset');
 });
+ui.share.addEventListener('click', () => act('/api/share'));
 ui.theme.addEventListener('click', () => setting('dark', String(!state.settings.dark)));
 ui.locale.addEventListener('change', () => setting('locale', ui.locale.value));
 ui.size.addEventListener('change', () => setting('size', ui.size.value));

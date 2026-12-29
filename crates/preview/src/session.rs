@@ -8,8 +8,8 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use apphost::{
-    AlarmState, App, Cameras, Canned, Engine, Glance, GlanceAsk, Network, Notice, PhoneView,
-    Picked, Setup, System,
+    AlarmState, App, Cameras, Canned, Engine, Glance, GlanceAsk, Manifest, Network, Notice, Offer,
+    PhoneView, Picked, Setup, System,
 };
 use page::Motion;
 use render::{Canvas, Color, Fonts};
@@ -23,6 +23,7 @@ use crate::log::{Log, Source};
 use crate::media::Media;
 use crate::recorder::Recorder;
 use crate::settings::Settings;
+use crate::sharing;
 use crate::store::Store;
 use crate::watch::Watch;
 
@@ -100,6 +101,9 @@ pub enum Action {
     Reset,
     /// The app opened by another with this (`launch`).
     OpenedWith(String),
+    /// Something shared with it by another (`share`); none for something
+    /// invented.
+    Shared(Option<Offer>),
     /// The app shown another way.
     Set(Settings),
 }
@@ -162,10 +166,9 @@ pub struct Identity {
 pub struct Origin {
     pub identity: Identity,
     pub data: PathBuf,
-    /// What it may do more than draw: its manifest's needs.
-    pub needs: Vec<String>,
-    /// The origins it may reach: its manifest's `network`.
-    pub origins: Vec<String>,
+    /// What it says about itself: what it may do more than draw, the
+    /// origins it may reach, what it takes.
+    pub manifest: Manifest,
     /// A test's answers in the network's place; none for the network itself.
     pub canned: Option<Canned>,
     /// The folder it is written in, whose own files (`ui/`, `i18n/`) it is
@@ -180,9 +183,11 @@ pub struct Origin {
     pub files: Option<PathBuf>,
     /// The phone's store, for a Store app.
     pub store: Option<Store>,
-    /// The phone a Settings app is on, and what the app is opened with.
+    /// The phone a Settings app is on; what the app is opened with, and
+    /// what another app shares with it as it starts.
     pub system: Option<System>,
     pub opened_with: Option<String>,
+    pub shared_with: Offer,
     /// The phone's camera, when a picture stands in for what it sees.
     pub camera: Option<Camera>,
     /// Whether the phone's pickers and its wallpaper are said to be there:
@@ -303,6 +308,7 @@ impl Session {
                     app.give_argument(argument);
                 }
             }
+            Action::Shared(offer) => self.share(offer),
             Action::Set(settings) => self.set(settings),
         }
     }
@@ -463,6 +469,11 @@ impl Session {
                 if let Some(argument) = &self.origin.opened_with {
                     app.give_argument(argument.clone());
                 }
+                if self.origin.shared_with != Offer::default() {
+                    let to = (&self.origin.manifest, &*self.origin.data);
+                    let said = sharing::give(&mut app, &self.origin.shared_with, to, true);
+                    self.log.push(Source::Preview, said);
+                }
                 self.begin_media(&mut app);
                 self.app = Some(app);
                 self.log.push(Source::Preview, format!("started in {:.0} ms", self.timing.start));
@@ -482,7 +493,7 @@ impl Session {
         Setup {
             data: self.origin.data.clone(),
             context,
-            needs: self.origin.needs.clone(),
+            needs: self.origin.manifest.needs.clone(),
             alarm: AlarmState::default(),
             woken: false,
             // A developer's app may reach their own machine; an answer
@@ -491,7 +502,7 @@ impl Session {
                 Some(canned) => Network::canned(canned.clone()),
                 None => Network::new(&[], true, Arc::new(|| {})),
             },
-            origins: self.origin.origins.clone(),
+            origins: self.origin.manifest.network.clone(),
             shared: self.shared(),
             films: Some(Arc::new(films::open)),
             // A computer has no phone's camera, but a picture may stand in.
@@ -522,6 +533,20 @@ impl Session {
             Err(error) => self.log.push(Source::Preview, format!("its store stays: {error}")),
         }
         self.start();
+    }
+
+    /// `offer`, or something invented, shared with the app by another.
+    fn share(&mut self, offer: Option<Offer>) {
+        let manifest = &self.origin.manifest;
+        let invented = || sharing::invented(manifest, &std::env::temp_dir());
+        let said = match (offer.map_or_else(invented, Ok), &mut self.app) {
+            (Ok(offer), Some(app)) => {
+                sharing::give(app, &offer, (manifest, &self.origin.data), false)
+            }
+            (Err(why), _) => format!("nothing is shared with the app: {why}"),
+            (_, None) => return,
+        };
+        self.log.push(Source::Preview, said);
     }
 
     fn set(&mut self, settings: Settings) {
@@ -574,11 +599,7 @@ impl Session {
         answer_phone(app, &mut self.origin.phone, (&mut self.log, now));
         self.recorder.answer(app, &mut self.log);
         self.calling.answer(app, &mut self.log);
-        if let Some(source) = app.take_open_request() {
-            let with = app.take_open_argument().map(|argument| format!(" with {argument:?}"));
-            let with = with.unwrap_or_default();
-            self.log.push(Source::Preview, format!("the app asked to open {source}{with}"));
-        }
+        handed_over(app, &mut self.log);
         for notice in app.take_notices() {
             self.log.push(Source::App, said(&notice));
         }
@@ -632,6 +653,19 @@ impl Session {
             self.canvas.clear(ground);
         }
         self.timing.draw = millis_since(started);
+    }
+}
+
+/// What `app` has for another, opened or asked about by the phone: said.
+fn handed_over(app: &mut App, log: &mut Log) {
+    if let Some(source) = app.take_open_request() {
+        let with = app.take_open_argument().map(|argument| format!(" with {argument:?}"));
+        let with = with.unwrap_or_default();
+        log.push(Source::Preview, format!("the app asked to open {source}{with}"));
+    }
+    if let Some(offer) = app.take_share() {
+        let shared = format!("shared: {} (the phone asks with whom)", sharing::said(&offer));
+        log.push(Source::App, shared);
     }
 }
 

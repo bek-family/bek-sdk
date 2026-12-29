@@ -35,6 +35,8 @@ options:
   --system <a,b>      the phone a Settings app is on, an invented one: phone, and what is
                       up with it (bek-preview's system.rs)
   --open <argument>   shown as another app opened it, with this
+  --share <what>      as another app shared this with it: a file, or words (more than one,
+                      each with its own --share)
   --tree              shot: the page's nodes printed after the steps
 
 steps (shot):
@@ -89,6 +91,8 @@ pub struct AppOptions {
     /// `system::WORDS`; and what it is opened with.
     pub system: Vec<String>,
     pub opened_with: Option<String>,
+    /// What another app shares with it: files that are there, and words.
+    pub shared_with: Vec<String>,
 }
 
 /// A step of a shot.
@@ -118,6 +122,7 @@ struct Read {
     installed: Vec<String>,
     system: Vec<String>,
     opened_with: Option<String>,
+    shared_with: Vec<String>,
 }
 
 /// Reads the command line, the program's name left out.
@@ -149,6 +154,7 @@ pub fn parse(arguments: &[String]) -> Result<Command, String> {
         installed: read.installed,
         system: read.system,
         opened_with: read.opened_with,
+        shared_with: read.shared_with,
     };
     if !shot {
         if let Some(extra) = positional.next() {
@@ -184,6 +190,7 @@ fn read(arguments: &[String]) -> Result<Read, String> {
             "--installed" => read.installed.extend(value()?.split(',').map(str::to_owned)),
             "--system" => read.system.extend(value()?.split(',').map(str::to_owned)),
             "--open" => read.opened_with = Some(value()?.clone()),
+            "--share" => read.shared_with.push(value()?.clone()),
             "--size" | "--locale" | "--text-size" | "--place" | "--density" | "--fonts" => {
                 described(&mut read, argument, value()?)?;
             }
@@ -291,6 +298,14 @@ mod tests {
             panic!("shot");
         };
         assert_eq!(app.fonts, Some(folder));
+    }
+
+    #[test]
+    fn what_is_shared_with_an_app_is_named_one_by_one() {
+        let Ok(Command::Serve { app, .. }) = parsed("app.wasm --share Hello --share a.jpg") else {
+            panic!("serve");
+        };
+        assert_eq!(app.shared_with, ["Hello", "a.jpg"]);
     }
 
     #[test]

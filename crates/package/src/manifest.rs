@@ -10,6 +10,7 @@
 //! needs = ["files"]
 //! network = ["https://api.example.com", "https://*.r2.cloudflarestorage.com"]
 //! opens = ["web"]
+//! takes = ["words", "pictures"]
 //!
 //! [title]
 //! en = "Calculator"
@@ -29,6 +30,8 @@ use crate::origins;
 /// What a kind an app opens is packed as: a permission of this and its
 /// name, which a phone that knows of no kinds passes over.
 const OPENS: &str = "opens:";
+/// The same of what it takes.
+const TAKES: &str = "takes:";
 
 /// A `manifest.toml`, as it is written.
 #[derive(Deserialize)]
@@ -44,6 +47,8 @@ struct Written {
     network: Vec<String>,
     #[serde(default)]
     opens: Vec<String>,
+    #[serde(default)]
+    takes: Vec<String>,
     #[serde(default)]
     title: BTreeMap<String, String>,
     #[serde(default)]
@@ -68,6 +73,8 @@ pub struct Manifest {
     pub network: Vec<String>,
     /// What it can open for other apps, of [`Manifest::KINDS`].
     pub opens: Vec<String>,
+    /// What it takes as another app shares it, of [`Manifest::SHARED`].
+    pub takes: Vec<String>,
     /// Its title and what it is about, in each language it has them in;
     /// `""` is the default, English.
     titles: BTreeMap<String, String>,
@@ -82,6 +89,10 @@ impl Manifest {
     /// the camera the phone itself opens. Settings has the person choose
     /// among the apps that open the same.
     pub const KINDS: [&str; 3] = ["web", "messages", "camera"];
+    /// What an app may take as another shares it, as its `takes` says
+    /// (`share`): words, pictures, videos, or files of any kind, pictures
+    /// and videos among them. The phone's sheet offers it for those.
+    pub const SHARED: [&str; 4] = ["words", "pictures", "videos", "files"];
 
     /// A `manifest.toml` read.
     ///
@@ -89,8 +100,10 @@ impl Manifest {
     ///
     /// When it is not TOML, lacks a name or a version, has a field no
     /// manifest has, a kind in `opens` that is none of
-    /// [`Manifest::KINDS`], a family of servers in `network` that may be
-    /// anyone's, or a name that is not lowercase letters, digits and dashes.
+    /// [`Manifest::KINDS`], one in `takes` that is none of
+    /// [`Manifest::SHARED`] or that it has nowhere to keep, a family of
+    /// servers in `network` that may be anyone's, or a name that is not
+    /// lowercase letters, digits and dashes.
     pub fn parse(text: &str) -> Result<Self, String> {
         let written: Written = toml::from_str(text).map_err(|error| error.message().to_owned())?;
         let good = |character: char| character.is_ascii_lowercase() || character.is_ascii_digit();
@@ -102,6 +115,7 @@ impl Manifest {
         {
             return Err(format!("\"{kind}\" is nothing an app opens: {}", Self::KINDS.join(", ")));
         }
+        taken(&written)?;
         if let Some(fault) = written.network.iter().find_map(|listed| origins::fault(listed)) {
             return Err(fault);
         }
@@ -118,6 +132,7 @@ impl Manifest {
             needs: written.needs,
             network: written.network,
             opens: written.opens,
+            takes: written.takes,
             titles: english(written.title),
             abouts: english(written.about),
         })
@@ -153,12 +168,21 @@ impl Manifest {
         self.opens.iter().any(|each| each == kind)
     }
 
+    /// Whether it takes what is of `kind` as another app shares it, of
+    /// [`Manifest::SHARED`]: one that takes files takes each kind of them.
+    #[must_use]
+    pub fn takes(&self, kind: &str) -> bool {
+        let any = kind != "words" && self.takes.iter().any(|each| each == "files");
+        any || self.takes.iter().any(|each| each == kind)
+    }
+
     /// As its package's `bek-manifest` section holds it.
     #[must_use]
     pub fn packed(&self) -> bek_manifest::Manifest {
         let opens = self.opens.iter().map(|kind| [OPENS, kind].concat());
+        let takes = self.takes.iter().map(|kind| [TAKES, kind].concat());
         let mut permissions: Vec<Permission> =
-            self.needs.iter().cloned().chain(opens).map(Permission::Named).collect();
+            self.needs.iter().cloned().chain(opens).chain(takes).map(Permission::Named).collect();
         if !self.network.is_empty() {
             permissions.push(Permission::Network { network: self.network.clone() });
         }
@@ -201,14 +225,19 @@ impl Manifest {
     #[must_use]
     pub fn unpacked(packed: bek_manifest::Manifest, publisher: String) -> Self {
         let named: Vec<&str> = packed.permissions.iter().filter_map(named).collect();
-        let kinds = named.iter().filter_map(|named| named.strip_prefix(OPENS));
-        let needs = named.iter().filter(|named| !named.starts_with(OPENS));
+        let kinds = |of: &str| {
+            let kinds = named.iter().filter_map(|named| named.strip_prefix(of));
+            kinds.map(str::to_owned).collect()
+        };
+        let is_kind = |named: &str| [OPENS, TAKES].iter().any(|of| named.starts_with(of));
+        let needs = named.iter().filter(|named| !is_kind(named));
         let mut manifest = Self {
             name: packed.name,
             version: packed.version,
             publisher,
             network: packed.permissions.iter().flat_map(network_of).collect(),
-            opens: kinds.map(str::to_owned).collect(),
+            opens: kinds(OPENS),
+            takes: kinds(TAKES),
             needs: needs.map(|need| (*need).to_owned()).collect(),
             ..Self::default()
         };
@@ -223,6 +252,20 @@ impl Manifest {
         manifest.titles = texts(packed.display_name, |translation| &translation.display_name);
         manifest.abouts = texts(packed.description, |translation| &translation.description);
         manifest
+    }
+}
+
+/// Whether an app may take what its manifest, as `written`, says: a file
+/// shared with it is put among its own, which it has with `storage`.
+fn taken(written: &Written) -> Result<(), String> {
+    let shared = Manifest::SHARED;
+    if let Some(kind) = written.takes.iter().find(|kind| !shared.contains(&kind.as_str())) {
+        return Err(format!("\"{kind}\" is nothing an app takes: {}", shared.join(", ")));
+    }
+    let keeps = written.needs.iter().any(|need| need == "storage");
+    match written.takes.iter().find(|kind| *kind != "words" && !keeps) {
+        Some(kind) => Err(format!("it takes {kind} and has nowhere to keep them: \"storage\"")),
+        None => Ok(()),
     }
 }
 
@@ -277,7 +320,7 @@ en = "Add numbers"
         let manifest = Manifest::parse(
             "name = 'calculator'\nversion = '2'\nneeds = ['files', 'notify']\n\
              network = ['https://api.example.com']\n\
-             opens = ['messages', 'web']\n\
+             opens = ['messages', 'web']\ntakes = ['words']\n\
              title = { en = 'Calculator', uz = 'Kalkulyator' }\n\
              about = { en = 'Add numbers', ru = 'Складывает числа' }\n",
         )
@@ -288,7 +331,8 @@ en = "Add numbers"
         let signed = bek_manifest::sign(&packed, &key).unwrap();
         let read = Manifest::of_component(&signed).unwrap();
         assert!(read.opens("web") && !read.opens("camera"));
-        assert_eq!(read.needs, ["files", "notify"], "what it opens is no need");
+        assert!(read.takes("words") && !read.takes("pictures"));
+        assert_eq!(read.needs, ["files", "notify"], "what it opens and takes is no need");
         assert_eq!(read.publisher.len(), 26, "the publisher is the key's: {}", read.publisher);
         assert_eq!(Manifest { publisher: String::new(), ..read }, manifest);
         let mut changed = signed.clone();
@@ -307,12 +351,30 @@ en = "Add numbers"
     }
 
     #[test]
+    fn an_app_that_takes_files_takes_each_kind_of_them_but_no_words() {
+        let taking = |takes: &str| {
+            let written = format!("name = 'a'\nversion = '1'\nneeds = ['storage']\n{takes}");
+            Manifest::parse(&written).unwrap()
+        };
+        let any = taking("takes = ['files']");
+        assert!(any.takes("pictures") && any.takes("videos") && any.takes("files"));
+        assert!(!any.takes("words"));
+        let pictures = taking("takes = ['pictures', 'words']");
+        assert!(pictures.takes("pictures") && pictures.takes("words"));
+        assert!(!pictures.takes("videos") && !pictures.takes("files"));
+    }
+
+    #[test]
     fn a_manifest_that_is_wrong_says_how() {
         assert!(Manifest::parse("name = 'clock'").unwrap_err().contains("version"));
         let unknown = Manifest::parse("name = 'clock'\nversion = '1'\ncolour = 'red'");
         assert!(unknown.unwrap_err().contains("colour"));
         let kind = Manifest::parse("name = 'clock'\nversion = '1'\nopens = ['doors']");
         assert!(kind.unwrap_err().contains("web, messages, camera"));
+        let shared = Manifest::parse("name = 'clock'\nversion = '1'\ntakes = ['songs']");
+        assert!(shared.unwrap_err().contains("words, pictures, videos, files"));
+        let homeless = Manifest::parse("name = 'clock'\nversion = '1'\ntakes = ['videos']");
+        assert!(homeless.unwrap_err().contains("\"storage\""));
         let wide = Manifest::parse("name = 'clock'\nversion = '1'\nnetwork = ['https://*']");
         assert!(wide.unwrap_err().contains("too many servers"));
         let name = Manifest::parse("name = 'My Clock'\nversion = '1'").unwrap_err();

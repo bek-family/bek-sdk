@@ -12,6 +12,8 @@
 //! camera = "tests/view.png"   # what its camera sees (it has none)
 //! offers = true               # its pickers and wallpaper are there (not)
 //! opened_with = "+998901234567"  # as another app opens it (launch)
+//! shared_with = ["Look", "tests/files/a.jpg"]  # as another app shares words
+//!                    # and files of the app's folder with it (share)
 //! store = "tests/store"       # the repository a Store app is shown (none)
 //! installed = ["notes=0.1.0"] # the apps installed from it
 //! size = "1120x780"           # the page's size (the phone's)
@@ -83,6 +85,7 @@ use crate::options::AppOptions;
 use crate::published;
 use crate::session::{Action, Origin, Session};
 use crate::settings::{FIXED_MILLIS, UTC_OFFSET};
+use crate::sharing;
 use crate::store::Store;
 
 /// A test as its file has it.
@@ -100,6 +103,8 @@ struct Written {
     #[serde(default)]
     offers: bool,
     opened_with: Option<String>,
+    #[serde(default)]
+    shared_with: Vec<String>,
     network: Option<BTreeMap<String, PathBuf>>,
     #[serde(default)]
     times: BTreeMap<String, String>,
@@ -178,6 +183,10 @@ fn one(
     session.settle();
     if let Some(argument) = &written.opened_with {
         session.act(Action::OpenedWith(argument.clone()));
+        session.settle();
+    }
+    if !written.shared_with.is_empty() {
+        session.act(Action::Shared(Some(sharing::named(&written.shared_with, folder))));
         session.settle();
     }
     for (number, step) in written.step.iter().enumerate() {

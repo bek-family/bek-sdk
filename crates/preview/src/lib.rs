@@ -25,6 +25,7 @@ mod recorder;
 mod server;
 pub mod session;
 pub mod settings;
+mod sharing;
 mod shot;
 pub mod store;
 pub mod system;
@@ -105,20 +106,16 @@ fn serve(app: AppOptions, port: u16) -> Result<(), String> {
 ///
 /// When its manifest cannot be read.
 pub fn origin(app: &AppOptions) -> Result<Origin, String> {
-    let manifest = manifest_of(app)?;
-    let name = manifest.as_ref().map_or_else(|| file_name(&app.component), |m| m.name.clone());
+    let manifest = manifest_of(app)?.unwrap_or_else(|| of_anything(&file_name(&app.component)));
+    let name = manifest.name.clone();
     let language = app.settings.locale.split('-').next().unwrap_or_default();
-    let title = manifest.as_ref().map_or_else(|| name.clone(), |m| m.title(language).to_owned());
+    let title = manifest.title(language).to_owned();
     let data =
         app.data.clone().unwrap_or_else(|| std::env::temp_dir().join("bek-preview").join(&name));
     // Absolute, so that the log and an editor name it the same wherever
     // the preview was started.
     let component = fs::canonicalize(&app.component).unwrap_or_else(|_| app.component.clone());
     let identity = Identity { name, title, component };
-    // An app with no manifest says nothing of what it needs: the preview
-    // lets it do everything, as one cannot be told from the other.
-    let origins = manifest.as_ref().map_or_else(Vec::new, |m| m.network.clone());
-    let needs = manifest.map_or_else(|| ALL_NEEDS.map(str::to_owned).to_vec(), |m| m.needs);
     let written = written_manifest(app).and_then(|path| fs::canonicalize(path).ok());
     let folder = written.and_then(|path| path.parent().map(Path::to_owned));
     let phone = phone::read(app.phone.as_deref(), app.place)?;
@@ -127,14 +124,14 @@ pub fn origin(app: &AppOptions) -> Result<Origin, String> {
     let store = store.transpose()?;
     let system = system::phone(app.settings.system(), &app.system, store.as_ref())?;
     let opened_with = app.opened_with.clone();
+    let shared_with = sharing::named(&app.shared_with, Path::new(""));
     let camera = app.camera.as_deref().map(Camera::of).transpose()?;
     let offers = app.offers;
     let canned = None;
     Ok(Origin {
         identity,
         data,
-        needs,
-        origins,
+        manifest,
         canned,
         folder,
         fonts,
@@ -143,9 +140,20 @@ pub fn origin(app: &AppOptions) -> Result<Origin, String> {
         store,
         system,
         opened_with,
+        shared_with,
         camera,
         offers,
     })
+}
+
+/// The manifest of an app `name` that has none, and so says nothing of what
+/// it needs: the preview lets it do everything, as one cannot be told from
+/// the other.
+fn of_anything(name: &str) -> Manifest {
+    let mut any = Manifest::named(name, "");
+    any.needs = ALL_NEEDS.map(str::to_owned).to_vec();
+    any.takes = Manifest::SHARED.map(str::to_owned).to_vec();
+    any
 }
 
 /// Everything an app may need (the phone's world's interfaces say which),

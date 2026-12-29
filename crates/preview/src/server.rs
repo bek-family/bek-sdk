@@ -12,6 +12,8 @@ use std::sync::Arc;
 use std::sync::mpsc::{self, Sender};
 use std::time::Duration;
 
+use apphost::Offer;
+
 use crate::http::{self, Method, Request, Response};
 use crate::published::Shared;
 use crate::session::Action;
@@ -187,6 +189,11 @@ fn action(request: &Request, current: impl FnOnce() -> Settings) -> Result<Actio
         "/api/back" => Action::Back,
         "/api/type" => Action::Type(String::from_utf8_lossy(&request.body).into_owned()),
         "/api/key" => Action::Key(request.query("name").unwrap_or_default().parse()?),
+        "/api/share" => {
+            let words = String::from_utf8_lossy(&request.body).into_owned();
+            let words = Some(words).filter(|words| !words.is_empty());
+            Action::Shared(words.map(|words| Offer { words: Some(words), ..Offer::default() }))
+        }
         "/api/reload" => Action::Reload,
         "/api/reset" => Action::Reset,
         "/api/settings" => Action::Set(changed_settings(request, current())?),
@@ -237,6 +244,11 @@ mod tests {
         assert_eq!(tap, Ok(Action::Tap { x: 10.0, y: 20.5 }));
         let typed = action(&post("/api/type", "héllo"), Settings::default);
         assert_eq!(typed, Ok(Action::Type("héllo".to_owned())));
+        let shared = action(&post("/api/share", "Look"), Settings::default);
+        let look = Offer { words: Some("Look".to_owned()), ..Offer::default() };
+        assert_eq!(shared, Ok(Action::Shared(Some(look))));
+        let invented = action(&post("/api/share", ""), Settings::default);
+        assert_eq!(invented, Ok(Action::Shared(None)));
         assert!(action(&post("/api/tap?x=10", ""), Settings::default).is_err());
         assert!(action(&post("/api/tap?x=NaN&y=1", ""), Settings::default).is_err());
     }

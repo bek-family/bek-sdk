@@ -19,11 +19,12 @@ The phone's services the preview stands in for:
 - `--offers`: its pickers and wallpaper are said to be there; what the app asks of them is logged, and nothing is picked;
 - a song plays without a sound and a video shows its first frame (the camera's AVI; an MP4, QuickTime or Matroska one when the computer has `ffmpeg`): paused, moved, as loud and as quick as the app asks, time not going on in them; the microphone hears a low hum, kept as a WAV file or, for a path ending `.ogg`, as a voice message (Ogg Opus);
 - a call's line (`rtc`) is a real one, to a browser or a phone too, but its sound is not: the microphone hums, never the computer's own, nothing is played, and the log says how loud the other was heard; who the app rings for is logged;
-- notifications (with what each opens), alarms and wakes are logged; `--open <argument>` opens the app as a tap on one does.
+- notifications (with what each opens), alarms and wakes are logged; `--open <argument>` opens the app as a tap on one does;
+- what the app shares (`share`) is logged; `--share <a file, or words>` shows the app as another shared that with it, if its manifest takes it (`takes`).
 
 ## The page
 
-The page at `http://127.0.0.1:7300` shows the app in a phone. A click taps, a drag or the wheel scrolls, keys type into the field in focus, Esc is Back. The toolbar starts the app again (its store kept) or resets it (its store emptied), and changes the theme, the phone's language, the text's size (as a phone's font size setting, `--text-size`), the page's size, whether time stands still, and the zoom. What the app's CSS moves (`transition`, `animation`) moves there as on the phone; where time stands still, as in `shot` and `bek-app test`, it is at once as it ends, and the app is told that it ended.
+The page at `http://127.0.0.1:7300` shows the app in a phone. A click taps, a drag or the wheel scrolls, keys type into the field in focus, Esc is Back. The toolbar starts the app again (its store kept) or resets it (its store emptied), shares something invented with it, as another app would, and changes the theme, the phone's language, the text's size (as a phone's font size setting, `--text-size`), the page's size, whether time stands still, and the zoom. What the app's CSS moves (`transition`, `animation`) moves there as on the phone; where time stands still, as in `shot` and `bek-app test`, it is at once as it ends, and the app is told that it ended.
 
 Beside the phone:
 - **Elements:** the page's nodes. Inspect picks one on the screen; each shows its box and its computed style.
@@ -57,6 +58,7 @@ The page uses an API, and so can an editor, a test or an agent. It answers only 
 | `POST /api/key?name=` | `backspace`, `enter`, or a move of the caret, `left`, `right`, `start` or `end`, with `shift+` before it to select (written `%2B` in an address) |
 | `POST /api/reload` | The app started again, its store kept |
 | `POST /api/reset` | The app started again with its store emptied |
+| `POST /api/share` | The body's text shared with the app, as another app would (`share`); with none, something invented that its manifest takes: a picture, a file, words |
 | `POST /api/settings?…` | Any of `size=402x800`, `dark=true`, `locale=uz-UZ`, `fixed_time=true`, `text_size=115` |
 
 Every POST answers with the state once its effect is on the screen. A request it cannot do is answered `400` with why.

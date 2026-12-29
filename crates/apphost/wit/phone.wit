@@ -2310,6 +2310,47 @@ interface launch {
     argument: func() -> option<string>;
 }
 
+/// Things handed to another app as the person says, as Android's Share
+/// does: words, files, or both. The app says what; the phone's own sheet
+/// shows it and asks who is to take it, of the apps whose manifests say
+/// they do (takes), or has the words copied. The app is not told which it
+/// was, if any. Every app may share.
+///
+/// An app whose manifest takes "words", "pictures", "videos" or "files" (of
+/// any kind) is offered for those, and for more than one file only when it
+/// takes each; words beside files are what is written under them. It is
+/// opened with what it was chosen for: a file as a copy among its own,
+/// never where another app keeps it. An app that takes files needs storage.
+interface share {
+    record file {
+        /// Where it is: a shared file ("Pictures/a.jpg"), for an app whose
+        /// manifest needs files, or one of the app's own ("~/a.jpg").
+        path: string,
+        /// What it is called, for the person and for whoever is given it;
+        /// as its path ends, when empty.
+        name: string,
+    }
+
+    record content {
+        words: option<string>,
+        files: list<file>,
+    }
+
+    /// The phone's sheet for content, after this update, while the app is
+    /// what the person sees: words of 64 KiB at most, 100 files at most.
+    /// False for nothing, for more, for a name of more than 200 bytes, or
+    /// when one of the files is not there.
+    /// A file of the app's own made to be shared stays until the app shares
+    /// again, or is started again: the person takes their time.
+    offer: func(content: content) -> bool;
+
+    /// What another app shared with this one, once: as it starts or, open
+    /// already, at an update asked for then. Each file is in a folder of
+    /// ~/shared, under its name, the app's to move or remove; what it leaves
+    /// there is gone the next time it is given something as it starts.
+    given: func() -> option<content>;
+}
+
 /// Web pages, for a browser: tabs the phone's web engine runs in a process
 /// of its own, away from the app and from what the phone keeps. Only for an
 /// app whose manifest needs web. The tab shown is drawn, and touched, where
@@ -2702,6 +2743,7 @@ world phone-app {
     import resources;
     import words;
     import launch;
+    import share;
     import pick;
     import clipboard;
     import glance;
