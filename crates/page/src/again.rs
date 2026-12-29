@@ -108,6 +108,13 @@ impl Drawn {
         self.under.is_none()
     }
 
+    /// The pictures that were seen of the page as it was last drawn, by their
+    /// handles.
+    #[must_use]
+    pub fn pictures(&self) -> Vec<u32> {
+        self.last.as_ref().map_or_else(Vec::new, |last| last.list.pictures(last.look.viewport.rect))
+    }
+
     /// The page laid out, again if its text is drawn larger or smaller
     /// than when it last was, which its tree does not show.
     fn lay_out(

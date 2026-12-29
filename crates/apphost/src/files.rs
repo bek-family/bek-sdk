@@ -211,6 +211,7 @@ impl files::Host for AppState {
         for view in [&mut self.video.view, &mut self.camera.view] {
             _ = view.take_if(|view| *view == picture);
         }
+        self.moves.stop(picture);
         self.images.remove(picture);
         Ok(())
     }
@@ -269,7 +270,7 @@ impl files::Host for AppState {
 impl AppState {
     /// `bitmap` among the app's pictures, in the place of `into`, if that is
     /// one: its number; none past the pixels an app may hold.
-    fn shown(&mut self, bitmap: Bitmap, into: u32) -> Option<u32> {
+    pub(crate) fn shown(&mut self, bitmap: Bitmap, into: u32) -> Option<u32> {
         let pixels = |(width, height): (f32, f32)| width as u64 * height as u64;
         let gone = self.images.size(into).map_or(0, pixels);
         let come = u64::from(bitmap.width()) * u64::from(bitmap.height());

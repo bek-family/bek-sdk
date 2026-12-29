@@ -20,6 +20,8 @@ page = { package = "bek-page", path = "../page" }
 render = { package = "bek-render", path = "../render" }
 # An app's manifest, as its package carries it.
 package = { package = "bek-package", path = "../package" }
+# Pictures that move, drawn for an app (`moving`).
+bek-moving = { path = "../moving" }
 # Voice calls by an app's own server (`rtc`).
 bek-rtc = { path = "../rtc" }
 ureq = { version = "3.5.2", default-features = false, features = ["rustls"] }

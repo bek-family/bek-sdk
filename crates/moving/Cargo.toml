@@ -1,0 +1,21 @@
+[package]
+name = "bek-moving"
+description = "Pictures that move, each of their moments made a picture: drawings (Lottie), GIFs and WebPs"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+gif = { version = "0.14", default-features = false, features = ["std"] }
+image-webp = "0.2"
+# The frames of one that was drawn once are kept small.
+lz4_flex = { version = "0.11", default-features = false, features = ["std", "safe-encode", "safe-decode"] }
+# Drawings are JSON.
+serde_json = "1"
+tiny-skia = "0.12.0"
+
+[lints]
+workspace = true

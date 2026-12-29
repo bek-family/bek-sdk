@@ -18,6 +18,7 @@ use crate::contacts::Faces;
 use crate::files::Shared;
 use crate::glance::GlanceAsk;
 use crate::media::{AudioAsk, AudioView, Skip, VideoAsk, VideoState};
+use crate::moving::Moves;
 use crate::net::{Fetches, Transfers};
 use crate::own::OwnFiles;
 use crate::pick::{PickAsk, Picks};
@@ -176,6 +177,8 @@ const MIN_FRAME: Duration = Duration::from_millis(16);
 pub struct AppState {
     pub document: Document,
     pub images: Images,
+    /// Those of its pictures that move.
+    pub moves: Moves,
     pub storage: Storage,
     /// Its requests to the network.
     pub fetches: Fetches,
@@ -250,6 +253,7 @@ impl AppState {
         Self {
             document: Document::new(),
             images: Images::default(),
+            moves: Moves::default(),
             storage,
             fetches,
             transfers: Transfers::default(),

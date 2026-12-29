@@ -41,6 +41,7 @@ pub use world::*;
 
 pub mod date;
 pub mod i18n;
+pub mod moving;
 pub mod number;
 pub mod people;
 pub mod rtc;

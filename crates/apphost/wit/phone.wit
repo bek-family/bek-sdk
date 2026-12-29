@@ -517,6 +517,34 @@ interface files {
     saved: func(id: u32) -> option<bool>;
 }
 
+/// Pictures that move, drawn by the phone as long as they are seen: a
+/// sticker's drawing (Lottie, JSON), a GIF, a WebP. The app gives its bytes
+/// once and shows the picture by its number, as any other; it is not updated
+/// for its frames, and nothing is drawn of one that is scrolled away, under
+/// another screen or behind another app.
+interface moving {
+    /// How long one moves.
+    enum manner {
+        /// For ever: it begins again after its end.
+        ever,
+        /// Once; then it rests as it began.
+        once,
+        /// Not at all: it is as it begins.
+        still,
+    }
+    /// The picture that bytes are, playing from its beginning: its number
+    /// for an img's src. A drawing has no size of its own: it is drawn side
+    /// pixels a side; a GIF or a WebP is as large as it is. Its first frame
+    /// shows a moment later, and until then it is clear, of that size; so
+    /// does one stay that cannot be read after all. Why not, for what is
+    /// none of these, for more than 4 million pixels, or past the pixels an
+    /// app may hold. A WebP that does not move is shown so too.
+    play: func(bytes: list<u8>, side: u32, manner: manner) -> result<u32, string>;
+    /// It let go, as files' forget-picture does: what still shows it shows
+    /// nothing.
+    stop: func(picture: u32);
+}
+
 /// Files on their way to an app's servers and from them, however large they
 /// are and long it takes: a photo sent, a video that comes, which host-api's
 /// fetch has no room for. As fetch, only to the origins the app's manifest
@@ -2663,6 +2691,7 @@ world phone-app {
     import contacts;
     import alarm;
     import files;
+    import moving;
     import transfer;
     import camera;
     import recorder;

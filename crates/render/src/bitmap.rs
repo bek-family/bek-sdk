@@ -29,6 +29,12 @@ impl Bitmap {
                 *channel = ((u16::from(*channel) * alpha + 127) / 255) as u8;
             }
         }
+        Self::from_premultiplied(width, height, rgba)
+    }
+
+    /// The same from pixels premultiplied already.
+    #[must_use]
+    pub fn from_premultiplied(width: u32, height: u32, rgba: Vec<u8>) -> Option<Self> {
         let size = tiny_skia::IntSize::from_wh(width, height)?;
         Some(Self { pixmap: Pixmap::from_vec(rgba, size)? })
     }

@@ -403,6 +403,11 @@ impl Fetches {
         Bell { arrived: Arc::clone(&self.arrived), making: Arc::clone(&self.making), answered }
     }
 
+    /// What wakes the embedder, with no update for the app.
+    pub fn waker(&self) -> Arc<dyn Fn() + Send + Sync> {
+        Arc::clone(&self.network.answered)
+    }
+
     /// Whether something else is being made for it.
     pub fn is_making(&self) -> bool {
         self.making.load(Ordering::Acquire) > 0

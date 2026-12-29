@@ -49,6 +49,26 @@ impl List {
         self.shows_as(index, other, at) && self.items.get(index) == other.items.get(at)
     }
 
+    /// The handles of the pictures it shows any of in `rect`.
+    pub fn pictures(&self, rect: Rect) -> Vec<u32> {
+        fn of(items: &[Item], out: &mut Vec<u32>) {
+            for item in items {
+                match item {
+                    Item::Image { handle, .. } => out.push(*handle),
+                    Item::Layer { items, .. } => of(items, out),
+                    _ => {}
+                }
+            }
+        }
+        let mut pictures = Vec::new();
+        for (item, reach) in self.all() {
+            if !reach.intersection(&rect).is_empty() {
+                of(std::slice::from_ref(item), &mut pictures);
+            }
+        }
+        pictures
+    }
+
     /// All of it, each with how far it reaches.
     pub fn all(&self) -> impl Iterator<Item = (&Item, &Rect)> {
         self.items.iter().zip(&self.reach)

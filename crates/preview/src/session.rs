@@ -316,7 +316,9 @@ impl Session {
             self.start();
             return true;
         }
-        self.moves_at.is_some_and(|at| at <= now)
+        let moved = self.app.as_mut().is_some_and(|app| app.move_pictures(now));
+        moved
+            || self.moves_at.is_some_and(|at| at <= now)
             || self.app.as_ref().is_some_and(|app| app.wants_update(now))
     }
 
@@ -358,7 +360,12 @@ impl Session {
     #[must_use]
     pub fn next_wake(&self, now: Instant) -> Duration {
         let frame = self.app.as_ref().and_then(App::next_frame);
-        let frame = frame.into_iter().chain(self.moves_at).min();
+        // Nothing says that a picture's frame is drawn: it is looked for.
+        let soon = || now + Duration::from_millis(1);
+        let app = self.app.as_ref();
+        let drawn = app.is_some_and(App::draws_pictures).then(soon);
+        let picture = app.and_then(App::pictures_move_at).into_iter().chain(drawn);
+        let frame = frame.into_iter().chain(self.moves_at).chain(picture).min();
         frame.map_or(WATCH_EVERY, |at| at.saturating_duration_since(now).min(WATCH_EVERY))
     }
 
@@ -620,6 +627,7 @@ impl Session {
             self.moves.tell(document, started, shown.then_some(1.0));
             self.drawn.draw(document, self.settings.viewport(), parts, editor, ground);
             self.moves_at = self.moves.next(document).map(|at| at.max(started + FRAME));
+            app.saw_pictures(self.drawn.pictures());
         } else {
             self.canvas.clear(ground);
         }

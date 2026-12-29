@@ -20,6 +20,7 @@ mod host_api;
 mod launch;
 mod media;
 mod messages;
+mod moving;
 mod net;
 mod newer;
 mod own;
@@ -393,6 +394,44 @@ impl App {
     pub fn page(&mut self) -> (&mut Document, &Images) {
         let state = self.store.data_mut();
         (&mut state.document, &state.images)
+    }
+
+    /// Which of its pictures are seen, by their numbers, as its page was
+    /// last drawn ([`page::Drawn::pictures`]): those that move (`moving`) go
+    /// on while they are.
+    pub fn saw_pictures(&mut self, seen: Vec<u32>) {
+        self.store.data_mut().moves.seen = seen;
+    }
+
+    /// Whether a frame of one of them is drawn, to be taken by
+    /// [`App::move_pictures`]: the embedder is woken as it is, as for an
+    /// answer.
+    #[must_use]
+    pub fn pictures_moved(&self) -> bool {
+        self.store.data().moves.moved()
+    }
+
+    /// Its pictures that move moved on: the frames drawn since put in their
+    /// places, and those due by `now` of the ones seen asked for. Whether
+    /// its page is to be drawn again. For an app that is on the screen: of
+    /// one nobody asks this of, nothing is drawn.
+    pub fn move_pictures(&mut self, now: Instant) -> bool {
+        let state = self.store.data_mut();
+        state.moves.go_on(&mut state.images, now)
+    }
+
+    /// Whether a frame asked for is not drawn yet, for an embedder that is
+    /// not woken as one is.
+    #[must_use]
+    pub fn draws_pictures(&self) -> bool {
+        self.store.data().moves.draws()
+    }
+
+    /// When the next frame of one is due, to be asked for then; none while
+    /// none is seen.
+    #[must_use]
+    pub fn pictures_move_at(&self) -> Option<Instant> {
+        self.store.data().moves.due()
     }
 
     /// What it sees through the phone's camera, once it asked for a view.
