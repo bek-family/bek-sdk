@@ -170,6 +170,17 @@ impl<M> Node<M> {
         self.on("swipe", move |way| make(if way == "left" { Swipe::Left } else { Swipe::Right }))
     }
 
+    /// Which ways it is swiped: those another is beside it, a tab, a photo.
+    /// Let go, it glides there, and sends its message as it is there; the
+    /// other ways it goes a third as far as the finger, and back.
+    #[must_use]
+    pub fn swipe_ways(self, left: bool, right: bool) -> Self {
+        let ways = [(left, "left"), (right, "right")];
+        let ways: Vec<&str> =
+            ways.into_iter().filter(|(goes, _)| *goes).map(|(_, way)| way).collect();
+        self.attr("data-swipe-ways", ways.join(" "))
+    }
+
     /// A finger moving it to the left moves it by `most` pixels at most, and
     /// sends `message` when it is lifted past 56 of them; to the right it is
     /// not moved. A message pulled aside to be answered.

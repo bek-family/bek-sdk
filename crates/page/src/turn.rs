@@ -88,14 +88,14 @@ impl Finger {
 /// How fast a finger goes: its moves over the time they took, the earlier
 /// ones less and less.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
-struct Pace {
+pub(crate) struct Pace {
     last: Option<Instant>,
     way: (f32, f32),
     took: f32,
 }
 
 impl Pace {
-    fn moved(&mut self, by: (f32, f32), now: Instant) {
+    pub(crate) fn moved(&mut self, by: (f32, f32), now: Instant) {
         let took = self.last.map_or(TOLD, |last| now.saturating_duration_since(last));
         let took = took.as_secs_f32();
         let left = (-took / FADES).exp();
@@ -105,7 +105,7 @@ impl Pace {
     }
 
     /// Right and down, in pixels a second, as it is let go at `now`.
-    fn at(&self, now: Instant) -> (f32, f32) {
+    pub(crate) fn at(&self, now: Instant) -> (f32, f32) {
         let goes = self.last.is_some_and(|last| now.saturating_duration_since(last) < STOPS);
         if !goes || self.took <= 0.0 {
             return (0.0, 0.0);

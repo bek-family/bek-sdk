@@ -9,6 +9,7 @@ mod controls;
 mod drag;
 mod edit;
 mod flick;
+mod glide;
 mod images;
 mod layers;
 mod list;

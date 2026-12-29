@@ -4,7 +4,8 @@
 //! finger goes after, as a phone's pages scroll;
 //! sideways over an element that listens for swipes (a row to swipe away,
 //! a photo to swipe to the next one), it moves that element with it, and
-//! swipes it when lifted far enough along; to the left over one that listens
+//! swipes it when lifted far enough along, or, where the page moves by
+//! itself, lets it go on (`glide`); to the left over one that listens
 //! for that alone (`swipe-left`: a message to answer), it moves it a little
 //! way (`data-swipe-most`), and no further; to the right over a page that
 //! goes back so (`turn`), and nothing on it that scrolls sideways, it turns
@@ -24,11 +25,9 @@ use bek_dom::{Document, NodeId};
 use render::{Fonts, Rect};
 
 use crate::Viewport;
+use crate::glide::{Glide, Swiped};
 use crate::turn::Finger;
 
-/// The part of its width an element is moved along to be swiped; less, and
-/// it goes back.
-const SWIPE_SHARE: f32 = 1.0 / 3.0;
 /// How far an element is moved to the left at most, and how far to be
 /// swiped so, in the page's pixels, if it says nothing (`data-swipe-most`).
 const LEFT_MOST: f32 = 72.0;
@@ -61,8 +60,10 @@ pub enum Drag {
     Begun,
     /// Scrolling what is under `at`, where it was put down, one way.
     Scrolling { at: (f32, f32), way: Way },
-    /// Moving `element` sideways, by `moved` so far.
-    Swiping { element: NodeId, moved: f32 },
+    /// Moving an element sideways.
+    Swiping(Swiped),
+    /// No finger any more: that element on its way, on or back.
+    Gliding(Glide),
     /// Moving `element` to the left, by `most` at most, the finger gone
     /// `moved` so far.
     Pulling { element: NodeId, moved: f32, most: f32 },
@@ -175,8 +176,12 @@ impl Drag {
     pub fn taken(&mut self, document: &mut Document) -> bool {
         match std::mem::take(self) {
             Drag::Begun | Drag::Scrolling { .. } | Drag::Sliding { .. } => false,
-            Drag::Swiping { .. } | Drag::Pulling { .. } => {
+            Drag::Swiping(_) | Drag::Pulling { .. } => {
                 document.shift = None;
+                true
+            }
+            Drag::Gliding(glide) => {
+                glide.end(document);
                 true
             }
             Drag::Turning(finger) => finger.lifted(document, true, Instant::now()),
@@ -200,14 +205,27 @@ impl Drag {
         at: (f32, f32),
         by: (f32, f32),
     ) -> bool {
+        self.moved_at(document, viewport, fonts, (at, by), Instant::now())
+    }
+
+    /// The same, at `now`.
+    fn moved_at(
+        &mut self,
+        document: &mut Document,
+        viewport: Viewport,
+        fonts: &mut Fonts,
+        (at, by): ((f32, f32), (f32, f32)),
+        now: Instant,
+    ) -> bool {
         let focused = document.focused;
         if *self == Drag::Begun {
             *self = begun(document, viewport, fonts, at, by);
         }
         let blurred = document.focused != focused;
         match self {
-            // Two fingers are told of together (`pinched`).
-            Drag::Begun | Drag::Pinching { .. } => false,
+            // Two fingers are told of together (`pinched`), and what was let
+            // go goes by itself (`glide`).
+            Drag::Begun | Drag::Pinching { .. } | Drag::Gliding(_) => false,
             Drag::Scrolling { at, way } => {
                 let (dx, dy) = way.of(by);
                 crate::scroll_at(document, viewport, *at, (-dx, -dy)) || blurred
@@ -223,10 +241,9 @@ impl Drag {
             Drag::Touching { element, place } => {
                 tell_place(document, ("finger", *element), (*place, viewport.factor()), at)
             }
-            Drag::Swiping { element, moved } => {
+            Drag::Swiping(swiped) => {
                 // In the page's pixels, as the element's width is.
-                *moved += by.0 / viewport.factor();
-                document.shift = Some((*element, *moved));
+                swiped.moved(document, by.0 / viewport.factor(), now);
                 true
             }
             Drag::Pulling { element, moved, most } => {
@@ -239,7 +256,7 @@ impl Drag {
             }
             Drag::Turning(finger) => {
                 let by = (by.0 / viewport.factor(), by.1 / viewport.factor());
-                finger.moved(document, by, Instant::now())
+                finger.moved(document, by, now)
             }
         }
     }
@@ -248,8 +265,9 @@ impl Drag {
     /// it went far enough; put back where it was either way. Whether the
     /// page changed.
     pub fn released(&mut self, document: &mut Document) -> bool {
-        let (element, moved) = match std::mem::take(self) {
-            Drag::Swiping { element, moved } => (element, moved),
+        match std::mem::take(self) {
+            Drag::Swiping(swiped) => swiped.dropped(document),
+            Drag::Gliding(glide) => glide.end(document),
             Drag::Sliding { element, x } => return crate::slide::slide(document, element, x, true),
             Drag::Pointing { element } => return tell_lifted(document, "point", element),
             Drag::Touching { element, .. } => return tell_lifted(document, "finger", element),
@@ -259,20 +277,42 @@ impl Drag {
                 if -moved >= LEFT_ENOUGH.min(most) {
                     document.dispatch("swipe-left", element, "", 0.0, 0.0);
                 }
-                return true;
             }
             Drag::Turning(finger) => return finger.lifted(document, false, Instant::now()),
             Drag::Drawing { element, .. } => return tell_lifted(document, "pull", element),
             Drag::Begun | Drag::Scrolling { .. } => return false,
-        };
-        document.shift = None;
-        let width = document.last_layout().and_then(|layout| layout.rect_of(element));
-        let far = width.is_some_and(|rect| moved.abs() >= rect.w * SWIPE_SHARE);
-        if far && moved != 0.0 {
-            let way = if moved < 0.0 { "left" } else { "right" };
-            document.dispatch("swipe", element, way, 0.0, 0.0);
         }
         true
+    }
+
+    /// The same, where the page is drawn as it moves by itself, each
+    /// movement taking `pace` times as long as it does: what was moved
+    /// sideways then goes on from where it is, by [`Drag::glide`]; none
+    /// where nothing moves by itself.
+    pub fn let_go(&mut self, document: &mut Document, now: Instant, pace: Option<f32>) -> bool {
+        let (Drag::Swiping(swiped), Some(pace)) = (*self, pace) else {
+            return self.released(document);
+        };
+        *self = swiped.let_go(document, now, pace).map_or(Drag::Begun, Drag::Gliding);
+        true
+    }
+
+    /// What was let go moved on to where it is at `now`; whether the page
+    /// changed.
+    pub fn glide(&mut self, document: &mut Document, now: Instant) -> bool {
+        let Drag::Gliding(glide) = self else {
+            return false;
+        };
+        if !glide.step(document, now) {
+            *self = Drag::Begun;
+        }
+        true
+    }
+
+    /// Whether what was let go is on its way: no finger is on the page then.
+    #[must_use]
+    pub fn is_gliding(&self) -> bool {
+        matches!(self, Drag::Gliding(_))
     }
 }
 
@@ -371,7 +411,7 @@ fn begun(
     let (mut at, mut scrolls) = (under, false);
     while let Some(element) = at {
         if listens(document, element, "swipe") {
-            return Drag::Swiping { element, moved: 0.0 };
+            return Drag::Swiping(Swiped::on(element));
         }
         scrolls |= document.max_scroll(element).0 > 0.0;
         let turns = by.0 > 0.0 && !scrolls && listens(document, element, "turn");
@@ -447,6 +487,7 @@ mod tests {
     use super::*;
     use crate::{dom, draw};
     use render::Canvas;
+    use std::time::Duration;
 
     /// A page of two rows 200 pixels wide, the first listening for swipes,
     /// in a list that scrolls; and the first row's id.
@@ -495,6 +536,79 @@ mod tests {
         assert!(drag.released(&mut document));
         assert_eq!(document.shift, None);
         assert_eq!(document.take_events().len(), 0, "no swipe");
+    }
+
+    /// The first row moved by each of `moves`, a hundredth of a second after
+    /// one another, and let go: where it is after each 40 ms from then, until
+    /// it is there, and what was told.
+    fn let_go(document: &mut Document, moves: &[f32]) -> (Vec<Option<f32>>, Vec<String>) {
+        let (mut drag, fonts, mut now) = (Drag::default(), &mut Fonts::new(), Instant::now());
+        for by in moves {
+            drag.moved_at(document, viewport(), fonts, ((100.0, 22.0), (*by, 0.0)), now);
+            now += Duration::from_millis(10);
+        }
+        assert!(drag.let_go(document, now, Some(1.0)));
+        let (mut places, mut told) = (Vec::new(), Vec::new());
+        while drag.is_gliding() {
+            assert!(drag.glide(document, now));
+            places.push(document.shift.map(|(_, at)| at.round()));
+            // The app hears after the page is drawn.
+            told.extend(document.take_events().into_iter().map(|event| event.value));
+            now += Duration::from_millis(40);
+        }
+        (places, told)
+    }
+
+    #[test]
+    fn what_has_another_beside_it_glides_there_and_is_swiped_as_it_is_there() {
+        let (mut document, one) = page();
+        document.set_attribute(one, "data-swipe-ways", "left").unwrap();
+        let (places, told) = let_go(&mut document, &[-40.0, -40.0]);
+        assert_eq!(told, ["left"]);
+        let first = places[0].unwrap();
+        assert!((-81.0..=-79.0).contains(&first), "it goes on from where it is: {places:?}");
+        let on = |pair: &[Option<f32>]| pair[1].is_none() || pair[1] <= pair[0];
+        assert!(places.windows(2).all(on), "{places:?}");
+        assert_eq!(places[places.len() - 2..], [Some(-200.0), None], "until its app has heard");
+    }
+
+    #[test]
+    fn it_goes_back_from_too_near_and_the_way_there_is_nothing() {
+        let (mut document, one) = page();
+        document.set_attribute(one, "data-swipe-ways", "left").unwrap();
+        for moves in [&[-20.0, -1.0, -1.0, -1.0, -1.0][..], &[90.0, 60.0]] {
+            let (places, told) = let_go(&mut document, moves);
+            assert!(told.is_empty() && places.last() == Some(&None), "{places:?}");
+        }
+        let (places, _) = let_go(&mut document, &[90.0, 60.0]);
+        assert_eq!(places[0], Some(50.0), "a third as far as the finger");
+        // Nor where nothing moves by itself.
+        let (mut drag, fonts) = (Drag::default(), &mut Fonts::new());
+        drag.moved(&mut document, viewport(), fonts, (170.0, 22.0), (150.0, 0.0));
+        assert!(drag.let_go(&mut document, Instant::now(), None) && !drag.is_gliding());
+        assert_eq!((document.shift, document.take_events().len()), (None, 0));
+    }
+
+    #[test]
+    fn a_quick_finger_swipes_it_however_near() {
+        let (mut document, one) = page();
+        document.set_attribute(one, "data-swipe-ways", "left right").unwrap();
+        assert_eq!(let_go(&mut document, &[12.0, 12.0]).1, ["right"]);
+        let mut back = vec![-60.0, -60.0];
+        back.extend([0.0; 8]);
+        back.extend([12.0; 4]);
+        assert!(let_go(&mut document, &back).1.is_empty(), "flung back");
+    }
+
+    #[test]
+    fn a_row_with_nothing_beside_it_is_swiped_at_once_and_glides_back_from_near() {
+        let (mut document, _) = page();
+        let (mut drag, fonts) = (Drag::default(), &mut Fonts::new());
+        drag.moved(&mut document, viewport(), fonts, (100.0, 22.0), (-90.0, 0.0));
+        assert!(drag.let_go(&mut document, Instant::now(), Some(1.0)) && !drag.is_gliding());
+        assert_eq!((document.shift, document.take_events().len()), (None, 1));
+        let (places, told) = let_go(&mut document, &[-40.0]);
+        assert!(places[0] == Some(-40.0) && places.len() > 2 && told.is_empty(), "{places:?}");
     }
 
     #[test]
