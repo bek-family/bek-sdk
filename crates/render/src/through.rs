@@ -279,13 +279,22 @@ pub(crate) fn mixed(one: u32, other: u32, part: u32) -> u32 {
     half(0) | half(8) << 8
 }
 
-/// `part` of a premultiplied pixel over another.
+/// `part` of a premultiplied pixel over another: rounded once, so that a
+/// colour over the same colour is that colour, however much of it is seen. A
+/// ground that lost a shade as it faded would be seen to jump as that ends.
 #[inline]
 fn put(under: &mut [u8; 4], over: u32, part: u32) {
-    let over = mixed(0, over, part);
-    let alpha = over >> 24;
-    let left = mixed(0, u32::from_le_bytes(*under), WHOLE - alpha - (alpha >> 7));
-    *under = over.wrapping_add(left).to_le_bytes();
+    const HALF: u32 = 0x0080_0080;
+    // How much of the pixel is covered, of `WHOLE`, to the nearest: the sums
+    // below then stay within their two bytes.
+    let covered = (over >> 24) * part + 127;
+    let left = WHOLE - ((covered + 1 + (covered >> 8)) >> 8);
+    let was = u32::from_le_bytes(*under);
+    let half = |shift: u32| {
+        let (over, was) = ((over >> shift) & PAIR, (was >> shift) & PAIR);
+        ((over * part + was * left + HALF) >> PART) & PAIR
+    };
+    *under = (half(0) | half(8) << 8).to_le_bytes();
 }
 
 /// `part` of premultiplied pixels over others, one over one: a few at a
@@ -313,6 +322,37 @@ pub(crate) fn lay(under: &mut [[u8; 4]], over: &[[u8; 4]], part: u32) {
 mod tests {
     use super::*;
     use crate::{Color, Rect};
+
+    #[test]
+    fn a_colour_over_itself_is_that_colour_however_much_of_it_is_seen() {
+        for shade in 0..=255 {
+            for part in 0..=WHOLE {
+                let mut under = [shade, 255 - shade, shade / 2, 255];
+                let over = u32::from_le_bytes(under);
+                put(&mut under, over, part);
+                assert_eq!(under, [shade, 255 - shade, shade / 2, 255], "{part}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_pixel_partly_clear_is_mixed_as_it_is_and_never_past_white() {
+        for alpha in 0..=255u8 {
+            for part in [0, 1, 77, 128, 255, 256] {
+                for was in [0, 1, 128, 254, 255] {
+                    let mut under = [was, was, was, 255];
+                    put(&mut under, u32::from_le_bytes([alpha, alpha / 2, 0, alpha]), part);
+                    let covered = f64::from(alpha) * f64::from(part) / 256.0;
+                    let left = f64::from(was) * (1.0 - covered / 255.0);
+                    let half = f64::from(alpha / 2) * f64::from(part) / 256.0;
+                    let right = [covered + left, half + left, left, 255.0];
+                    for (is, right) in under.into_iter().zip(right) {
+                        assert!((f64::from(is) - right).abs() <= 1.1, "{alpha} {part} {was}");
+                    }
+                }
+            }
+        }
+    }
 
     const STILL: [f32; 6] = [1.0, 0.0, 0.0, 1.0, 0.0, 0.0];
 
