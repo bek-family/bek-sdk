@@ -63,6 +63,8 @@ pub enum VideoAsk {
     Resume,
     /// The video that plays moved to so many ms into it.
     Seek(u32),
+    /// The video that plays not heard, or heard again.
+    Mute(bool),
 }
 
 /// Where an app's video is, as the embedder says it: whether it is paused,
@@ -238,6 +240,11 @@ impl video::Host for AppState {
         if self.ask_video(VideoAsk::Seek(ms)) {
             self.video.clock.position_ms = ms;
         }
+        Ok(())
+    }
+
+    fn mute(&mut self, on: bool) -> wasmtime::Result<()> {
+        self.ask_video(VideoAsk::Mute(on));
         Ok(())
     }
 

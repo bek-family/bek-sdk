@@ -814,6 +814,9 @@ interface video {
     /// from there.
     seek: func(ms: u32);
 
+    /// The video that plays not heard, or heard again, as each is at first.
+    mute: func(on: bool);
+
     /// How a video is made of another.
     record making {
         /// The part of it that is kept, in ms: from where, and until where,
