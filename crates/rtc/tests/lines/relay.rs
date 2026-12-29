@@ -32,10 +32,16 @@ pub struct Relay {
 
 impl Relay {
     pub fn over_datagrams() -> Self {
+        Self::that_loses(None)
+    }
+
+    /// One over datagrams that lets go every so many of the large ones, as a
+    /// poor network does.
+    pub fn that_loses(every: Option<u32>) -> Self {
         let socket = UdpSocket::bind("127.0.0.1:0").unwrap();
         socket.set_nonblocking(true).unwrap();
         let at = socket.local_addr().unwrap();
-        run(Door::Datagrams(socket), at);
+        run(Door::Datagrams(socket), at, every);
         Self { port: at.port(), certificate: None }
     }
 
@@ -44,7 +50,7 @@ impl Relay {
         listener.set_nonblocking(true).unwrap();
         let at = listener.local_addr().unwrap();
         let (config, certificate) = secure.then(certified).unzip();
-        run(Door::Streams(listener, config, HashMap::new()), at);
+        run(Door::Streams(listener, config, HashMap::new()), at, None);
         Self { port: at.port(), certificate }
     }
 }
@@ -64,16 +70,22 @@ struct Work {
     door: Door,
     at: SocketAddr,
     given: Vec<UdpSocket>,
+    /// Of how many large datagrams one is let go, and how many came.
+    loses: Option<u32>,
+    came: u32,
 }
 
-fn run(door: Door, at: SocketAddr) {
+/// How large a datagram has to be to be let go: a picture's.
+const LARGE: usize = 600;
+
+fn run(door: Door, at: SocketAddr, loses: Option<u32>) {
     let transport = match door {
         Door::Datagrams(_) => TransportType::Udp,
         Door::Streams(..) => TransportType::Tcp,
     };
     let mut server = TurnServer::new(transport, at, "test".to_owned());
     server.add_user("ali".to_owned(), "sir".to_owned());
-    let mut work = Work { server, door, at, given: Vec::new() };
+    let mut work = Work { server, door, at, given: Vec::new(), loses, came: 0 };
     let began = std::time::Instant::now();
     spawn(move || {
         loop {
@@ -87,6 +99,11 @@ impl Work {
     fn go_on(&mut self, now: Instant) {
         let transport = self.server.transport();
         for (from, data) in self.door.came() {
+            self.came += u32::from(data.len() > LARGE);
+            let lost = self.loses.is_some_and(|every| self.came.is_multiple_of(every));
+            if lost && data.len() > LARGE {
+                continue;
+            }
             self.take(Transmit::new(data, transport, from, self.at), now);
         }
         for (from, to, data) in self.given.iter().flat_map(arrived).collect::<Vec<_>>() {

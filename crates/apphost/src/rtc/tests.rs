@@ -1,6 +1,7 @@
 //! Two apps that call one another on this computer, and one that rings.
 
 use bek_rtc::FRAME;
+use render::Bitmap;
 
 use super::wit::Host;
 use super::*;
@@ -114,4 +115,81 @@ fn it_rings_until_the_person_chooses_or_long_enough() {
     let mut other = state(&[]);
     other.ring("Aziza".to_owned(), None).unwrap();
     assert!(other.lines.ringing(now).is_none(), "its manifest does not need it");
+}
+
+/// An app that calls with pictures, on a phone with those cameras.
+fn films(cameras: Cameras) -> AppState {
+    let mut app = state(&["calls", "microphone", "camera"]);
+    app.recorder.offered = true;
+    app.camera.cameras = cameras;
+    app
+}
+
+const CAMERAS: Cameras = Cameras { back: true, front: true, wide: false, light: false };
+
+/// The first thing line `line` of `app` says: what it is.
+fn described(app: &mut AppState, line: u32) -> String {
+    let Some(wit::Event::Described(sdp)) = Host::heard(app, line).unwrap() else {
+        panic!("a line says first what it is");
+    };
+    sdp
+}
+
+fn bitmap(side: u32) -> Bitmap {
+    Bitmap::from_rgba(side, side, vec![255; (side * side * 4) as usize]).unwrap()
+}
+
+#[test]
+fn a_call_with_pictures_has_two_images_until_it_is_over() {
+    let mut app = films(CAMERAS);
+    assert_eq!(app.offer_with_pictures(servers(), wit::Pictures::Both).unwrap(), Ok(0));
+    assert!(described(&mut app, 0).contains("m=video 9 "));
+    let own = app.own_picture(0).unwrap().expect("the camera is on from the beginning");
+    let sight = app.lines.sight().unwrap();
+    assert!(sight.front && sight.shape == TALL, "{sight:?}");
+    assert!(app.lines.views.put_own(&mut app.images, bitmap(8)));
+    app.film_front(0, false).unwrap();
+    assert!(!app.lines.sight().unwrap().front);
+    // Off, neither is there an image, nor is what was seen kept.
+    app.film(0, false).unwrap();
+    assert_eq!((app.own_picture(0).unwrap(), app.lines.sight()), (None, None));
+    assert_eq!(app.images.size(own), Some((1.0, 1.0)));
+    app.film(0, true).unwrap();
+    assert_eq!(app.own_picture(0).unwrap(), Some(own));
+
+    assert_eq!(app.other_picture(0).unwrap(), None, "nothing came yet");
+    assert!(app.lines.views.sees_other(0, &[]), "it is waited for");
+    assert!(app.lines.views.put_other(&mut app.images, 0, bitmap(4)), "the first");
+    let other = app.other_picture(0).unwrap().expect("it came");
+    assert!(!app.lines.views.put_other(&mut app.images, 0, bitmap(6)));
+    assert_eq!(app.images.size(other), Some((6.0, 6.0)));
+    assert!(!app.lines.views.sees_other(0, &[own]) && app.lines.views.sees_other(0, &[other]));
+
+    Host::close(&mut app, 0).unwrap();
+    assert_eq!((app.own_picture(0).unwrap(), app.other_picture(0).unwrap()), (None, None));
+    assert_eq!(app.images.size(other), Some((1.0, 1.0)), "nothing is kept of it");
+    // Another call shows its own by the same images, once it came.
+    app.offer_with_pictures(servers(), wit::Pictures::Both).unwrap().unwrap();
+    assert_eq!((app.own_picture(1).unwrap(), app.other_picture(1).unwrap()), (Some(own), None));
+    app.lines.views.put_other(&mut app.images, 1, bitmap(4));
+    assert_eq!(app.other_picture(1).unwrap(), Some(other));
+}
+
+#[test]
+fn a_picture_is_of_an_app_that_needs_the_camera_on_a_phone_that_has_one() {
+    let mut refused = caller();
+    refused.camera.cameras = CAMERAS;
+    for mut app in [refused, films(Cameras::default())] {
+        app.offer_with_pictures(servers(), wit::Pictures::Both).unwrap().unwrap();
+        let sdp = described(&mut app, 0);
+        assert!(sdp.contains("m=video 9 ") && sdp.contains("a=recvonly"), "{sdp}");
+        assert_eq!((app.own_picture(0).unwrap(), app.lines.sight()), (None, None));
+        let mut other = films(CAMERAS);
+        let taken = other.answer_with_pictures(sdp.clone(), servers(), wit::Pictures::Both);
+        assert_eq!(taken.unwrap(), Ok(0));
+        assert!(described(&mut other, 0).contains("a=sendonly"));
+        let mut voice = caller();
+        assert_eq!(Host::answer(&mut voice, sdp, servers()).unwrap(), Ok(0));
+        assert!(described(&mut voice, 0).contains("m=video 0 ") && voice.lines.picture().is_none());
+    }
 }

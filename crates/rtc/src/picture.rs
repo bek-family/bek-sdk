@@ -36,6 +36,8 @@ struct Shared {
     sent: AtomicBool,
     taken: AtomicBool,
     connected: AtomicBool,
+    /// Whether this one has a camera for it.
+    films: bool,
     /// Whether this one's camera is on, and whether it is the front one.
     filmed: AtomicBool,
     front: AtomicBool,
@@ -72,19 +74,20 @@ impl Picture {
     ///
     /// When the system gives it nothing to wait on.
     pub fn on_no_line() -> io::Result<Self> {
-        let picture = Self::new(Asks::new()?.1);
+        let picture = Self::new(true, Asks::new()?.1);
         picture.agree(true, true);
         picture.connect(true);
         Ok(picture)
     }
 
-    pub(crate) fn new(asks: Asks) -> Self {
+    pub(crate) fn new(films: bool, asks: Asks) -> Self {
         Self(Arc::new(Shared {
             came: Mutex::default(),
             comes: Condvar::new(),
             sent: AtomicBool::default(),
             taken: AtomicBool::default(),
             connected: AtomicBool::default(),
+            films,
             filmed: AtomicBool::new(true),
             front: AtomicBool::new(true),
             watched: AtomicBool::new(true),
@@ -121,11 +124,12 @@ impl Picture {
         self.0.comes.notify_all();
     }
 
-    /// Whether the camera is on for the line, as at first, and whether it is
-    /// the one on the front, as at first.
+    /// Whether the camera is on for the line, as at first, if it has any use
+    /// for one: from before the two are connected. And whether it is the one
+    /// on the front, as at first.
     #[must_use]
     pub fn is_filmed(&self) -> bool {
-        self.0.filmed.load(Ordering::Relaxed)
+        self.0.films && self.0.filmed.load(Ordering::Relaxed)
     }
 
     #[must_use]

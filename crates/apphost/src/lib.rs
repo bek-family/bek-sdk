@@ -76,7 +76,7 @@ pub use pick::{MAX_PICKED, PickAsk, Picked, copy_into};
 pub use private::{own_folder, own_path};
 pub use radio::{WifiDoing, WifiTrouble};
 pub use recorder::{RecorderAsk, Recording};
-pub use rtc::{FRAME, MAX_LINES, RINGS_FOR, Ring, VOICE_RATE, Voice};
+pub use rtc::{CallFrame, CallPicture, FRAME, MAX_LINES, RINGS_FOR, Ring, VOICE_RATE, Voice};
 pub use state::{
     AlarmAnswer, AlarmManner, AlarmRequest, AlarmState, CatalogEntry, Context, Notice,
 };
@@ -434,17 +434,56 @@ impl App {
         self.store.data().moves.due()
     }
 
-    /// What it sees through the phone's camera, once it asked for a view.
+    /// What it sees through the phone's camera: for a call with pictures,
+    /// while the camera is on for it; or else once it asked for a view.
     #[must_use]
     pub fn camera_view(&self) -> Option<Sight> {
-        let camera = &self.store.data().camera;
-        camera.view.map(|_| camera.sight)
+        let state = self.store.data();
+        state.lines.sight().or_else(|| state.camera.view.map(|_| state.camera.sight))
+    }
+
+    /// The pictures of its call, for the embedder to send what the camera
+    /// sees by, and to show what comes, each through its codec; none of a
+    /// call by voice alone.
+    #[must_use]
+    pub fn picture(&self) -> Option<CallPicture> {
+        self.store.data().lines.picture()
+    }
+
+    /// Whether its page shows what the other of its call does, as last
+    /// drawn, or waits for the first of it: else it need not be decoded.
+    #[must_use]
+    pub fn sees_other(&self) -> bool {
+        let state = self.store.data();
+        let seen = &state.moves.seen;
+        state.lines.pictured().is_some_and(|line| state.lines.views.sees_other(line, seen))
+    }
+
+    /// What the other of its call shows now, opaque, put in its place;
+    /// whether it is the first of that call's, for which an update is asked
+    /// for. Of a call that is over nothing is shown.
+    pub fn put_other_frame(&mut self, width: u32, height: u32, rgba: Vec<u8>) -> bool {
+        let state = self.store.data_mut();
+        let (Some(line), Some(frame)) =
+            (state.lines.pictured(), Bitmap::from_premultiplied(width, height, rgba))
+        else {
+            return false;
+        };
+        let first = state.lines.views.put_other(&mut state.images, line, frame);
+        if first {
+            self.refresh();
+        }
+        first
     }
 
     /// What its camera sees now, put in its view's place: `rgba`, `width`
     /// by `height`. Whether it shows a view.
     pub fn put_camera_frame(&mut self, width: u32, height: u32, rgba: Vec<u8>) -> bool {
         let state = self.store.data_mut();
+        if state.lines.sight().is_some() {
+            let frame = Bitmap::from_premultiplied(width, height, rgba);
+            return frame.is_some_and(|it| state.lines.views.put_own(&mut state.images, it));
+        }
         let (Some(view), Some(frame)) = (state.camera.view, Bitmap::from_rgba(width, height, rgba))
         else {
             return false;

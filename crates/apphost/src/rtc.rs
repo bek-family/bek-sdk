@@ -1,9 +1,12 @@
-//! Voice calls by an app's own server (`rtc`), for an app whose manifest
-//! needs `calls`, and `microphone` to speak on one. The lines are
-//! `bek-rtc`'s, each with a thread of its own; what they say waits for the
-//! app, and the embedder is told, as of a `socket`'s message. The sound is
-//! the embedder's to carry between a line's [`Voice`] and the device, and
-//! so is the ringing.
+//! Calls by an app's own server (`rtc`), for an app whose manifest needs
+//! `calls`, and `microphone` to speak on one. The lines are `bek-rtc`'s,
+//! each with a thread of its own; what they say waits for the app, and the
+//! embedder is told, as of a `socket`'s message. The sound is the
+//! embedder's to carry between a line's [`Voice`] and the device, and what
+//! is seen between its [`Picture`], the camera and the codec; and so is the
+//! ringing.
+
+mod views;
 
 use std::collections::BTreeMap;
 use std::path::PathBuf;
@@ -11,18 +14,23 @@ use std::sync::Arc;
 use std::sync::atomic::Ordering;
 use std::time::{Duration, Instant};
 
-use bek_rtc::{Event, Line, Net, Quality, Servers, State};
+use bek_rtc::{Event, Line, Net, Picture, Pictures, Quality, Servers, State};
 
-pub use bek_rtc::{FRAME, RATE as VOICE_RATE, Voice};
+pub use bek_rtc::{FRAME, Frame as CallFrame, Picture as CallPicture, RATE as VOICE_RATE, Voice};
 
 use crate::bindings::bek::phone::rtc as wit;
+use crate::camera::{Cameras, Sight};
 use crate::net::Fetches;
 use crate::state::AppState;
+use views::Views;
 
 /// Lines one app may have open at once: a call, and one that waits.
 pub const MAX_LINES: usize = 2;
 /// How long it rings for one who does not answer.
 pub const RINGS_FOR: Duration = Duration::from_secs(60);
+/// The shape of what the camera sees for a call, across and down: a phone's
+/// screen is held so.
+const TALL: (u32, u32) = (9, 16);
 /// The most of a name that is shown as it rings.
 const MAX_NAME: usize = 200;
 
@@ -42,6 +50,8 @@ pub struct Lines {
     open: BTreeMap<u32, Line>,
     ringing: Option<Ring>,
     chosen: Option<bool>,
+    /// What its page shows of a line with pictures.
+    pub views: Views,
 }
 
 impl Lines {
@@ -56,6 +66,31 @@ impl Lines {
     #[must_use]
     pub fn voice(&self) -> Option<Voice> {
         self.open.values().rev().map(Line::voice).find(Voice::is_connected)
+    }
+
+    /// The pictures of the line that has them; the newest's, when there are
+    /// two.
+    #[must_use]
+    pub fn picture(&self) -> Option<Picture> {
+        self.open.values().rev().find_map(Line::picture)
+    }
+
+    /// The same, of line `id`.
+    fn picture_of(&self, id: u32) -> Option<Picture> {
+        self.open.get(&id)?.picture()
+    }
+
+    /// The number of the line whose pictures those are.
+    pub fn pictured(&self) -> Option<u32> {
+        let mut lines = self.open.iter().rev();
+        lines.find(|(_, line)| line.picture().is_some()).map(|(id, _)| *id)
+    }
+
+    /// What the camera is to see for it: none while it is off.
+    #[must_use]
+    pub fn sight(&self) -> Option<Sight> {
+        let picture = self.picture().filter(Picture::is_filmed)?;
+        Some(Sight { front: picture.is_front(), shape: TALL, ..Sight::default() })
     }
 
     /// Who calls at `now`: none once it has rung long enough.
@@ -137,7 +172,7 @@ impl From<Event> for wit::Event {
 
 impl wit::Host for AppState {
     fn offer(&mut self, servers: wit::Servers) -> wasmtime::Result<Result<u32, String>> {
-        Ok(self.line(|net| Line::offer(&servers.into(), net)))
+        Ok(self.line(|net| Line::offer(&servers.into(), Pictures::None, net)))
     }
 
     fn answer(
@@ -145,7 +180,51 @@ impl wit::Host for AppState {
         offer: String,
         servers: wit::Servers,
     ) -> wasmtime::Result<Result<u32, String>> {
-        Ok(self.line(|net| Line::answer(&offer, &servers.into(), net)))
+        Ok(self.line(|net| Line::answer(&offer, &servers.into(), Pictures::None, net)))
+    }
+
+    fn offer_with_pictures(
+        &mut self,
+        servers: wit::Servers,
+        pictures: wit::Pictures,
+    ) -> wasmtime::Result<Result<u32, String>> {
+        let pictures = self.pictures(pictures);
+        Ok(self.line(|net| Line::offer(&servers.into(), pictures, net)))
+    }
+
+    fn answer_with_pictures(
+        &mut self,
+        offer: String,
+        servers: wit::Servers,
+        pictures: wit::Pictures,
+    ) -> wasmtime::Result<Result<u32, String>> {
+        let pictures = self.pictures(pictures);
+        Ok(self.line(|net| Line::answer(&offer, &servers.into(), pictures, net)))
+    }
+
+    fn film(&mut self, line: u32, on: bool) -> wasmtime::Result<()> {
+        if let Some(picture) = self.lines.picture_of(line) {
+            picture.film(on);
+            self.lines.views.darken_own(&mut self.images);
+        }
+        Ok(())
+    }
+
+    fn film_front(&mut self, line: u32, front: bool) -> wasmtime::Result<()> {
+        let Cameras { front: on_front, back, .. } = self.camera.cameras;
+        if if front { on_front } else { back } {
+            self.lines.picture_of(line).iter().for_each(|picture| picture.use_front(front));
+        }
+        Ok(())
+    }
+
+    fn own_picture(&mut self, line: u32) -> wasmtime::Result<Option<u32>> {
+        let films = self.lines.picture_of(line).is_some_and(|it| it.is_filmed());
+        Ok(films.then(|| self.lines.views.own(&mut self.images)).flatten())
+    }
+
+    fn other_picture(&mut self, line: u32) -> wasmtime::Result<Option<u32>> {
+        Ok(self.lines.views.other(line))
     }
 
     fn answered(&mut self, line: u32, sdp: String) -> wasmtime::Result<Result<(), String>> {
@@ -159,7 +238,9 @@ impl wit::Host for AppState {
     }
 
     fn heard(&mut self, line: u32) -> wasmtime::Result<Option<wit::Event>> {
-        Ok(self.lines.heard(line).map(Into::into))
+        let event = self.lines.heard(line);
+        self.see_ended();
+        Ok(event.map(Into::into))
     }
 
     fn mute(&mut self, line: u32, on: bool) -> wasmtime::Result<()> {
@@ -191,6 +272,7 @@ impl wit::Host for AppState {
 
     fn close(&mut self, line: u32) -> wasmtime::Result<()> {
         self.lines.open.remove(&line);
+        self.see_ended();
         Ok(())
     }
 
@@ -223,6 +305,21 @@ impl AppState {
             return Err("the device has no microphone".to_owned());
         }
         self.lines.keep(&self.fetches, make)
+    }
+
+    /// Nothing kept of what was seen on a line that is over.
+    fn see_ended(&mut self) {
+        let of = self.lines.pictured();
+        self.lines.views.keep(of, &mut self.images);
+    }
+
+    /// Those pictures of the ones asked for that it may have here.
+    fn pictures(&self, asked: wit::Pictures) -> Pictures {
+        let Cameras { front, back, .. } = self.camera.cameras;
+        match asked {
+            wit::Pictures::Both if self.may("camera") && (front || back) => Pictures::Both,
+            wit::Pictures::Both | wit::Pictures::Theirs => Pictures::Theirs,
+        }
     }
 
     fn on(&self, line: u32, act: impl FnOnce(&Line)) {

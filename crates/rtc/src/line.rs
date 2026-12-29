@@ -130,7 +130,8 @@ impl Line {
             net,
         });
         said.say(Event::Described(described));
-        let (net, picture) = (said.net.clone(), Picture::new(asks.clone()));
+        let (net, picture) =
+            (said.net.clone(), Picture::new(terms.pictures == Pictures::Both, asks.clone()));
         let film = Film::new(mids.get(1).copied(), picture.clone());
         let line = Self {
             said: Arc::clone(&said),

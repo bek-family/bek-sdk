@@ -5,6 +5,7 @@ use std::time::{Duration, Instant};
 
 use bek_rtc::{Event, Frame, Line, Picture, Pictures, Servers};
 
+use crate::relay::Relay;
 use crate::speaker::{Speaker, call_with, net};
 
 /// A frame of `length` bytes that says which it is.
@@ -81,6 +82,28 @@ fn one_who_cannot_go_on_or_looks_again_asks_for_a_frame_that_stands_alone() {
     call_with([Pictures::Both; 2], (&Servers::default(), &net()), |_| true, until);
     assert_eq!(heard, [1, 2, 3]);
     assert!(keys <= 4, "{keys} were asked for, a second apart");
+}
+
+#[test]
+fn what_a_poor_network_loses_of_a_picture_is_sent_again() {
+    let relay = Relay::that_loses(Some(12));
+    let url = format!("turn:127.0.0.1:{}?transport=udp", relay.port);
+    let (username, credential) = ("ali".to_owned(), "sir".to_owned());
+    let servers = Servers { urls: vec![url], username, credential };
+    let (mut sent, mut got) = (0, Vec::new());
+    let until = |asker: &mut Speaker, taker: &mut Speaker| {
+        let [films, watches] = pictures(asker, taker);
+        if films.is_sent() && sent < 100 {
+            let key = films.takes_key() || sent == 0;
+            films.send(frame(key, sent, if key { 9000 } else { 3000 }), Instant::now());
+            sent += 1;
+        }
+        got.extend(came(&watches).into_iter().map(|frame| frame.data[1]));
+        got.last() == Some(&99)
+    };
+    let through = |way: &str| way.contains("typ relay");
+    call_with([Pictures::Both; 2], (&servers, &net()), through, until);
+    assert!(got.is_sorted() && got.len() > 95, "{} of 100 came: {got:?}", got.len());
 }
 
 /// What the two agreed on: whether each sends, and takes.
