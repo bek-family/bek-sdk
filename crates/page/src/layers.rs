@@ -7,7 +7,7 @@
 use bek_dom::paint::Item;
 use bek_dom::transform::Matrix;
 use bek_dom::{NodeId, layout};
-use render::{Canvas, Rect};
+use render::{Canvas, Laid, Rect};
 
 use crate::Viewport;
 use crate::bounds::bounds;
@@ -32,8 +32,27 @@ pub struct Layers {
 struct Kept {
     node: NodeId,
     items: Vec<Item>,
+    /// Which of the pictures it shows by its handles it was drawn with.
+    turn: u64,
     sheet: Sheet,
     canvas: Canvas,
+}
+
+/// A layer drawn, to be laid over the page: where, how much of it, and
+/// within what; and whether it is kept for the next time.
+pub struct Waiting {
+    kept: Kept,
+    matrix: [f32; 6],
+    opacity: f32,
+    within: Rect,
+    again: bool,
+}
+
+impl Waiting {
+    fn laid(&self) -> Laid<'_> {
+        let Self { matrix, opacity, within, .. } = *self;
+        Laid { picture: &self.kept.canvas, matrix, opacity, within }
+    }
 }
 
 /// How a layer is drawn on its own canvas.
@@ -165,10 +184,11 @@ impl Layers {
     }
 
     /// The layer as it was drawn, if it was so, taken out.
-    fn take(&mut self, layer: &Layer<'_>, sheet: Sheet) -> Option<Kept> {
+    fn take(&mut self, layer: &Layer<'_>, sheet: Sheet, turn: u64) -> Option<Kept> {
         let at = self.kept.iter().position(|kept| kept.node == layer.node)?;
         let kept = self.kept.swap_remove(at);
-        (kept.sheet == sheet && kept.items == layer.items).then_some(kept)
+        let same = kept.sheet == sheet && kept.turn == turn && kept.items == layer.items;
+        same.then_some(kept)
     }
 }
 
@@ -194,17 +214,35 @@ impl Painter<'_> {
         let Some(sheet) = self.sheet(layer, &onto, (corner.x, corner.y)) else {
             return;
         };
-        let kept = self.layers.take(layer, sheet);
-        let kept = kept.unwrap_or_else(|| self.draw_layer(layer, sheet));
+        let turn = self.images.turn_of_all(layer.items);
+        let kept = self.layers.take(layer, sheet, turn);
+        let kept = kept.unwrap_or_else(|| self.draw_layer(layer, sheet, turn));
         let back = 1.0 / sheet.scale;
         let from = (sheet.area.x - sheet.past.0, sheet.area.y - sheet.past.1);
         let own = Matrix([back, 0.0, 0.0, back, from.0 * back, from.1 * back]);
-        self.canvas.lay_through(&kept.canvas, onto.after(&own).0, layer.opacity);
         // Where a caret blinks is drawn anew each time.
         let edited = self.editor.as_ref().and_then(|(editor, _)| editor.field());
-        if !edited.is_some_and(|field| has_field(layer.items, field)) {
-            self.layers.kept.push(kept);
+        let again = !edited.is_some_and(|field| has_field(layer.items, field));
+        let (matrix, opacity) = (onto.after(&own).0, layer.opacity);
+        self.waiting.push(Waiting {
+            kept,
+            matrix,
+            opacity,
+            within: self.canvas.clip_rect(),
+            again,
+        });
+    }
+
+    /// What waits to be laid on the canvas, laid.
+    pub fn lay_waiting(&mut self) {
+        let (under, waiting) = (self.under.take(), std::mem::take(&mut self.waiting));
+        if under.is_none() && waiting.is_empty() {
+            return;
         }
+        let laid: Vec<Laid<'_>> = waiting.iter().map(Waiting::laid).collect();
+        self.canvas.lay_all(under, &laid);
+        let again = waiting.into_iter().filter(|waiting| waiting.again);
+        self.layers.kept.extend(again.map(|waiting| waiting.kept));
     }
 
     /// How a layer that `onto` takes to the canvas is to be drawn; none when
@@ -240,7 +278,7 @@ impl Painter<'_> {
         (!area.is_empty() && small).then_some(Sheet { scale, past, area })
     }
 
-    fn draw_layer(&mut self, layer: &Layer<'_>, sheet: Sheet) -> Kept {
+    fn draw_layer(&mut self, layer: &Layer<'_>, sheet: Sheet, turn: u64) -> Kept {
         let mut canvas = Canvas::new(sheet.area.width as u32, sheet.area.height as u32);
         let origin = (sheet.past.0 - sheet.area.x, sheet.past.1 - sheet.area.y);
         let size = Rect::new(origin.0, origin.1, canvas.width() as f32, canvas.height() as f32);
@@ -254,9 +292,11 @@ impl Painter<'_> {
             origin,
             scale: sheet.scale,
             editor: self.editor.as_mut().map(|(editor, now)| (&mut **editor, *now)),
+            under: None,
+            waiting: Vec::new(),
         };
         painter.items(layer.items.iter().zip(&reach));
-        Kept { node: layer.node, items: layer.items.to_vec(), sheet, canvas }
+        Kept { node: layer.node, items: layer.items.to_vec(), turn, sheet, canvas }
     }
 }
 

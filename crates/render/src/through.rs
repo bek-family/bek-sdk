@@ -6,17 +6,27 @@ use std::ops::Range;
 
 use tiny_skia::{FilterQuality, PixmapPaint, Transform};
 
-use crate::{Canvas, bands};
+use crate::{Canvas, Cells, Rect, bands};
 
 /// What a place between two pixels, and how much of a picture is seen, are
 /// counted in, as shifts.
 const PLACE: u32 = 16;
 const PART: u32 = 8;
-const WHOLE: u32 = 1 << PART;
+pub(crate) const WHOLE: u32 = 1 << PART;
 /// Two of a pixel's four bytes, each with room over it.
 const PAIR: u32 = 0x00FF_00FF;
 /// How unlike a whole number of pixels a move may be, and be one.
 const SAME: f32 = 0.001;
+
+/// A picture to be laid over a canvas, transparent where it has nothing:
+/// where `matrix` takes it, `opacity` (0 to 1) of it, within a box.
+#[derive(Clone, Copy)]
+pub struct Laid<'a> {
+    pub picture: &'a Canvas,
+    pub matrix: [f32; 6],
+    pub opacity: f32,
+    pub within: Rect,
+}
 
 impl Canvas {
     /// `picture`, transparent where it has nothing, laid over this canvas
@@ -25,10 +35,6 @@ impl Canvas {
     /// picture's to `(xx x + xy y + dx, yx x + yy y + dy)` of this canvas's;
     /// when it takes the picture to a line, nothing is drawn.
     pub fn lay_through(&mut self, picture: &Canvas, matrix: [f32; 6], opacity: f32) {
-        let part = (opacity.clamp(0.0, 1.0) * WHOLE as f32).round() as u32;
-        let Some(back) = undone(matrix).filter(|_| part > 0) else {
-            return;
-        };
         if self.clip_is_rounded() {
             let [xx, yx, xy, yy, dx, dy] = matrix;
             let quality = FilterQuality::Bilinear;
@@ -36,25 +42,61 @@ impl Canvas {
             self.draw_pixmap(picture.pixmap(), paint, Transform::from_row(xx, yx, xy, yy, dx, dy));
             return;
         }
-        let (columns, rows) = self.pixels_in(self.clip_rect());
-        let rows = reached(matrix, picture, &rows);
-        let stride = self.width() as usize * 4;
-        if columns.is_empty() || rows.is_empty() {
+        self.lay_all(None, &[Laid { picture, matrix, opacity, within: self.clip_rect() }]);
+    }
+
+    /// Pictures laid over this canvas, each over those before it; and under
+    /// them first what `under`, a canvas as large, has in its place. All of
+    /// it is done to a row before the next: a processor waits for its memory
+    /// more than it works, and has a row at hand.
+    ///
+    /// # Panics
+    ///
+    /// When the canvases' sizes differ, or the place is not on them.
+    pub fn lay_all(&mut self, under: Option<(&Canvas, Cells)>, laid: &[Laid<'_>]) {
+        let overs: Vec<Over<'_>> = laid.iter().filter_map(|laid| self.over(laid)).collect();
+        let under = under.map(|(canvas, place)| {
+            assert_eq!((canvas.width(), canvas.height()), (self.width(), self.height()));
+            let rows = place.y as usize..(place.y + place.height) as usize;
+            (canvas.rgba(), place.x as usize * 4..(place.x + place.width) as usize * 4, rows)
+        });
+        let rows = overs.iter().map(|over| &over.rows).chain(under.iter().map(|under| &under.2));
+        let Some(rows) =
+            rows.cloned().reduce(|one, other| one.start.min(other.start)..one.end.max(other.end))
+        else {
             return;
-        }
-        let over = Over { picture: picture.rgba().as_chunks().0, size: size(picture), back, part };
-        let moved = whole_move(matrix);
+        };
+        let stride = self.width() as usize * 4;
         let all = &mut self.rgba_mut()[rows.start * stride..rows.end * stride];
         bands::each(all, stride, |first, band| {
             for (index, row) in band.chunks_exact_mut(stride).enumerate() {
                 let y = rows.start + first + index;
-                let row = &mut row.as_chunks_mut().0[columns.clone()];
-                match moved {
-                    Some(by) => over.lay_moved(row, (columns.start, y), by),
-                    None => over.lay_row(row, (columns.start, y)),
+                if let Some((pixels, columns, rows)) = &under
+                    && rows.contains(&y)
+                {
+                    row[columns.clone()].copy_from_slice(&pixels[y * stride..][columns.clone()]);
                 }
+                let row = row.as_chunks_mut().0;
+                overs
+                    .iter()
+                    .filter(|over| over.rows.contains(&y))
+                    .for_each(|over| over.lay(row, y));
             }
         });
+    }
+
+    /// How a picture is laid over this canvas; none when nothing of it is
+    /// seen there.
+    fn over<'a>(&self, laid: &Laid<'a>) -> Option<Over<'a>> {
+        let Laid { picture, matrix, opacity, within } = *laid;
+        let part = (opacity.clamp(0.0, 1.0) * WHOLE as f32).round() as u32;
+        let back = undone(matrix).filter(|_| part > 0)?;
+        let (columns, rows) = self.pixels_in(within);
+        let rows = reached(matrix, picture, &rows);
+        let (moved, size) = (whole_move(matrix), size(picture));
+        let picture = picture.rgba().as_chunks().0;
+        let over = Over { picture, size, back, part, moved, columns, rows };
+        (!over.columns.is_empty() && !over.rows.is_empty()).then_some(over)
     }
 }
 
@@ -97,9 +139,24 @@ struct Over<'a> {
     back: [f32; 6],
     /// How much of it is seen, of [`WHOLE`].
     part: u32,
+    /// By how many whole pixels it is moved, when that is all.
+    moved: Option<(i64, i64)>,
+    /// Where on the canvas it may be.
+    columns: Range<usize>,
+    rows: Range<usize>,
 }
 
 impl Over<'_> {
+    /// Over the canvas's row `y`.
+    fn lay(&self, row: &mut [[u8; 4]], y: usize) {
+        let at = (self.columns.start, y);
+        let row = &mut row[self.columns.clone()];
+        match self.moved {
+            Some(by) => self.lay_moved(row, at, by),
+            None => self.lay_row(row, at),
+        }
+    }
+
     /// Over a row of the canvas from `(x, y)` on, moved by whole pixels.
     fn lay_moved(&self, row: &mut [[u8; 4]], (x, y): (usize, usize), by: (i64, i64)) {
         let (width, height) = (self.size.0 as i64, self.size.1 as i64);
@@ -116,9 +173,7 @@ impl Over<'_> {
         }
         let taken = (from_y * width + first - start) as usize;
         let pixels = &self.picture[taken..taken + (last - first) as usize];
-        for (under, pixel) in row[first as usize..last as usize].iter_mut().zip(pixels) {
-            put(under, u32::from_le_bytes(*pixel), self.part);
-        }
+        lay(&mut row[first as usize..last as usize], pixels, self.part);
     }
 
     /// Over a row of the canvas from `(x, y)` on, each pixel of it worked out
@@ -185,7 +240,7 @@ fn seen(from: f32, step: f32, size: f32, most: usize) -> Range<usize> {
 /// `part` (of [`WHOLE`]) of `other`, and the rest of `one`, their four bytes
 /// two at a time.
 #[inline]
-fn mixed(one: u32, other: u32, part: u32) -> u32 {
+pub(crate) fn mixed(one: u32, other: u32, part: u32) -> u32 {
     let half = |shift: u32| {
         let (one, other) = ((one >> shift) & PAIR, (other >> shift) & PAIR);
         ((one * (WHOLE - part) + other * part) >> PART) & PAIR
@@ -196,17 +251,31 @@ fn mixed(one: u32, other: u32, part: u32) -> u32 {
 /// `part` of a premultiplied pixel over another.
 #[inline]
 fn put(under: &mut [u8; 4], over: u32, part: u32) {
-    if over == 0 {
-        return;
-    }
-    let over = if part == WHOLE { over } else { mixed(0, over, part) };
+    let over = mixed(0, over, part);
     let alpha = over >> 24;
-    if alpha == 255 {
-        *under = over.to_le_bytes();
-        return;
-    }
     let left = mixed(0, u32::from_le_bytes(*under), WHOLE - alpha - (alpha >> 7));
     *under = over.wrapping_add(left).to_le_bytes();
+}
+
+/// `part` of premultiplied pixels over others, one over one: a few at a
+/// time, as most of a picture's are all opaque or all clear, and the rest is
+/// worked out alike for each, which a processor does at once.
+pub(crate) fn lay(under: &mut [[u8; 4]], over: &[[u8; 4]], part: u32) {
+    const FEW: usize = 16;
+    let (unders, under) = under.as_chunks_mut::<FEW>();
+    let (overs, over) = over.as_chunks::<FEW>();
+    for (under, over) in unders.iter_mut().zip(overs) {
+        let pixels = over.map(u32::from_le_bytes);
+        let any = pixels.iter().fold(0, |any, pixel| any | pixel);
+        let all = pixels.iter().fold(u32::MAX, |all, pixel| all & pixel);
+        if part == WHOLE && all >> 24 == 255 {
+            *under = *over;
+        } else if any != 0 {
+            under.iter_mut().zip(pixels).for_each(|(under, over)| put(under, over, part));
+        }
+    }
+    let rest = under.iter_mut().zip(over);
+    rest.for_each(|(under, over)| put(under, u32::from_le_bytes(*over), part));
 }
 
 #[cfg(test)]

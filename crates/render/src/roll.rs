@@ -14,6 +14,9 @@ use crate::{Canvas, Cells, Memory, bands};
 pub struct Roll {
     place: Cells,
     pixels: Vec<u8>,
+    /// How much of its memory is before its rows: what a canvas has above
+    /// them, when it is as large as one.
+    above: usize,
     /// The row of its memory its first row is in.
     first: usize,
 }
@@ -23,7 +26,18 @@ impl Roll {
     #[must_use]
     pub fn new(place: Cells) -> Self {
         let pixels = vec![0; place.width as usize * place.height as usize * 4];
-        Self { place, pixels, first: 0 }
+        Self { place, pixels, above: 0, first: 0 }
+    }
+
+    /// The same, of `canvas`: its memory, where it is as wide, is such that
+    /// all of it can be had from one like that without a pixel copied.
+    #[must_use]
+    pub fn of(canvas: &Canvas, place: Cells) -> Self {
+        if place.width != canvas.width() {
+            return Self::new(place);
+        }
+        let above = place.y as usize * place.width as usize * 4;
+        Self { place, pixels: vec![0; canvas.rgba().len()], above, first: 0 }
     }
 
     /// The part of a canvas it keeps.
@@ -60,6 +74,18 @@ impl Roll {
         // From the end it moves to, so that none is written over before it
         // is read.
         if dy > 0 { from.rev().for_each(&mut row) } else { from.for_each(&mut row) }
+    }
+
+    /// All that `canvas` has where it is from; what `canvas` has after is
+    /// not to be counted on.
+    pub fn take_all(&mut self, canvas: &mut Canvas) {
+        let same = self.pixels.len() == canvas.rgba().len();
+        if same && self.place.width == canvas.width() {
+            canvas.trade(&mut self.pixels);
+            self.first = 0;
+        } else {
+            self.take(canvas, self.place);
+        }
     }
 
     /// What `canvas` has in `place`, as far as that is kept.
@@ -102,7 +128,8 @@ impl Roll {
 
     /// Where in its memory its row `row` begins.
     fn start_of(&self, row: usize) -> usize {
-        (self.first + row) % self.place.height as usize * self.place.width as usize * 4
+        let row = (self.first + row) % self.place.height as usize;
+        self.above + row * self.place.width as usize * 4
     }
 
     /// The columns and the rows of it that are in `cells` of its canvas.
@@ -182,6 +209,22 @@ mod tests {
         let x = if dx < 0 { area.x + area.width - wide } else { area.x };
         let rows = Cells { y, height: high.min(area.height), ..area };
         [rows, Cells { x, width: wide, ..area }]
+    }
+
+    #[test]
+    fn all_of_a_canvas_is_had_without_a_copy_where_it_is_as_wide() {
+        for place in [Cells { x: 0, y: 3, width: 16, height: 9 }, PLACE] {
+            let mut roll = Roll::of(&canvas(0), place);
+            roll.shift(place, (0, -4));
+            let (plain, mut given) = (canvas(1), canvas(1));
+            let name = given.name();
+            roll.take_all(&mut given);
+            assert_eq!(given.stamp(), Some(name), "it is known as it was");
+            let (kept, mut same) = (shown(&roll), Canvas::new(16, 16));
+            same.clear(Color::BLACK);
+            same.take(&plain, place);
+            assert_eq!(kept.rgba(), same.rgba(), "{place:?}");
+        }
     }
 
     #[test]

@@ -7,9 +7,9 @@ use bek_dom::paint::Item;
 use bek_dom::{Document, NodeId};
 use render::Rect;
 
-use crate::Viewport;
 use crate::bounds::bounds;
 use crate::layers::has_field;
+use crate::{Images, Viewport};
 
 /// Scrolled further than any page is: to its end, which drawing finds.
 const END: f32 = 1.0e7;
@@ -18,12 +18,14 @@ const END: f32 = 1.0e7;
 pub struct List {
     pub items: Vec<Item>,
     pub reach: Vec<Rect>,
+    /// Which of the pictures it shows by its handles each of them has.
+    turns: Vec<u64>,
 }
 
 impl List {
     /// What `document` draws, scrolled by whole pixels of the screen, so
     /// that what scrolls can be moved as it is drawn.
-    pub fn of(document: &mut Document, viewport: Viewport) -> Self {
+    pub fn of(document: &mut Document, viewport: Viewport, images: &Images) -> Self {
         let (exact, scale) = (document.scroll.clone(), viewport.factor());
         let whole = |at: f32| if at < END { (at * scale).round() / scale } else { at };
         for (x, y) in document.scroll.values_mut() {
@@ -32,7 +34,19 @@ impl List {
         let items = document.display_list();
         document.scroll = exact;
         let reach = items.iter().map(|item| bounds(item, viewport)).collect();
-        Self { items, reach }
+        let turns = items.iter().map(|item| images.turn_of(item)).collect();
+        Self { items, reach, turns }
+    }
+
+    /// Whether its `index`th thing shows the pictures that the `at`th of
+    /// `other` does.
+    pub fn shows_as(&self, index: usize, other: &Self, at: usize) -> bool {
+        self.turns.get(index) == other.turns.get(at)
+    }
+
+    /// Whether its `index`th thing is as the `at`th of `other`.
+    pub fn is_as(&self, index: usize, other: &Self, at: usize) -> bool {
+        self.shows_as(index, other, at) && self.items.get(index) == other.items.get(at)
     }
 
     /// All of it, each with how far it reaches.
@@ -60,9 +74,9 @@ impl List {
     pub fn first_unlike(&self, other: &Self) -> Option<usize> {
         let layered =
             |list: &Self| list.items.iter().any(|item| matches!(item, Item::Layer { .. }));
-        let pairs = || self.items.iter().zip(&other.items);
+        let most = self.items.len().min(other.items.len());
         let some = layered(self) || layered(other);
-        some.then(|| pairs().position(|(was, is)| was != is)).flatten()
+        some.then(|| (0..most).find(|at| !self.is_as(*at, other, *at))).flatten()
     }
 
     /// What is seen of each of its things in `range`; none when a clip begins

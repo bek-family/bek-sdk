@@ -148,6 +148,34 @@ impl Canvas {
         self.pixmap.fill(color.to_skia());
     }
 
+    /// Every pixel of `place` the color, whatever the clip.
+    ///
+    /// # Panics
+    ///
+    /// When `place` is not on the canvas.
+    pub fn wipe(&mut self, place: Cells, color: Color) {
+        let stride = self.width() as usize * 4;
+        let rows = place.y as usize * stride..(place.y + place.height) as usize * stride;
+        let columns = place.x as usize..(place.x + place.width) as usize;
+        let color = color.to_skia().premultiply().to_color_u8();
+        let pixel = [color.red(), color.green(), color.blue(), color.alpha()];
+        bands::each(&mut self.rgba_mut()[rows], stride, |_, rows| {
+            for row in rows.chunks_exact_mut(stride) {
+                row.as_chunks_mut().0[columns.clone()].fill(pixel);
+            }
+        });
+    }
+
+    /// Its pixels traded for others, as many: what it is known by stays, for
+    /// who keeps them ([`Roll::take_all`](crate::Roll::take_all)).
+    pub(crate) fn trade(&mut self, pixels: &mut Vec<u8>) {
+        let size = tiny_skia::IntSize::from_wh(self.width(), self.height());
+        let other = size.and_then(|size| Pixmap::from_vec(std::mem::take(pixels), size));
+        if let Some(other) = other {
+            *pixels = std::mem::replace(&mut self.pixmap, other).take();
+        }
+    }
+
     /// Another canvas of the same size copied over this one, whatever the
     /// clip.
     ///
@@ -274,9 +302,14 @@ impl Canvas {
         &self.pixmap
     }
 
+    /// The rounded boxes the clip is within, beside being a box.
+    pub(crate) fn rounded_clips(&self) -> impl Iterator<Item = (Rect, Corners)> {
+        self.clips.iter().filter_map(|clip| clip.rounded)
+    }
+
     /// Whether the clip leaves out more than a box's outside.
     pub(crate) fn clip_is_rounded(&self) -> bool {
-        self.clips.iter().any(|clip| clip.rounded.is_some())
+        self.rounded_clips().next().is_some()
     }
 
     /// The whole rows of `rect` filled with an opaque color, within a clip
@@ -416,7 +449,7 @@ impl Canvas {
         for row in mask.data_mut().chunks_exact_mut(self.width() as usize) {
             row[columns.clone()].fill(255);
         }
-        for (rect, corners) in self.clips.iter().filter_map(|clip| clip.rounded) {
+        for (rect, corners) in self.rounded_clips() {
             let mut builder = PathBuilder::new();
             crate::shapes::push_rounded_rect(&mut builder, rect, corners);
             if let Some(path) = builder.finish() {

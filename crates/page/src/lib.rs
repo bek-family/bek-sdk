@@ -124,12 +124,14 @@ fn paint(
     editor: Option<(&mut Editor, std::time::Instant)>,
 ) {
     lay_out(document, viewport, fonts, images);
-    let list = List::of(document, viewport);
+    let list = List::of(document, viewport, images);
     canvas.push_clip(viewport.rect);
     let origin = (viewport.rect.x, viewport.rect.y);
     let scale = viewport.factor();
     let layers = &mut Layers::default();
-    let mut painter = Painter { canvas, fonts, images, layers, origin, scale, editor };
+    let (under, waiting) = (None, Vec::new());
+    let mut painter =
+        Painter { canvas, fonts, images, layers, origin, scale, editor, under, waiting };
     painter.items(list.all());
     painter.canvas.pop_clip();
 }

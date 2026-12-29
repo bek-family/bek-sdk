@@ -2,6 +2,7 @@
 
 use std::collections::HashMap;
 
+use bek_dom::paint::Item;
 use render::Bitmap;
 
 /// An app's decoded pictures.
@@ -12,6 +13,8 @@ pub struct Images {
     /// How many times a picture was put in the place of another: a camera's
     /// view is another picture of the same number.
     replaced: u64,
+    /// How many times one had been as each that was, was last.
+    turns: HashMap<u32, u64>,
 }
 
 impl Images {
@@ -29,6 +32,7 @@ impl Images {
             Some(kept) => {
                 *kept = bitmap;
                 self.replaced += 1;
+                self.turns.insert(handle, self.replaced);
                 true
             }
             None => false,
@@ -38,6 +42,24 @@ impl Images {
     /// The picture `handle` shows let go: it shows none.
     pub fn remove(&mut self, handle: u32) {
         self.bitmaps.remove(&handle);
+        self.turns.remove(&handle);
+    }
+
+    /// What is another number once `item`, or what is in it, shows another
+    /// picture by the same handle.
+    pub(crate) fn turn_of(&self, item: &Item) -> u64 {
+        match item {
+            Item::Image { handle, .. } => self.turns.get(handle).copied().unwrap_or_default(),
+            Item::Layer { items, .. } => self.turn_of_all(items),
+            _ => 0,
+        }
+    }
+
+    pub(crate) fn turn_of_all(&self, items: &[Item]) -> u64 {
+        if self.turns.is_empty() {
+            return 0;
+        }
+        items.iter().map(|item| self.turn_of(item)).max().unwrap_or_default()
     }
 
     /// What changes whenever a number shows another picture.

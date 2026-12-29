@@ -10,7 +10,7 @@ use std::time::Instant;
 
 use bek_dom::Document;
 use bek_dom::paint::Item;
-use render::{Canvas, Cells, Color, Fonts, Rect};
+use render::{Canvas, Cells, Color, Fonts, Rect, Roll};
 
 use crate::bounds::moved_by;
 use crate::layers::Layers;
@@ -54,6 +54,20 @@ pub struct Change {
 }
 
 impl Change {
+    /// It made in `roll` too, which keeps the page that `canvas` was given
+    /// only what is new of.
+    pub fn keep(&self, roll: &mut Roll, canvas: &mut Canvas) {
+        if let Some((area, by)) = self.moved {
+            roll.shift(area, by);
+        }
+        if self.moved.is_none() && self.places == [canvas.cells(canvas.bounds())] {
+            return roll.take_all(canvas);
+        }
+        for place in &self.places {
+            roll.take(canvas, *place);
+        }
+    }
+
     /// All of `canvas`, anew.
     #[must_use]
     pub fn whole(canvas: &Canvas) -> Self {
@@ -76,7 +90,6 @@ struct Look {
     /// Its text black or white with an outline.
     contrast: bool,
     ground: Color,
-    pictures: u64,
 }
 
 impl Drawn {
@@ -129,10 +142,9 @@ impl Drawn {
             editor.follow(document, *now);
             editor.tell(document);
         }
-        let list = List::of(document, viewport);
-        let (text, pictures) = (fonts.text_scale(), images.replaced());
-        let contrast = fonts.high_contrast();
-        let look = Look { viewport, text, contrast, ground, pictures };
+        let list = List::of(document, viewport, images);
+        let (text, contrast) = (fonts.text_scale(), fonts.high_contrast());
+        let look = Look { viewport, text, contrast, ground };
         let field = editor.as_ref().and_then(|(editor, _)| editor.field());
         let kept = self.last.take().filter(|kept| kept.look == look);
         if kept.is_none() {
@@ -147,7 +159,9 @@ impl Drawn {
         let (change, places) = self.moved(canvas, changes, (viewport, ground));
         let (origin, scale) = ((viewport.rect.x, viewport.rect.y), viewport.factor());
         let layers = &mut self.layers;
-        let mut painter = Painter { canvas, fonts, images, layers, origin, scale, editor };
+        let (under, waiting) = (None, Vec::new());
+        let mut painter =
+            Painter { canvas, fonts, images, layers, origin, scale, editor, under, waiting };
         let wide = places.iter().map(area).sum::<f32>() > area(&viewport.rect) * WIDE;
         let first = first.filter(|_| wide);
         self.under = painter.places(&list, &places, (self.under.take(), first, ground));
@@ -169,7 +183,10 @@ impl Drawn {
         (viewport, ground): (Viewport, Color),
     ) -> (Change, Vec<Rect>) {
         let Some((moved, places)) = changes else {
-            canvas.clear(ground);
+            // Kept elsewhere, only what is drawn of it is.
+            if !self.elsewhere {
+                canvas.clear(ground);
+            }
             return (Change::whole(canvas), vec![viewport.rect]);
         };
         if let Some(moved) = moved.filter(|_| !self.elsewhere) {
@@ -209,7 +226,8 @@ impl Changes {
         let mut clips = vec![(viewport.rect, viewport.rect)];
         let mut still = Vec::new();
         let reach = old.reach.iter().zip(&new.reach);
-        for ((was, is), (was_to, is_to)) in old.items.iter().zip(&new.items).zip(reach) {
+        let pairs = old.items.iter().zip(&new.items).zip(reach);
+        for (index, ((was, is), (was_to, is_to))) in pairs.enumerate() {
             match (was, is) {
                 (Item::Clip(was), Item::Clip(is)) => {
                     clips.push((viewport.place(was), viewport.place(is)));
@@ -224,7 +242,8 @@ impl Changes {
                     if seen.iter().all(Rect::is_empty) {
                         continue;
                     }
-                    if !changes.follow((was, is), &clips, viewport) {
+                    let same = old.shows_as(index, new, index);
+                    if !(same && changes.follow((was, is), &clips, viewport)) {
                         changes.places.extend(seen.into_iter().filter(|seen| !seen.is_empty()));
                         still.push((was, seen[0]));
                     } else if moved_by(was, is) == Some((0.0, 0.0)) {
@@ -241,13 +260,13 @@ impl Changes {
     /// that is between what is alike before it and after it. None when that
     /// is not whole: a clip begins in it and does not end.
     fn between(old: &List, new: &List, viewport: Viewport) -> Option<Self> {
-        let alike = |(was, is): &(&Item, &Item)| was == is;
-        let before = old.items.iter().zip(&new.items).take_while(alike).count();
-        let most = old.items.len().min(new.items.len()) - before;
-        let ends = old.items.iter().rev().zip(new.items.iter().rev());
-        let after = ends.take(most).take_while(alike).count();
-        let mut places = old.seen(before..old.items.len() - after, viewport)?;
-        places.extend(new.seen(before..new.items.len() - after, viewport)?);
+        let (were, are) = (old.items.len(), new.items.len());
+        let most = were.min(are);
+        let before = (0..most).take_while(|at| old.is_as(*at, new, *at)).count();
+        let ends = (1..=most - before).take_while(|end| old.is_as(were - end, new, are - end));
+        let after = ends.count();
+        let mut places = old.seen(before..were - after, viewport)?;
+        places.extend(new.seen(before..are - after, viewport)?);
         Some(Self { moved: None, places })
     }
 
@@ -413,6 +432,38 @@ mod tests {
                 assert!(many <= FEW, "scale {scale}, step {step}: {many} pixels {most} off");
             }
         }
+    }
+
+    /// A picture of one colour.
+    fn plain(color: [u8; 4]) -> render::Bitmap {
+        render::Bitmap::from_rgba(2, 2, color.repeat(4)).unwrap()
+    }
+
+    #[test]
+    fn a_picture_put_in_the_place_of_another_is_drawn_alone() {
+        let mut images = Images::default();
+        let (still, moves) = (images.insert(plain([9; 4])), images.insert(plain([99; 4])));
+        let mut document = Document::new();
+        let one = |handle| format!("<img src='{handle}'>");
+        let markup = format!("{}{}<p>Words</p>", one(still), one(moves));
+        document.set_markup(dom::ROOT, &markup).unwrap().unwrap();
+        let sheet = "body { margin: 0 } img { display: block; width: 100px }";
+        document.add_stylesheet(sheet).unwrap();
+        let mut canvas = Canvas::new(200, 300);
+        let viewport = Viewport::new(canvas.bounds(), false);
+        let (mut fonts, mut drawn) = (Fonts::new(), Drawn::default());
+        let mut draw = |document: &mut Document, images: &Images| {
+            let parts = (&mut canvas, &mut fonts, images);
+            let change = drawn.draw(document, viewport, parts, None, GROUND);
+            (change.places, canvas.pixel(50, 50), canvas.pixel(50, 150))
+        };
+        let (_, first, _) = draw(&mut document, &images);
+        assert!(draw(&mut document, &images).0.is_empty(), "nothing is new");
+        images.replace(moves, plain([255, 0, 0, 255]));
+        let (places, same, red) = draw(&mut document, &images);
+        assert_eq!((same, red), (first, Some(Color::rgb(0xFF_00_00))));
+        let [place] = places[..] else { panic!("{places:?}") };
+        assert!(place.y >= 98 && place.y + place.height <= 202, "{place:?}");
     }
 
     #[test]

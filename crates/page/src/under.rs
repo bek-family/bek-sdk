@@ -76,6 +76,8 @@ impl Painter<'_> {
             origin: self.origin,
             scale: self.scale,
             editor: None,
+            under: None,
+            waiting: Vec::new(),
         };
         painter.items(list.all().take(first).chain(repeat_n((&ends.0, &ends.1), open)));
         Some(Under { count: first, canvas: Some(canvas) })
@@ -84,16 +86,26 @@ impl Painter<'_> {
     /// The page drawn in `place`, over what of it is kept under the rest.
     fn page(&mut self, list: &List, under: Option<&Under>, (place, ground): (Rect, Color)) {
         let kept = under.and_then(|under| Some((under.count, under.canvas.as_ref()?)));
+        let cells = self.canvas.cells(place);
         let Some((count, canvas)) = kept else {
-            self.canvas.fill(place, 0.0, ground);
+            self.canvas.wipe(cells, ground);
             self.items(list.all());
             return;
         };
-        let cells = self.canvas.cells(place);
-        self.canvas.take(canvas, cells);
         let open = list.open(count);
         let open = open.iter().map(|index| (&list.items[*index], &list.reach[*index]));
-        self.items(open.chain(list.all().skip(count)));
+        let mut painter = Painter {
+            canvas: self.canvas,
+            fonts: self.fonts,
+            images: self.images,
+            layers: self.layers,
+            origin: self.origin,
+            scale: self.scale,
+            editor: self.editor.as_mut().map(|(editor, now)| (&mut **editor, *now)),
+            under: Some((canvas, cells)),
+            waiting: Vec::new(),
+        };
+        painter.items(open.chain(list.all().skip(count)));
         // The field in focus has its caret, which is not kept.
         let field = self.editor.as_ref().and_then(|(editor, _)| editor.field());
         for (_, reach) in list.fields(field).filter(|(index, _)| *index < count) {

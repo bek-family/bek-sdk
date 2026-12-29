@@ -2,11 +2,11 @@
 //! the canvas.
 
 use tiny_skia::{
-    FillRule, FilterQuality, Paint, PathBuilder, Pattern, Pixmap, PixmapPaint, SpreadMode,
-    Transform,
+    FillRule, FilterQuality, Paint, PathBuilder, Pattern, Pixmap, SpreadMode, Transform,
 };
 
 use crate::shapes::push_rounded_rect;
+use crate::stretched::Pixels;
 use crate::{Canvas, Corners, Rect};
 
 /// A picture, `width` by `height` pixels.
@@ -33,6 +33,11 @@ impl Bitmap {
         Some(Self { pixmap: Pixmap::from_vec(rgba, size)? })
     }
 
+    #[cfg(test)]
+    pub(crate) fn pixmap(&self) -> &Pixmap {
+        &self.pixmap
+    }
+
     #[must_use]
     pub fn width(&self) -> u32 {
         self.pixmap.width()
@@ -47,18 +52,10 @@ impl Bitmap {
 impl Canvas {
     /// The picture stretched over `rect`, `opacity` opaque, within the clip.
     pub fn draw_bitmap(&mut self, bitmap: &Bitmap, rect: Rect, opacity: f32) {
-        if rect.is_empty() {
-            return;
+        if !rect.is_empty() {
+            let (all, width) = (bitmap.pixmap.data().as_chunks().0, bitmap.width() as usize);
+            self.stretch(&Pixels { all, width }, rect, opacity);
         }
-        let scale_x = rect.width / bitmap.width() as f32;
-        let scale_y = rect.height / bitmap.height() as f32;
-        let transform = Transform::from_row(scale_x, 0.0, 0.0, scale_y, rect.x, rect.y);
-        let paint = PixmapPaint {
-            opacity: opacity.clamp(0.0, 1.0),
-            quality: FilterQuality::Bilinear,
-            ..PixmapPaint::default()
-        };
-        self.draw_pixmap(&bitmap.pixmap, paint, transform);
     }
 
     /// Another canvas stretched over `rect`, its corners rounded, within

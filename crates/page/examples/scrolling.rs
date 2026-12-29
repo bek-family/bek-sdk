@@ -20,7 +20,7 @@ fn main() {
     let rect = Rect::new(0.0, 100.0, SIZE.0 as f32, SIZE.1 as f32 - 240.0);
     let viewport = Viewport { rect, dark: false, scale: SCALE };
     let (mut fonts, images, mut drawn) = (Fonts::new(), Images::default(), Drawn::kept_elsewhere());
-    let mut roll = Roll::new(canvas.cells(rect));
+    let mut roll = Roll::of(&anew, anew.cells(rect));
     let mut memory = vec![0u8; SIZE.0 as usize * SIZE.1 as usize * 4];
     let pitch = SIZE.0 as usize * 4;
     let mut took: [Vec<f64>; 4] = Default::default();
@@ -30,10 +30,7 @@ fn main() {
         let mut at = [Instant::now(); 4];
         let parts = (&mut anew, &mut fonts, &images);
         let change = drawn.draw(&mut document, viewport, parts, None, Color::rgb(0xF2_F3_F7));
-        if let Some((area, by)) = change.moved {
-            roll.shift(area, by);
-        }
-        change.places.iter().for_each(|place| roll.take(&anew, *place));
+        change.keep(&mut roll, &mut anew);
         at[1] = Instant::now();
         canvas.unroll(&roll);
         at[2] = Instant::now();

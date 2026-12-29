@@ -8,11 +8,11 @@ use bek_dom::paint::Item;
 use bek_dom::style::{self as css, BorderStyle, ObjectFit};
 use bek_dom::svg::{Shape, Step};
 use bek_dom::values as css_color;
-use render::{Canvas, Color, Corners, Fonts, Gradient, Outline, Pen, Rect, Shadow};
+use render::{Canvas, Cells, Color, Corners, Fonts, Gradient, Outline, Pen, Rect, Shadow};
 
 use crate::edit::Editor;
 use crate::images::Images;
-use crate::layers::{Layer, Layers};
+use crate::layers::{Layer, Layers, Waiting};
 use crate::{color, controls, text};
 
 /// What a page is drawn with, where on the canvas its top-left is, and how
@@ -28,6 +28,10 @@ pub struct Painter<'a> {
     /// The field in focus's caret and selection, and the time they are
     /// drawn at: none, and fields show their text only.
     pub editor: Option<(&'a mut Editor, Instant)>,
+    /// What is yet to be laid on the canvas, at once, before anything else
+    /// is drawn: a canvas under all of it, as far as a place, and layers.
+    pub under: Option<(&'a Canvas, Cells)>,
+    pub waiting: Vec<Waiting>,
 }
 
 impl Painter<'_> {
@@ -45,10 +49,14 @@ impl Painter<'_> {
                 _ => self.item(item),
             }
         }
+        self.lay_waiting();
     }
 
     /// One item of the display list.
     fn item(&mut self, item: &Item) {
+        if !matches!(item, Item::Clip(_) | Item::Unclip | Item::Layer { .. }) {
+            self.lay_waiting();
+        }
         match item {
             Item::Clip(rect) => self.canvas.push_clip(self.place(rect)),
             Item::Unclip => self.canvas.pop_clip(),

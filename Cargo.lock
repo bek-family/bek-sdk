@@ -240,7 +240,7 @@ dependencies = [
 [[package]]
 name = "bek-dom"
 version = "1.1.0-beta.1"
-source = "git+https://github.com/bek-family/bek-host?rev=4e5a10256aeaea9b334e920c15afe35c7ba393fd#4e5a10256aeaea9b334e920c15afe35c7ba393fd"
+source = "git+https://github.com/bek-family/bek-host?rev=181b59bb8faff4a5cf969ea9d09a0493befbdcff#181b59bb8faff4a5cf969ea9d09a0493befbdcff"
 dependencies = [
  "taffy",
 ]
@@ -248,7 +248,7 @@ dependencies = [
 [[package]]
 name = "bek-manifest"
 version = "0.1.0"
-source = "git+https://github.com/bek-family/bek-host?rev=4e5a10256aeaea9b334e920c15afe35c7ba393fd#4e5a10256aeaea9b334e920c15afe35c7ba393fd"
+source = "git+https://github.com/bek-family/bek-host?rev=181b59bb8faff4a5cf969ea9d09a0493befbdcff#181b59bb8faff4a5cf969ea9d09a0493befbdcff"
 dependencies = [
  "ed25519-dalek",
  "serde",
