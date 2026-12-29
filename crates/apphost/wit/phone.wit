@@ -798,6 +798,10 @@ interface video {
     /// What the video shows: the number of an image, as image-load's; none
     /// before one plays, or when path was not a video.
     view: func() -> option<u32>;
+    /// Whether that shows the video play was asked for last: not until its
+    /// first frame is there, as the app is then updated. Until then what
+    /// stands for it is better left in its place.
+    seen: func() -> bool;
     /// Whether a video plays: false once it has ended, or was stopped. Its
     /// image keeps the frame it showed last.
     playing: func() -> bool;

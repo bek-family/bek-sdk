@@ -93,16 +93,19 @@ fn what_a_poor_network_loses_of_a_picture_is_sent_again() {
     let (mut sent, mut got) = (0, Vec::new());
     let until = |asker: &mut Speaker, taker: &mut Speaker| {
         let [films, watches] = pictures(asker, taker);
-        if films.is_sent() && sent < 100 {
+        // They go on, as a camera's do, until the hundredth came: that one is
+        // lost is known by those after it.
+        if films.is_sent() && sent < 200 {
             let key = films.takes_key() || sent == 0;
             films.send(frame(key, sent, if key { 9000 } else { 3000 }), Instant::now());
             sent += 1;
         }
         got.extend(came(&watches).into_iter().map(|frame| frame.data[1]));
-        got.last() == Some(&99)
+        got.last() >= Some(&99)
     };
     let through = |way: &str| way.contains("typ relay");
     call_with([Pictures::Both; 2], (&servers, &net()), through, until);
+    got.retain(|picture| *picture < 100);
     assert!(got.is_sorted() && got.len() > 95, "{} of 100 came: {got:?}", got.len());
 }
 

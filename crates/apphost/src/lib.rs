@@ -589,12 +589,8 @@ impl App {
     /// A frame of its video, put in its view's place: `rgba`, `width` by
     /// `height`. Whether it plays one.
     pub fn put_video_frame(&mut self, width: u32, height: u32, rgba: Vec<u8>) -> bool {
-        let state = self.store.data_mut();
-        let (Some(view), Some(frame)) = (state.video.view, Bitmap::from_rgba(width, height, rgba))
-        else {
-            return false;
-        };
-        state.images.replace(view, frame)
+        let frame = Bitmap::from_rgba(width, height, rgba);
+        frame.is_some_and(|frame| self.store.data_mut().show_video(frame))
     }
 
     /// Its video ended, or could not play: its last frame stays.

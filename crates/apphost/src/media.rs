@@ -6,6 +6,8 @@
 //! picture of the app's, put in place frame by frame as the embedder
 //! decodes it, as the camera's view is.
 
+use std::time::Duration;
+
 use render::Bitmap;
 
 use crate::bindings::bek::phone::{audio, video};
@@ -85,6 +87,8 @@ pub struct VideoClock {
 #[derive(Debug, Default)]
 pub struct VideoState {
     pub view: Option<u32>,
+    /// Whether a frame of the video asked for last was put there.
+    pub seen: bool,
     pub playing: bool,
     pub clock: VideoClock,
 }
@@ -187,6 +191,7 @@ impl video::Host for AppState {
             self.video.view = first.map(|first| self.images.insert(first));
         }
         (self.video.playing, self.video.clock) = (true, VideoClock::default());
+        self.video.seen = false;
         self.requests.video.push(VideoAsk::Play(path));
         Ok(())
     }
@@ -201,6 +206,10 @@ impl video::Host for AppState {
 
     fn view(&mut self) -> wasmtime::Result<Option<u32>> {
         Ok(self.video.view)
+    }
+
+    fn seen(&mut self) -> wasmtime::Result<bool> {
+        Ok(self.video.seen)
     }
 
     fn playing(&mut self) -> wasmtime::Result<bool> {
@@ -316,6 +325,18 @@ impl AppState {
         asks
     }
 
+    /// `frame` of its video put in the view's place, of which it is told if
+    /// it is the video's first; whether it plays one.
+    pub(crate) fn show_video(&mut self, frame: Bitmap) -> bool {
+        let Some(view) = self.video.view else {
+            return false;
+        };
+        if !std::mem::replace(&mut self.video.seen, true) {
+            self.frame_after(Duration::ZERO);
+        }
+        self.images.replace(view, frame)
+    }
+
     fn ask_audio(&mut self, ask: AudioAsk) {
         let own = matches!(&ask, AudioAsk::Play(path) if own_path(path).is_some());
         let may = own || self.begins() || self.heard().is_some();
@@ -348,6 +369,23 @@ mod tests {
         assert_eq!(state.requests.video, [VideoAsk::Speed(150), VideoAsk::Speed(200)]);
         assert!(video::Host::paused(&mut state).unwrap());
         assert_eq!(video::Host::position(&mut state).unwrap(), 4_000, "at once");
+    }
+
+    #[test]
+    fn a_video_is_said_to_be_seen_from_its_first_frame_on() {
+        let mut state = state(&["storage"]);
+        let frame = || Bitmap::from_rgba(1, 1, vec![9; 4]).unwrap();
+        assert!(!state.show_video(frame()), "none plays");
+        let play = |state: &mut AppState| {
+            state.video.view = Some(state.images.insert(frame()));
+            state.video.seen = false;
+        };
+        play(&mut state);
+        assert!(!video::Host::seen(&mut state).unwrap());
+        assert!(state.show_video(frame()) && video::Host::seen(&mut state).unwrap());
+        assert!(state.requests.frame_at.take().is_some(), "its app looks at once");
+        state.show_video(frame());
+        assert!(state.requests.frame_at.is_none(), "and not for the others");
     }
 
     #[test]
