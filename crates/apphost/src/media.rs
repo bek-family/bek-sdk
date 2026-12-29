@@ -61,6 +61,9 @@ pub enum VideoAsk {
     Stop,
     Pause,
     Resume,
+    /// The video that plays played so quick from here on, in percent of its
+    /// own speed.
+    Speed(u32),
     /// The video that plays moved to so many ms into it.
     Seek(u32),
 }
@@ -86,7 +89,8 @@ pub struct VideoState {
 
 /// The most asks an app may leave untaken.
 const MAX_ASKS: usize = 16;
-/// The slowest and the quickest a song plays, in percent of its own speed.
+/// The slowest and the quickest a song or a video plays, in percent of its
+/// own speed.
 const SPEEDS: (u32, u32) = (50, 200);
 /// A video's picture before its first frame: black, as wide as a frame is
 /// to its height.
@@ -234,6 +238,11 @@ impl video::Host for AppState {
         Ok(self.video.clock.duration_ms)
     }
 
+    fn speed(&mut self, percent: u32) -> wasmtime::Result<()> {
+        self.ask_video(VideoAsk::Speed(percent.clamp(SPEEDS.0, SPEEDS.1)));
+        Ok(())
+    }
+
     fn seek(&mut self, ms: u32) -> wasmtime::Result<()> {
         if self.ask_video(VideoAsk::Seek(ms)) {
             self.video.clock.position_ms = ms;
@@ -303,11 +312,16 @@ mod tests {
         let mut state = state(&["files"]);
         video::Host::pause(&mut state).unwrap();
         video::Host::seek(&mut state, 4_000).unwrap();
+        video::Host::speed(&mut state, 150).unwrap();
         assert_eq!(state.requests.video, [], "none plays");
         state.video.playing = true;
         video::Host::pause(&mut state).unwrap();
         video::Host::seek(&mut state, 4_000).unwrap();
         assert_eq!(state.requests.video, [VideoAsk::Pause, VideoAsk::Seek(4_000)]);
+        state.requests.video.clear();
+        video::Host::speed(&mut state, 150).unwrap();
+        video::Host::speed(&mut state, 900).unwrap();
+        assert_eq!(state.requests.video, [VideoAsk::Speed(150), VideoAsk::Speed(200)]);
         assert!(video::Host::paused(&mut state).unwrap());
         assert_eq!(video::Host::position(&mut state).unwrap(), 4_000, "at once");
     }

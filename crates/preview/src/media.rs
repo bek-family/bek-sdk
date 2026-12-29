@@ -97,6 +97,8 @@ impl Media {
             VideoAsk::Pause => self.video.paused = true,
             VideoAsk::Resume => self.video.paused = false,
             VideoAsk::Seek(ms) => self.video.position_ms = ms.min(self.video.duration_ms),
+            // Said in the log: no time goes on for it to be quicker.
+            VideoAsk::Speed(_) => {}
         }
     }
 }

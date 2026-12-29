@@ -24,6 +24,7 @@ use crate::own::OwnFiles;
 use crate::pick::{PickAsk, Picks};
 use crate::recorder::{RecorderAsk, RecorderState};
 use crate::rtc::Lines;
+use crate::secrecy::Secrecy;
 use crate::share::{Given, Offer};
 use crate::socket::Sockets;
 use crate::storage::Storage;
@@ -237,6 +238,8 @@ pub struct AppState {
     /// Its pictures of how the phone looks, and what it offers for the
     /// wallpaper (`wallpaper`).
     pub wallpaper: Offers,
+    /// Whether its page is to be in no picture of the screen (`secrecy`).
+    pub secrecy: Secrecy,
     /// Its own files: markup, style, translations; and its words, read
     /// from those.
     pub own: OwnFiles,
@@ -288,6 +291,7 @@ impl AppState {
             given: None,
             picks: Picks::default(),
             wallpaper: Offers::default(),
+            secrecy: Secrecy::default(),
             own: OwnFiles::default(),
             words: Words::default(),
             limits,

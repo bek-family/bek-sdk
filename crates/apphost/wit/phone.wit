@@ -7,7 +7,10 @@ package bek:phone@0.1.0;
 /// screen for a while; a tap on one opens its app. Only for an app whose
 /// manifest needs notify; another's post posts nothing.
 interface notify {
-    /// A notification of title and text; its number, to cancel it by.
+    /// A notification of title and text; its number, to cancel it by. A
+    /// text of several lines is of several things, a chat's last messages,
+    /// the newest last: where there is room each has a line, the last five
+    /// of them; where there is but one, it is the last that is shown.
     post: func(title: string, text: string) -> u32;
     /// The same, of something of the app's: a chat, by its number. Tapped,
     /// it opens the app with opens, which it reads with launch's argument,
@@ -782,6 +785,11 @@ interface video {
     /// phone does not know yet.
     position: func() -> u32;
     duration: func() -> u32;
+    /// The video that plays played percent as quick as it is, from 50 to
+    /// 200, its sound at its own pitch, from here on. Asked after play, as
+    /// each begins at its own speed. How far it is and how long it is are
+    /// its own, whatever its speed.
+    speed: func(percent: u32);
     /// The video moved to ms into it, paused or not; one that ended goes on
     /// from there.
     seek: func(ms: u32);
@@ -2552,6 +2560,19 @@ interface glance {
     clear: func();
 }
 
+/// An app's page kept from pictures of the screen, for one whose person
+/// wants that: a messenger, a bank.
+interface secrecy {
+    /// Whether the device leaves such a page out: an app offers its person
+    /// the choice only then.
+    offered: func() -> bool;
+    /// The app's page left out of them from now on, or no more: while any of
+    /// it is on the screen the phone takes no screenshot, and says so; a
+    /// recording of the screen is black; and its card among the apps open
+    /// has its icon alone. No page is so as its app starts.
+    hide: func(on: bool);
+}
+
 /// The wallpaper of a phone, for an app that shows pictures: a gallery.
 interface wallpaper {
     /// Whether the device has a wallpaper an app may offer a picture for:
@@ -2747,6 +2768,7 @@ world phone-app {
     import pick;
     import clipboard;
     import glance;
+    import secrecy;
     import family;
     import web;
     import wallpaper;
