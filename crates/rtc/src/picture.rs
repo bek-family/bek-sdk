@@ -47,6 +47,8 @@ struct Shared {
     /// Whether the other asked for a frame that stands alone.
     key: AtomicBool,
     asks: Asks,
+    /// Whether it is on no line.
+    alone: bool,
 }
 
 impl Debug for Picture {
@@ -67,14 +69,17 @@ impl PartialEq for Picture {
 impl Eq for Picture {}
 
 impl Picture {
-    /// Pictures on no line, as if it were connected and both had agreed on
-    /// them, for the tests of who has the camera and the screen.
+    /// Pictures on no line, as if it were connected to itself: what is sent
+    /// comes back. For the tests of who has the camera and the screen.
     ///
     /// # Errors
     ///
     /// When the system gives it nothing to wait on.
     pub fn on_no_line() -> io::Result<Self> {
-        let picture = Self::new(true, Asks::new()?.1);
+        let mut picture = Self::new(true, Asks::new()?.1);
+        if let Some(shared) = Arc::get_mut(&mut picture.0) {
+            shared.alone = true;
+        }
         picture.agree(true, true);
         picture.connect(true);
         Ok(picture)
@@ -94,6 +99,7 @@ impl Picture {
             kbits: AtomicU32::new(rate::BEGINS),
             key: AtomicBool::default(),
             asks,
+            alone: false,
         }))
     }
 
@@ -147,7 +153,9 @@ impl Picture {
 
     /// `frame` sent, of what was seen at `at`.
     pub fn send(&self, frame: Frame, at: Instant) {
-        if self.is_sent() {
+        if self.0.alone {
+            self.came(frame);
+        } else if self.is_sent() {
             self.0.asks.tell(Ask::Show(frame, at));
         }
     }
@@ -208,6 +216,9 @@ impl Picture {
     /// What the codec was given it could not read: the other is asked for a
     /// frame that stands alone.
     pub fn lose(&self) {
+        if self.0.alone {
+            self.want_key();
+        }
         self.0.asks.tell(Ask::Key);
     }
 
