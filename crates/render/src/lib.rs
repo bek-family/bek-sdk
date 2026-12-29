@@ -46,4 +46,4 @@ pub use shapes::{Corners, Gradient};
 pub use shown::{Memory, Order, Turn};
 pub use spin::Spin;
 pub use text::{Align, FontWeight, Fonts, TextStyle};
-pub use through::Laid;
+pub use through::{Ground, Laid};

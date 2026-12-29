@@ -28,6 +28,36 @@ pub struct Laid<'a> {
     pub within: Rect,
 }
 
+/// A canvas for others to be laid over again and again: a row of it that is
+/// of one colour, as most of a page's ground is, is not read again.
+pub struct Ground {
+    canvas: Canvas,
+    plain: Vec<Option<[u8; 4]>>,
+}
+
+impl Ground {
+    #[must_use]
+    pub fn new(canvas: Canvas) -> Self {
+        let one = |row: &[u8]| {
+            let (first, rest) = row.as_chunks::<4>().0.split_first()?;
+            rest.iter().all(|pixel| pixel == first).then_some(*first)
+        };
+        let plain = canvas.rgba().chunks_exact(canvas.width() as usize * 4).map(one).collect();
+        Self { canvas, plain }
+    }
+
+    /// The `columns` of its row `y` put in a canvas's.
+    fn put(&self, row: &mut [u8], y: usize, columns: Range<usize>) {
+        let to = &mut row[columns.start * 4..columns.end * 4];
+        if let Some(pixel) = self.plain[y] {
+            to.as_chunks_mut().0.fill(pixel);
+        } else {
+            let from = y * self.canvas.width() as usize * 4;
+            to.copy_from_slice(&self.canvas.rgba()[from + columns.start * 4..][..to.len()]);
+        }
+    }
+}
+
 impl Canvas {
     /// `picture`, transparent where it has nothing, laid over this canvas
     /// where `matrix` takes it, `opacity` (0 to 1) of it, within the clip.
@@ -53,12 +83,13 @@ impl Canvas {
     /// # Panics
     ///
     /// When the canvases' sizes differ, or the place is not on them.
-    pub fn lay_all(&mut self, under: Option<(&Canvas, Cells)>, laid: &[Laid<'_>]) {
+    pub fn lay_all(&mut self, under: Option<(&Ground, Cells)>, laid: &[Laid<'_>]) {
         let overs: Vec<Over<'_>> = laid.iter().filter_map(|laid| self.over(laid)).collect();
-        let under = under.map(|(canvas, place)| {
-            assert_eq!((canvas.width(), canvas.height()), (self.width(), self.height()));
-            let rows = place.y as usize..(place.y + place.height) as usize;
-            (canvas.rgba(), place.x as usize * 4..(place.x + place.width) as usize * 4, rows)
+        let under = under.map(|(ground, place)| {
+            let size = (ground.canvas.width(), ground.canvas.height());
+            assert_eq!(size, (self.width(), self.height()));
+            let columns = place.x as usize..(place.x + place.width) as usize;
+            (ground, columns, place.y as usize..(place.y + place.height) as usize)
         });
         let rows = overs.iter().map(|over| &over.rows).chain(under.iter().map(|under| &under.2));
         let Some(rows) =
@@ -71,10 +102,10 @@ impl Canvas {
         bands::each(all, stride, |first, band| {
             for (index, row) in band.chunks_exact_mut(stride).enumerate() {
                 let y = rows.start + first + index;
-                if let Some((pixels, columns, rows)) = &under
+                if let Some((ground, columns, rows)) = &under
                     && rows.contains(&y)
                 {
-                    row[columns.clone()].copy_from_slice(&pixels[y * stride..][columns.clone()]);
+                    ground.put(row, y, columns.clone());
                 }
                 let row = row.as_chunks_mut().0;
                 overs

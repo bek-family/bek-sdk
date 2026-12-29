@@ -8,7 +8,7 @@ use bek_dom::paint::Item;
 use bek_dom::style::{self as css, BorderStyle, ObjectFit};
 use bek_dom::svg::{Shape, Step};
 use bek_dom::values as css_color;
-use render::{Canvas, Cells, Color, Corners, Fonts, Gradient, Outline, Pen, Rect, Shadow};
+use render::{Canvas, Cells, Color, Corners, Fonts, Gradient, Ground, Outline, Pen, Rect, Shadow};
 
 use crate::edit::Editor;
 use crate::images::Images;
@@ -30,7 +30,7 @@ pub struct Painter<'a> {
     pub editor: Option<(&'a mut Editor, Instant)>,
     /// What is yet to be laid on the canvas, at once, before anything else
     /// is drawn: a canvas under all of it, as far as a place, and layers.
-    pub under: Option<(&'a Canvas, Cells)>,
+    pub under: Option<(&'a Ground, Cells)>,
     pub waiting: Vec<Waiting>,
 }
 

@@ -128,6 +128,12 @@ impl Ripple {
         }
     }
 
+    /// Where on the screen it may be seen; none when its control is not there.
+    #[must_use]
+    pub fn area(&self, document: &Document, viewport: Viewport) -> Option<Rect> {
+        area(document, self.control, viewport).map(|(rect, _)| rect.outset(1.0))
+    }
+
     /// Drawn as it is at `now` over the page already on `canvas`, within
     /// the page and the control's box (a card's row's: the card's width).
     pub fn draw(&self, document: &Document, viewport: Viewport, canvas: &mut Canvas, now: Instant) {

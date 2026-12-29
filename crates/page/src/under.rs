@@ -5,7 +5,7 @@
 use std::iter::repeat_n;
 
 use bek_dom::paint::Item;
-use render::{Canvas, Color, Rect};
+use render::{Canvas, Color, Ground, Rect};
 
 use crate::list::List;
 use crate::painter::Painter;
@@ -22,7 +22,7 @@ pub struct Under {
     count: usize,
     /// The page so far; none the first time that thing changed, which may
     /// have been the only one.
-    canvas: Option<Canvas>,
+    canvas: Option<Ground>,
 }
 
 impl Painter<'_> {
@@ -80,7 +80,7 @@ impl Painter<'_> {
             waiting: Vec::new(),
         };
         painter.items(list.all().take(first).chain(repeat_n((&ends.0, &ends.1), open)));
-        Some(Under { count: first, canvas: Some(canvas) })
+        Some(Under { count: first, canvas: Some(Ground::new(canvas)) })
     }
 
     /// The page drawn in `place`, over what of it is kept under the rest.
