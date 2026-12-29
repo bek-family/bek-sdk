@@ -438,7 +438,8 @@ mod tests {
             let new = &mut Drawn::default();
             new.draw(&mut document, viewport, parts, Some((&mut editor, now)), Color::WHITE);
         }
-        assert!(again.rgba() == whole.rgba());
+        let same = again.rgba() == whole.rgba();
+        assert!(same, "as one drawn whole");
     }
 
     #[test]

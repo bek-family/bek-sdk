@@ -126,7 +126,8 @@ fn a_page_over_a_clear_ground_is_drawn_again_as_it_is_drawn_whole() {
         drawn.draw(&mut document, viewport(), (&mut kept, &mut fonts, &images), None, clear);
         let parts = (&mut whole, &mut fonts, &images);
         crate::Drawn::default().draw(&mut document, viewport(), parts, None, clear);
-        assert!(kept.rgba() == whole.rgba(), "{at:?}");
+        let same = kept.rgba() == whole.rgba();
+        assert!(same, "{at:?}");
     }
     assert_eq!(whole.pixel(150, 399).map(|pixel| pixel.alpha), Some(0), "nothing there");
 }
