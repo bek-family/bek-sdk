@@ -7,7 +7,7 @@ use std::sync::Arc;
 use std::thread::sleep;
 use std::time::{Duration, Instant};
 
-use bek_rtc::{ClientConfig, Event, FRAME, Line, Net, RATE, Servers, State};
+use bek_rtc::{ClientConfig, Event, FRAME, Line, Net, Pictures, RATE, Servers, State};
 use rustls::RootCertStore;
 use rustls::pki_types::CertificateDer;
 
@@ -104,13 +104,24 @@ pub fn share(samples: &[i16], pitch: f32) -> f32 {
 pub fn call(
     (servers, net): (&Servers, &Net),
     lets: impl Fn(&str) -> bool,
+    until: impl FnMut(&mut Speaker, &mut Speaker) -> bool,
+) -> (Speaker, Speaker) {
+    call_with([Pictures::None; 2], (servers, net), lets, until)
+}
+
+/// The same, of one who offers and one who takes the line each with those
+/// `pictures`.
+pub fn call_with(
+    pictures: [Pictures; 2],
+    (servers, net): (&Servers, &Net),
+    lets: impl Fn(&str) -> bool,
     mut until: impl FnMut(&mut Speaker, &mut Speaker) -> bool,
 ) -> (Speaker, Speaker) {
-    let asker = Line::offer(servers, net.clone()).unwrap();
+    let asker = Line::offer(servers, pictures[0], net.clone()).unwrap();
     let Some(Event::Described(offer)) = asker.heard() else {
         panic!("a line says first what it is");
     };
-    let taker = Line::answer(&offer, servers, net.clone()).unwrap();
+    let taker = Line::answer(&offer, servers, pictures[1], net.clone()).unwrap();
     let (mut asker, mut taker) = (Speaker::new(asker, 210.0), Speaker::new(taker, 330.0));
     let began = Instant::now();
     while !until(&mut asker, &mut taker) {

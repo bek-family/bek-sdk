@@ -1,16 +1,22 @@
 //! A call's line from this device to another, as two browsers have it
 //! between them (WebRTC): the ways to one another found (ICE), through a
 //! relay (TURN) where there is no other, keys agreed on by no one but the
-//! two (DTLS), and the voices carried under them (SRTP, Opus). What the two
-//! tell each other before that, their descriptions (SDP) and candidates, is
-//! for whoever holds the line to carry; the sound's devices are theirs too,
-//! by its [`Voice`]. A line has a thread of its own, which sleeps while
-//! nothing comes and nothing goes.
+//! two (DTLS), and the voices carried under them (SRTP, Opus), and the
+//! pictures of a line that has them (VP8). What the two tell each other
+//! before that, their descriptions (SDP) and candidates, is for whoever
+//! holds the line to carry; the sound's devices are theirs too, by its
+//! [`Voice`], and the camera, the screen and the pictures' codec by its
+//! [`Picture`]. A line has a thread of its own, which sleeps while nothing
+//! comes and nothing goes.
 
 mod echo;
+mod film;
+mod frames;
 mod jitter;
 mod line;
+mod picture;
 mod pipe;
+mod rate;
 mod relay;
 mod sdp;
 mod servers;
@@ -22,7 +28,8 @@ use std::fmt::{self, Debug, Formatter};
 use std::sync::Arc;
 use std::sync::atomic::AtomicU64;
 
-pub use line::Line;
+pub use line::{Line, Pictures};
+pub use picture::{Frame, Picture};
 pub use rustls::ClientConfig;
 pub use voice::Voice;
 
@@ -54,7 +61,7 @@ pub enum State {
     New,
     /// The ways to the other are tried.
     Connecting,
-    /// The voices go.
+    /// The voices go, and the pictures.
     Connected,
     /// Nothing comes from the other now: it may again.
     Disconnected,

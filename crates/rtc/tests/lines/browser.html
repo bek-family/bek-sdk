@@ -4,7 +4,9 @@
 <script>
 // A call from a browser's side: a tone in syllables is said, no microphone
 // opened, and what is heard is told by its pitch.
-const role = new URLSearchParams(location.search).get("role");
+const asked = new URLSearchParams(location.search);
+const role = asked.get("role");
+const films = asked.has("films");
 const PITCH = 520;
 
 const say = (kind, text) => fetch("/say", { method: "POST", body: kind + "\n" + text });
@@ -39,16 +41,63 @@ function listen(audio, stream) {
   }, 200);
 }
 
+// A picture with no camera: red to the left and blue to the right, and a
+// white square that goes between them.
+function filmed() {
+  const canvas = new OffscreenCanvas(480, 640);
+  const paint = canvas.getContext("2d");
+  const track = new MediaStreamTrackGenerator({ kind: "video" });
+  const writer = track.writable.getWriter();
+  let nth = 0;
+  setInterval(() => {
+    paint.fillStyle = "rgb(200 30 30)";
+    paint.fillRect(0, 0, 240, 640);
+    paint.fillStyle = "rgb(30 30 200)";
+    paint.fillRect(240, 0, 240, 640);
+    paint.fillStyle = "white";
+    paint.fillRect((nth * 4) % 420, 280, 60, 60);
+    writer.write(new VideoFrame(canvas, { timestamp: nth * 40000 }));
+    nth += 1;
+  }, 40);
+  return track;
+}
+
+// What is seen of the other: how large it is, and its colours to the left
+// and to the right.
+function watch(stream) {
+  const player = document.createElement("video");
+  Object.assign(player, { muted: true, autoplay: true, playsInline: true, srcObject: stream });
+  document.body.append(player);
+  const canvas = new OffscreenCanvas(32, 32);
+  const paint = canvas.getContext("2d", { willReadFrequently: true });
+  let seen = 0;
+  const look = () => {
+    seen += 1;
+    if (seen % 5 === 0) {
+      paint.drawImage(player, 0, 0, 32, 32);
+      const at = (x) => Array.from(paint.getImageData(x, 4, 1, 1).data.slice(0, 3)).join(" ");
+      say("seen", [seen, player.videoWidth, player.videoHeight, at(6), at(26)].join(" "));
+    }
+    player.requestVideoFrameCallback(look);
+  };
+  player.requestVideoFrameCallback(look);
+}
+
 async function run() {
   const audio = new AudioContext({ sampleRate: 48000 });
   const line = new RTCPeerConnection({ bundlePolicy: "max-bundle", rtcpMuxPolicy: "require" });
   const stream = spoken(audio);
   line.addTrack(stream.getAudioTracks()[0], stream);
-  line.ontrack = (event) => event.track.kind === "audio" && listen(audio, new MediaStream([event.track]));
+  line.ontrack = (event) => (event.track.kind === "audio" ? listen : (_, it) => watch(it))(audio, new MediaStream([event.track]));
   line.onicecandidate = (event) => event.candidate?.candidate && say("candidate", event.candidate.candidate);
   line.onconnectionstatechange = () => say("state", line.connectionState);
+  if (films) {
+    line.addTrack(filmed(), stream);
+  }
   if (role === "offer") {
-    line.addTransceiver("video");
+    if (!films) {
+      line.addTransceiver("video");
+    }
     await line.setLocalDescription();
     await say("description", line.localDescription.sdp);
   }

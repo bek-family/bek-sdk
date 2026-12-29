@@ -8,22 +8,25 @@ use std::sync::mpsc::{Receiver, Sender, channel};
 use std::time::{Duration, Instant};
 
 use mio::{Events, Poll, Token, Waker};
+use str0m::bwe::Bitrate;
 use str0m::change::{SdpAnswer, SdpPendingOffer};
 use str0m::format::Codec;
 use str0m::media::{MediaKind, Mid};
 use str0m::net::{Protocol, Receive};
-use str0m::rtp::{RtpPacket, RtpWrite, SeqNo};
+use str0m::rtp::{Extension, RtpPacket, RtpWrite, SeqNo};
 use str0m::stats::PeerStats;
 use str0m::{
     Candidate, CandidateKind, IceConnectionState, Input, Output, Rtc, RtcConfig, RtcError,
 };
 use turn_client_proto::types::TurnCredentials;
 
+use crate::film::Film;
 use crate::jitter::Packet;
-use crate::line::Said;
+use crate::line::{Pictures, Said};
+use crate::rate::BEGINS;
 use crate::servers::Server;
 use crate::ways::{Found, Ways};
-use crate::{Event, FRAME, Net, Quality, RATE, State, Voice};
+use crate::{Event, FRAME, Frame, Net, Quality, RATE, State, Voice};
 
 const WAKER: Token = Token(0);
 /// How long the two look for a way to one another, at first and when the
@@ -44,6 +47,10 @@ pub enum Ask {
     Server(Server, Vec<SocketAddr>),
     /// A packet of what is said here.
     Say(Arc<[u8]>),
+    /// A frame of what is seen here, and when it was.
+    Show(Frame, Instant),
+    /// The codec here needs a frame of the other's that stands alone.
+    Key,
     End,
 }
 
@@ -75,19 +82,34 @@ impl Asks {
 pub struct Terms {
     /// The voices' place in the descriptions.
     pub mid: Option<Mid>,
+    pub pictures: Pictures,
     /// What was offered, until it is answered.
     pub pending: Option<SdpPendingOffer>,
 }
 
 /// What a line is made of here: voices alone, under keys of its own.
-pub fn rtc() -> Rtc {
+fn voices() -> RtcConfig {
     RtcConfig::new()
         .clear_codecs()
         .enable_opus(true, false)
         .clear_extension_map()
         .set_rtp_mode(true)
         .set_stats_interval(Some(MEASURES))
-        .build(Instant::now())
+}
+
+/// The same, and `pictures` beside them, with what the two measure the
+/// network by. No packet names its media line, as an offer's are named anew
+/// for others: each is known by its source, or by what it carries.
+pub fn rtc(pictures: Pictures) -> Rtc {
+    let mut config = voices();
+    if pictures != Pictures::None {
+        config = config
+            .enable_vp8(true)
+            .set_extension(2, Extension::AbsoluteSendTime)
+            .set_extension(3, Extension::TransportSequenceNumber)
+            .enable_bwe(Some(Bitrate::kbps(BEGINS.into())));
+    }
+    config.build(Instant::now())
 }
 
 pub struct Talk {
@@ -98,6 +120,7 @@ pub struct Talk {
     ways: Ways,
     said: Arc<Said>,
     voice: Voice,
+    film: Film,
     /// The other's ways, until they have said who they are.
     held: Vec<Candidate>,
     /// Those of them that are relays.
@@ -137,7 +160,7 @@ impl Talk {
         rtc: Rtc,
         terms: Terms,
         (poll, asked): (Poll, Receiver<Ask>),
-        (said, voice): (Arc<Said>, Voice),
+        (said, voice, film): (Arc<Said>, Voice, Film),
         (net, (username, credential)): (Net, (String, String)),
     ) -> io::Result<Self> {
         let credentials = TurnCredentials::new(&username, &credential);
@@ -153,6 +176,7 @@ impl Talk {
             ways,
             said,
             voice,
+            film,
             held: Vec::new(),
             relays: Vec::new(),
             sources: Vec::new(),
@@ -196,6 +220,9 @@ impl Talk {
             self.rtc.handle_input(Input::Timeout(Instant::now()))?;
             next = self.go_on()?;
         }
+        if let Some(due) = self.film.go_on(&mut self.rtc, Instant::now()) {
+            next = self.go_on()?.min(due);
+        }
         if self.until.is_some_and(|until| until <= Instant::now()) {
             self.over = Some(State::Failed);
         }
@@ -209,6 +236,7 @@ impl Talk {
                 // A second answer changes nothing.
                 if let Some(pending) = self.terms.pending.take() {
                     self.rtc.sdp_api().accept_answer(pending, *answer)?;
+                    self.film.agree(&mut self.rtc, self.terms.pictures);
                     self.until = Some(now + SEARCH);
                     for candidate in std::mem::take(&mut self.held) {
                         self.rtc.add_remote_candidate(candidate);
@@ -227,6 +255,8 @@ impl Talk {
             }
             Ask::Server(server, addresses) => self.ways.learn(server, addresses, now),
             Ask::Say(packet) => self.say(packet, now),
+            Ask::Show(frame, at) => self.film.send(&mut self.rtc, &frame, at),
+            Ask::Key => self.film.lose(),
             Ask::End => self.over = Some(State::Closed),
         }
         Ok(())
@@ -254,10 +284,14 @@ impl Talk {
         Ok(())
     }
 
-    /// The source `packet` names, when it is one of a voice's, taken for the
-    /// other's: not all say in their description which it will be.
+    /// The source `packet` names, when it is one of a voice's or a
+    /// picture's, taken for the other's: not all say in their description
+    /// which it will be.
     fn expect(&mut self, packet: &[u8]) {
-        let Some((mid, source)) = self.terms.mid.zip(source(packet)) else {
+        let Some((kind, source)) = source(packet) else {
+            return;
+        };
+        let Some(mid) = self.film.is_of(&self.rtc, kind).or(self.terms.mid) else {
             return;
         };
         if self.sources.len() < MOST_SOURCES && !self.sources.contains(&source) {
@@ -289,16 +323,24 @@ impl Talk {
             It::MediaAdded(added) if added.kind == MediaKind::Audio => {
                 self.terms.mid.get_or_insert(added.mid);
             }
+            It::MediaAdded(added) if self.terms.pictures != Pictures::None => {
+                self.film.mid.get_or_insert(added.mid);
+                self.film.agree(&mut self.rtc, self.terms.pictures);
+            }
             It::IceConnectionStateChange(
                 IceConnectionState::Disconnected | IceConnectionState::Checking,
             ) => self.look(),
             It::IceConnectionStateChange(_) | It::Connected if self.rtc.is_connected() => {
                 self.until = None;
                 self.voice.connect(true);
+                self.film.connect(true);
                 self.be(State::Connected);
             }
             It::RtpPacket(packet) => self.came(&packet),
             It::PeerStats(stats) => self.measure(&stats),
+            It::MediaEgressStats(stats) => self.film.told(&stats),
+            It::EgressBitrateEstimate(kind) => self.film.measured(&kind),
+            It::KeyframeRequest(asked) => self.film.wanted(asked.mid),
             It::Closed => self.over = Some(State::Closed),
             _ => {}
         }
@@ -336,8 +378,10 @@ impl Talk {
         }
     }
 
-    fn came(&self, packet: &RtpPacket) {
-        if Some(packet.header.payload_type) == self.opus() && !packet.payload.is_empty() {
+    fn came(&mut self, packet: &RtpPacket) {
+        if self.film.is_of(&self.rtc, *packet.header.payload_type).is_some() {
+            self.film.came(packet, Instant::now());
+        } else if Some(packet.header.payload_type) == self.opus() && !packet.payload.is_empty() {
             let (number, at) = (*packet.seq_no, packet.time.numer());
             let data = Arc::clone(&packet.payload);
             self.voice.came(*packet.header.ssrc, Packet { number, at, data }, packet.timestamp);
@@ -359,6 +403,7 @@ impl Talk {
     /// The other told, and the ways given back.
     fn end(&mut self) {
         self.voice.connect(false);
+        self.film.connect(false);
         _ = self.rtc.close();
         _ = self.go_on();
         self.ways.end();
@@ -366,10 +411,12 @@ impl Talk {
     }
 }
 
-/// The source a packet of sound names (RTP, RFC 3550); none for another
-/// kind of packet.
-fn source(packet: &[u8]) -> Option<u32> {
-    let is_sound = matches!(packet, [128..=191, kind, ..] if !(192..=223).contains(kind));
-    let source = packet.get(8..12).filter(|_| is_sound)?;
-    Some(u32::from_be_bytes(source.try_into().ok()?))
+/// The kind of what a packet of sound or of a picture carries, and the
+/// source it names (RTP, RFC 3550); none for another kind of packet.
+fn source(packet: &[u8]) -> Option<(u8, u32)> {
+    let kind = match packet {
+        [128..=191, kind, ..] if !(192..=223).contains(kind) => kind & 0x7F,
+        _ => return None,
+    };
+    Some((kind, u32::from_be_bytes(packet.get(8..12)?.try_into().ok()?)))
 }
