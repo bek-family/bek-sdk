@@ -31,17 +31,38 @@ impl Between {
 
 /// A picture's pixels, premultiplied, and how many are in a row.
 pub struct Pixels<'a> {
-    pub all: &'a [[u8; 4]],
-    pub width: usize,
+    all: &'a [[u8; 4]],
+    width: usize,
+}
+
+impl<'a> Pixels<'a> {
+    pub fn of(rgba: &'a [u8], width: u32) -> Self {
+        Self { all: rgba.as_chunks().0, width: width as usize }
+    }
+}
+
+/// How a picture is put where it is stretched to: over what is there, so much
+/// of it, of [`WHOLE`]; under it; or not, and what is there is cleared for it.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Lay {
+    Over(u32),
+    Under,
+    Clear,
+}
+
+impl Lay {
+    /// Over it, `opacity` (0 to 1) of it.
+    pub fn over(opacity: f32) -> Self {
+        Self::Over((opacity.clamp(0.0, 1.0) * WHOLE as f32).round() as u32)
+    }
 }
 
 impl Canvas {
-    /// `picture` stretched over `rect`, `opacity` (0 to 1) of it, within the
+    /// `picture` stretched over `rect`, put there as `how` says, within the
     /// clip: each pixel whose middle is in it.
-    pub(crate) fn stretch(&mut self, picture: &Pixels<'_>, rect: Rect, opacity: f32) {
+    pub(crate) fn stretch(&mut self, picture: &Pixels<'_>, rect: Rect, how: Lay) {
         let (columns, rows) = self.pixels_in(rect.intersection(&self.clip_rect()));
-        let part = (opacity.clamp(0.0, 1.0) * WHOLE as f32).round() as u32;
-        if columns.is_empty() || rows.is_empty() || part == 0 {
+        if columns.is_empty() || rows.is_empty() || how == Lay::Over(0) {
             return;
         }
         let (width, height) = (picture.width, picture.all.len() / picture.width);
@@ -64,11 +85,20 @@ impl Canvas {
                 }
                 let own = seen.start - columns.start..seen.end - columns.start;
                 let line = &mut line[own.clone()];
-                picture.line(Between::of(y, down, height), &places[own], &mut mixes, line);
+                if how == Lay::Clear {
+                    line.fill([u8::MAX; 4]);
+                } else {
+                    picture.line(Between::of(y, down, height), &places[own], &mut mixes, line);
+                }
                 for clip in &clips {
                     fade_edges(line, seen.start, clip);
                 }
-                lay(&mut row.as_chunks_mut().0[seen], line, part);
+                let row = &mut row.as_chunks_mut().0[seen];
+                match how {
+                    Lay::Over(part) => lay(row, line, part),
+                    Lay::Under => lay_under(row, line),
+                    Lay::Clear => clear(row, line),
+                }
             }
         });
     }
@@ -91,6 +121,26 @@ impl Pixels<'_> {
             let (one, other) = (mixes[place.first - from], mixes[place.next - from]);
             *pixel = mixed(one, other, place.part).to_le_bytes();
         }
+    }
+}
+
+/// `line` seen through what of `row` is clear.
+fn lay_under(row: &mut [[u8; 4]], line: &[[u8; 4]]) {
+    for (pixel, under) in row.iter_mut().zip(line) {
+        let clear = u16::from(u8::MAX - pixel[3]);
+        if clear > 0 {
+            for (over, under) in pixel.iter_mut().zip(under) {
+                *over = over.saturating_add(((u16::from(*under) * clear + 127) / 255) as u8);
+            }
+        }
+    }
+}
+
+/// `row` cleared as much as `line` covers it.
+fn clear(row: &mut [[u8; 4]], line: &[[u8; 4]]) {
+    for (pixel, covers) in row.iter_mut().zip(line) {
+        let left = u16::from(u8::MAX - covers[3]);
+        *pixel = pixel.map(|value| ((u16::from(value) * left + 127) / 255) as u8);
     }
 }
 

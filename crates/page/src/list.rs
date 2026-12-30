@@ -9,10 +9,19 @@ use render::Rect;
 
 use crate::bounds::bounds;
 use crate::layers::has_field;
+use crate::painter::fitted;
 use crate::{Images, Viewport};
 
 /// Scrolled further than any page is: to its end, which drawing finds.
 const END: f32 = 1.0e7;
+
+/// Where a picture of a page's is on the canvas: all of it, and what of it is
+/// seen.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Placed {
+    pub picture: Rect,
+    pub within: Rect,
+}
 
 /// What a page draws, and how far each of it reaches on the canvas.
 pub struct List {
@@ -67,6 +76,28 @@ impl List {
             }
         }
         pictures
+    }
+
+    /// Where the picture `handle` is, if it is seen as it is: whole and in no
+    /// layer, which moves it or fades it.
+    pub fn place_of(&self, handle: u32, viewport: Viewport, images: &Images) -> Option<Placed> {
+        let shows = |item: &Item| {
+            matches!(item, Item::Image { handle: its, opacity, .. }
+                if *its == handle && *opacity >= 1.0)
+        };
+        let index = self.items.iter().position(shows)?;
+        let Item::Image { rect, fit, .. } = &self.items[index] else {
+            return None;
+        };
+        let whole = viewport.place(rect);
+        let clips = self.open(index).into_iter().filter_map(|open| match &self.items[open] {
+            Item::Clip(rect) => Some(viewport.place(rect)),
+            _ => None,
+        });
+        let within =
+            clips.fold(whole.intersection(&viewport.rect), |all, clip| all.intersection(&clip));
+        let picture = fitted(whole, images.size(handle)?, *fit);
+        (!within.is_empty()).then_some(Placed { picture, within })
     }
 
     /// All of it, each with how far it reaches.

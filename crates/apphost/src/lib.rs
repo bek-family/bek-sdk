@@ -500,6 +500,36 @@ impl App {
         state.images.replace(view, frame)
     }
 
+    /// What its camera sees shown by the device itself under its page, in
+    /// frames so large, from now until one is put in its view: that is left
+    /// clear for them ([`Bitmap::through`]). Whether it was not so before; none
+    /// of an app that shows no camera.
+    pub fn let_camera_through(&mut self, (width, height): (u32, u32)) -> bool {
+        let state = self.store.data_mut();
+        let Some(view) = state.camera.view.filter(|_| state.lines.sight().is_none()) else {
+            return false;
+        };
+        let is_so = |it: &Bitmap| it.is_through() && (it.width(), it.height()) == (width, height);
+        if state.images.get(view).is_some_and(is_so) {
+            return false;
+        }
+        let through = Bitmap::through(width, height);
+        through.is_some_and(|through| state.images.replace(view, through))
+    }
+
+    /// The pictures its page shows.
+    #[must_use]
+    pub fn images(&self) -> &Images {
+        &self.store.data().images
+    }
+
+    /// The picture its camera's view is on its page, if it shows one.
+    #[must_use]
+    pub fn camera_picture(&self) -> Option<u32> {
+        let state = self.store.data();
+        state.camera.view.filter(|_| state.lines.sight().is_none())
+    }
+
     /// The pixels of a photo of what its camera sees now, across and down,
     /// for its `photo-size` to say.
     pub fn set_photo_size(&mut self, size: (u32, u32)) {

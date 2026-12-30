@@ -14,7 +14,7 @@ use render::{Canvas, Cells, Color, Fonts, Rect, Roll};
 
 use crate::bounds::moved_by;
 use crate::layers::Layers;
-use crate::list::List;
+use crate::list::{List, Placed};
 use crate::painter::Painter;
 use crate::places::{area, gathered};
 use crate::under::Under;
@@ -113,6 +113,14 @@ impl Drawn {
     #[must_use]
     pub fn pictures(&self) -> Vec<u32> {
         self.last.as_ref().map_or_else(Vec::new, |last| last.list.pictures(last.look.viewport.rect))
+    }
+
+    /// Where the picture `handle` of `images` is on the page as it was last
+    /// drawn, if it is seen there as it is, not moved or faded.
+    #[must_use]
+    pub fn place_of(&self, handle: u32, images: &Images) -> Option<Placed> {
+        let last = self.last.as_ref()?;
+        last.list.place_of(handle, last.look.viewport, images)
     }
 
     /// The page laid out, again if its text is drawn larger or smaller

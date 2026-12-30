@@ -221,7 +221,7 @@ fn settled(at: f32) -> f32 {
 }
 
 /// Where a picture of `natural` size goes in `rect`, as `fit` says.
-fn fitted(rect: Rect, (width, height): (f32, f32), fit: ObjectFit) -> Rect {
+pub fn fitted(rect: Rect, (width, height): (f32, f32), fit: ObjectFit) -> Rect {
     let contain = (rect.width / width).min(rect.height / height);
     let scale = match fit {
         ObjectFit::Fill => return rect,

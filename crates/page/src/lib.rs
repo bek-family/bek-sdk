@@ -32,6 +32,7 @@ pub use drag::{Drag, Way};
 pub use edit::{Ability, Action, BLINK, Editor, End, Ends, Erase, Motion};
 pub use flick::Flick;
 pub use images::Images;
+pub use list::Placed;
 pub use moves::Moves;
 pub use ripple::{Ripple, control_at};
 pub use scrolling::scroll_at;
@@ -307,7 +308,7 @@ fn lay_out(document: &mut Document, viewport: Viewport, fonts: &mut Fonts, image
 #[cfg(test)]
 mod tests {
     use super::*;
-    use render::Color;
+    use render::{Bitmap, Color};
 
     /// A page of one red box 100 pixels high, and a button under it.
     fn document() -> Document {
@@ -539,7 +540,7 @@ mod tests {
         let [page, strip] = ["page", "strip"].map(|id| document.element_by_id(id).unwrap());
         // Made for a screen of 3.25 pixels a pixel: far larger than its box.
         let mut images = Images::default();
-        images.insert(render::Bitmap::from_rgba(195, 260, vec![255; 195 * 260 * 4]).unwrap());
+        images.insert(Bitmap::from_rgba(195, 260, vec![255; 195 * 260 * 4]).unwrap());
         let (mut canvas, mut fonts) = (Canvas::new(200, 100), Fonts::new());
         let viewport = Viewport::new(Rect::new(0.0, 0.0, 200.0, 100.0), false);
         draw(&mut document, viewport, &mut canvas, &mut fonts, &images);
@@ -547,5 +548,41 @@ mod tests {
         scroll_at(&mut document, viewport, (50.0, 40.0), (0.0, 9000.0));
         assert_eq!(document.scroll.get(&strip), Some(&(100.0, 0.0)), "5 of 60, less 200");
         assert_eq!(document.scroll.get(&page), Some(&(0.0, 60.0)), "2 of 80, less 100");
+    }
+
+    #[test]
+    fn a_view_left_clear_is_where_the_page_says_and_what_is_over_it_is_over_what_is_put_there() {
+        let mut document = Document::new();
+        let markup = "<div id='box'><img src='1'></div><p>over it</p>";
+        document.set_markup(dom::ROOT, markup).unwrap().unwrap();
+        let sheet = "body { margin: 0; } #box { overflow: hidden; height: 60px; } \
+                     img { display: block; width: 100px; height: 90px; \
+                           object-fit: cover; } \
+                     p { position: absolute; left: 10px; top: 20px; margin: 0; \
+                         color: #ffffff; background: #00000080; }";
+        document.add_stylesheet(sheet).unwrap();
+        let pixel = |at: u32| [(at % 50 * 5) as u8, (at / 50 * 2) as u8, 90, 255];
+        let picture = Bitmap::from_rgba(50, 100, (0..5_000).flat_map(pixel).collect()).unwrap();
+        let viewport = Viewport::new(Rect::new(20.0, 10.0, 100.0, 120.0), false);
+        let mut drawn_with = |bitmap: Bitmap| {
+            let mut images = Images::default();
+            images.insert(bitmap);
+            let (mut canvas, mut fonts) = (Canvas::new(140, 140), Fonts::new());
+            let mut drawn = Drawn::default();
+            let onto = (&mut canvas, &mut fonts, &images);
+            drawn.draw(&mut document, viewport, onto, None, Color::WHITE);
+            (canvas, drawn.place_of(1, &images))
+        };
+        let (whole, _) = drawn_with(picture.clone());
+        let (mut clear, placed) = drawn_with(Bitmap::through(50, 100).unwrap());
+        let Placed { picture: all, within } = placed.expect("it is seen as it is");
+        assert_eq!(within, Rect::new(20.0, 10.0, 100.0, 60.0), "its box cuts it");
+        assert_eq!((all.width, all.height), (100.0, 200.0), "it covers its own");
+        assert_ne!(whole.rgba(), clear.rgba());
+        clear.push_clip(within);
+        clear.draw_bitmap_under(&picture, all);
+        clear.pop_clip();
+        let off = whole.rgba().iter().zip(clear.rgba()).map(|(a, b)| a.abs_diff(*b)).max();
+        assert!(off <= Some(3), "{off:?}");
     }
 }

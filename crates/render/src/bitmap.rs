@@ -6,13 +6,15 @@ use tiny_skia::{
 };
 
 use crate::shapes::push_rounded_rect;
-use crate::stretched::Pixels;
+use crate::stretched::{Lay, Pixels};
 use crate::{Canvas, Corners, Rect};
 
 /// A picture, `width` by `height` pixels.
 #[derive(Clone)]
 pub struct Bitmap {
     pixmap: Pixmap,
+    /// Whether it is only let through to what shows it.
+    through: bool,
 }
 
 impl Bitmap {
@@ -36,7 +38,22 @@ impl Bitmap {
     #[must_use]
     pub fn from_premultiplied(width: u32, height: u32, rgba: Vec<u8>) -> Option<Self> {
         let size = tiny_skia::IntSize::from_wh(width, height)?;
-        Some(Self { pixmap: Pixmap::from_vec(rgba, size)? })
+        Some(Self { pixmap: Pixmap::from_vec(rgba, size)?, through: false })
+    }
+
+    /// A picture so large that is shown by another, as a screen shows one
+    /// under its frame by itself: where it is, the canvas is left clear, and
+    /// what is drawn over it is laid over that. Its pixels are not here.
+    #[must_use]
+    pub fn through(width: u32, height: u32) -> Option<Self> {
+        // The memory is asked for and never touched: it takes none.
+        Some(Self { pixmap: Pixmap::new(width, height)?, through: true })
+    }
+
+    /// Whether it is such a one.
+    #[must_use]
+    pub fn is_through(&self) -> bool {
+        self.through
     }
 
     #[cfg(test)]
@@ -59,8 +76,18 @@ impl Canvas {
     /// The picture stretched over `rect`, `opacity` opaque, within the clip.
     pub fn draw_bitmap(&mut self, bitmap: &Bitmap, rect: Rect, opacity: f32) {
         if !rect.is_empty() {
-            let (all, width) = (bitmap.pixmap.data().as_chunks().0, bitmap.width() as usize);
-            self.stretch(&Pixels { all, width }, rect, opacity);
+            let how = if bitmap.through { Lay::Clear } else { Lay::over(opacity) };
+            self.stretch(&Pixels::of(bitmap.pixmap.data(), bitmap.width()), rect, how);
+        }
+    }
+
+    /// The picture stretched over `rect` under what is drawn there, within the
+    /// clip: seen where the canvas is clear, as one let through left it
+    /// ([`Bitmap::through`]).
+    pub fn draw_bitmap_under(&mut self, bitmap: &Bitmap, rect: Rect) {
+        if !rect.is_empty() {
+            let picture = Pixels::of(bitmap.pixmap.data(), bitmap.width());
+            self.stretch(&picture, rect, Lay::Under);
         }
     }
 
@@ -133,6 +160,30 @@ mod tests {
         canvas.draw_bitmap(&red, Rect::new(5.0, 5.0, 10.0, 10.0), 1.0);
         assert_eq!(canvas.pixel(10, 10), Some(Color::rgb(0xFF_00_00)));
         assert_eq!(canvas.pixel(2, 2), Some(Color::BLACK));
+    }
+
+    #[test]
+    fn what_is_drawn_over_a_picture_let_through_is_so_over_it_put_under_later() {
+        let pixel = |at: u32| [(at * 9 % 256) as u8, (at * 5 % 256) as u8, 40, 255];
+        let picture = Bitmap::from_rgba(12, 12, (0..144).flat_map(pixel).collect()).unwrap();
+        let through = Bitmap::through(12, 12).unwrap();
+        assert!(through.is_through() && !picture.is_through());
+        let place = Rect::new(6.0, 4.0, 48.0, 48.0);
+        let drawn = |picture: &Bitmap| {
+            let mut canvas = Canvas::new(60, 60);
+            canvas.clear(Color::rgb(0x20_40_60));
+            canvas.push_clip_rounded(place, 11.0);
+            canvas.draw_bitmap(picture, place, 1.0);
+            canvas.pop_clip();
+            canvas.fill(Rect::new(20.0, 20.0, 30.0, 30.0), 6.0, Color::BLACK.with_alpha(102));
+            canvas.fill(Rect::new(0.0, 30.0, 40.0, 6.0), 0.0, Color::WHITE);
+            canvas
+        };
+        let (whole, mut later) = (drawn(&picture), drawn(&through));
+        assert_eq!(later.rgba()[(12 * 60 + 12) * 4..][..4], [0; 4], "clear where it is seen");
+        later.draw_bitmap_under(&picture, place);
+        let off = whole.rgba().iter().zip(later.rgba()).map(|(a, b)| a.abs_diff(*b)).max();
+        assert!(off <= Some(2), "{off:?}");
     }
 
     #[test]
