@@ -667,6 +667,14 @@ interface camera {
     /// 10, on the video side (for-video), so it is off again once it is
     /// zoomed, turned from or for photos. Video-size says how large they are.
     four-k: func(on: bool);
+    /// Whether photos and videos can say where they were taken: only for an
+    /// app whose manifest needs location too, on a phone that finds where it
+    /// is.
+    can-place: func() -> bool;
+    /// They say it in their files from now on, or not, as at first: whoever
+    /// gets such a file reads it there. The phone looks for its place only
+    /// while they do, and one taken before it is found says nothing.
+    place: func(on: bool);
 
     /// A photo's pixels as it would be taken now, across and down; and a
     /// video's; none while the phone does not know yet.

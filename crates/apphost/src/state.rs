@@ -135,6 +135,8 @@ pub struct Requests {
     /// it asked it opened with (`launch`), if it did.
     pub open: Option<String>,
     pub open_argument: Option<String>,
+    /// Whether it asked to know where the phone is: it may ask again.
+    pub place: bool,
     /// What it shares (`share`), if it did.
     pub share: Option<Offer>,
     /// What it logged.

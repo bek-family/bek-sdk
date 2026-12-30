@@ -133,6 +133,7 @@ const CAMERAS: Cameras = Cameras {
     steady: false,
     all_pixels: false,
     four_k: false,
+    place: false,
 };
 
 /// The first thing line `line` of `app` says: what it is.

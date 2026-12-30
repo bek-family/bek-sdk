@@ -45,14 +45,15 @@ enum Ability {
     Steady,
     AllPixels,
     FourK,
+    Place,
 }
 
 impl PhoneCameras {
     /// A phone that has them all, its videos as phones record them.
     #[must_use]
     pub fn all() -> Self {
-        use Ability::{AllPixels, FourK, Front, Light, Steady, Wide};
-        let has = vec![Front, Wide, Light, Steady, AllPixels, FourK];
+        use Ability::{AllPixels, FourK, Front, Light, Place, Steady, Wide};
+        let has = vec![Front, Wide, Light, Steady, AllPixels, FourK, Place];
         Self { has, photo: None, video: Some((1080, 1920)), rate: Some(30) }
     }
 
@@ -66,6 +67,7 @@ impl PhoneCameras {
             steady: has(Ability::Steady),
             all_pixels: has(Ability::AllPixels),
             four_k: has(Ability::FourK),
+            place: has(Ability::Place),
         }
     }
 

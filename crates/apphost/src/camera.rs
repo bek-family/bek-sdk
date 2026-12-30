@@ -15,7 +15,7 @@ use crate::state::AppState;
 /// beside the one on its back, a wide one and a light; and whether it can
 /// hold a video steady, take every pixel of the sensor on its back, four for
 /// each of a photo's else, and record videos with that one twice as large
-/// each way (4K).
+/// each way (4K); and whether the phone finds where it is, for them to say.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 #[allow(clippy::struct_excessive_bools, reason = "each is there or not")]
 pub struct Cameras {
@@ -26,6 +26,7 @@ pub struct Cameras {
     pub steady: bool,
     pub all_pixels: bool,
     pub four_k: bool,
+    pub place: bool,
 }
 
 /// What an app sees through its camera: the one on the front or the one on
@@ -87,6 +88,7 @@ pub enum CameraAsk {
 /// once it asked for it, what it sees through it, its last photo's or
 /// video's name, and whether it records.
 #[derive(Debug, Default)]
+#[allow(clippy::struct_excessive_bools, reason = "each is so or not, whatever the others are")]
 pub struct CameraState {
     pub cameras: Cameras,
     pub view: Option<u32>,
@@ -106,6 +108,8 @@ pub struct CameraState {
     /// frames a second.
     pub video: Option<(u32, u32)>,
     pub rate: Option<u32>,
+    /// Whether photos and videos say where they were taken.
+    pub places: bool,
 }
 
 /// The most asks an app may leave untaken.
@@ -255,6 +259,16 @@ impl camera::Host for AppState {
         if self.may_choose() {
             self.camera.sight.four_k = on && self.camera.records_four_k();
         }
+        Ok(())
+    }
+
+    fn can_place(&mut self) -> wasmtime::Result<bool> {
+        Ok(self.may("camera") && self.may("location") && self.camera.cameras.place)
+    }
+
+    fn place(&mut self, on: bool) -> wasmtime::Result<()> {
+        self.camera.places = on && self.can_place()?;
+        self.requests.place |= self.camera.places;
         Ok(())
     }
 
@@ -422,6 +436,7 @@ mod tests {
             steady: true,
             all_pixels: true,
             four_k: true,
+            place: true,
         };
         app
     }
@@ -502,6 +517,22 @@ mod tests {
         app.start_video().unwrap();
         app.four_k(false).unwrap();
         assert!(app.camera.sight.four_k, "it stays what it was begun as");
+    }
+
+    #[test]
+    fn photos_say_where_they_were_taken_only_when_told_to_by_an_app_that_may_know_it() {
+        let mut app = app();
+        app.place(true).unwrap();
+        assert!(!app.can_place().unwrap() && !app.camera.places, "it needs no location");
+        app.needs.push("location".to_owned());
+        assert!(app.can_place().unwrap() && !app.requests.place, "nothing is sought yet");
+        app.place(true).unwrap();
+        assert!(app.camera.places && app.requests.place);
+        app.place(false).unwrap();
+        assert!(!app.camera.places);
+        app.camera.cameras.place = false;
+        app.place(true).unwrap();
+        assert!(!app.can_place().unwrap() && !app.camera.places, "a phone that finds none");
     }
 
     #[test]

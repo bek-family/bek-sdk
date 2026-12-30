@@ -456,6 +456,20 @@ impl App {
         state.lines.sight().or_else(|| state.camera.view.map(|_| state.camera.sight))
     }
 
+    /// Whether the photos and videos it takes say where they were taken.
+    #[must_use]
+    pub fn camera_places(&self) -> bool {
+        self.store.data().camera.places
+    }
+
+    /// Whether it asked to know where the phone is, for itself (`location`) or
+    /// its photos: an app that may, and did not ask yet, needs nothing found.
+    #[must_use]
+    pub fn seeks_place(&self) -> bool {
+        let state = self.store.data();
+        state.requests.place && state.may("location")
+    }
+
     /// The pictures of its call, for the embedder to send what the camera
     /// sees by, and to show what comes, each through its codec; none of a
     /// call by voice alone.

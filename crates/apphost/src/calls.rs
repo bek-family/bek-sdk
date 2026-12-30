@@ -152,6 +152,7 @@ impl location::Host for AppState {
         if !self.may("location") {
             return Ok(None);
         }
+        self.requests.place = true;
         Ok(self.phone.place.map(|(latitude, longitude)| location::Place { latitude, longitude }))
     }
 }
