@@ -27,6 +27,7 @@ mod newer;
 mod own;
 mod phone;
 mod pick;
+mod preview;
 mod private;
 mod radio;
 mod recorder;
@@ -52,7 +53,7 @@ use page::Images;
 use page::dom::Document;
 use render::Bitmap;
 use wasmtime::component::{Component, HasSelf, Linker};
-use wasmtime::{Cache, CacheConfig, Config, Store, StoreLimitsBuilder};
+use wasmtime::{Cache, CacheConfig, Config, Store, StoreLimitsBuilder, UpdateDeadline};
 
 pub use bluetooth::{
     BluetoothAsk, BluetoothDevice, BluetoothKind, BluetoothState, BluetoothWhy, Devices,
@@ -275,6 +276,9 @@ impl App {
         // Before instantiation too: a component may run code while it is
         // instantiated, and without a deadline it would trap at once.
         store.set_epoch_deadline(START_TICKS);
+        store.epoch_deadline_callback(|mut store| {
+            Ok(past_its_time(std::mem::take(&mut store.data_mut().shared.spent)))
+        });
         let world = PhoneApp::instantiate(&mut store, &component, &linker)
             .and_then(|world| world.call_init(&mut store).map(|()| world))
             .map_err(|error| AppError::Start(format!("{error:#}")))?;
@@ -293,6 +297,7 @@ impl App {
         self.store.data().transfers.take_moved();
         let answering = self.store.data().document.has_events();
         self.store.data_mut().answering = answering;
+        self.store.data_mut().shared.spent = Duration::ZERO;
         self.store.set_epoch_deadline(UPDATE_TICKS);
         self.world
             .call_update(&mut self.store)
@@ -1002,4 +1007,28 @@ fn linker(engine: &Engine) -> wasmtime::Result<Linker<AppState>> {
     PhoneApp::add_to_linker::<AppState, HasSelf<AppState>>(&mut linker, |state| state)?;
     wasmtime_wasi::p2::add_to_linker_sync(&mut linker)?;
     Ok(linker)
+}
+
+/// What is done with an app that ran to the end of its time, of which the
+/// device worked `spent` for it: that much is no time of its own, and it may
+/// go on for as long; one that had it all to itself is stuck, and stopped.
+fn past_its_time(spent: Duration) -> UpdateDeadline {
+    match u64::try_from(spent.as_millis() / EPOCH_TICK.as_millis()).unwrap_or(u64::MAX) {
+        0 => UpdateDeadline::Interrupt,
+        ticks => UpdateDeadline::Continue(ticks),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn what_the_device_does_for_an_app_is_none_of_the_apps_time() {
+        let more = |spent| match past_its_time(Duration::from_millis(spent)) {
+            UpdateDeadline::Continue(ticks) => ticks,
+            _ => 0,
+        };
+        assert_eq!([0, 9, 930].map(more), [0, 0, 93]);
+    }
 }

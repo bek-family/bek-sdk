@@ -411,7 +411,9 @@ interface files {
     /// else a new one. None for no picture, or past the pixels an app may
     /// hold. Of a video (MP4, QuickTime, Matroska, AVI) it is the first
     /// frame: none while the phone opens it, a moment, after which the app
-    /// is updated and may ask again.
+    /// is updated and may ask again. So it is with a photo of very many
+    /// pixels (24 megapixels or more), but for a small one, when there is a
+    /// small copy in its file.
     image: func(path: string, max: u32, into: u32) -> option<u32>;
     /// A picture an app has the bytes of (PNG or JPEG), as a song's cover
     /// among its tags: shown as image shows a file's, fitted within max

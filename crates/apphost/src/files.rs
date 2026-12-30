@@ -7,7 +7,9 @@
 //! of one up to a megabyte; a picture is decoded by the phone, turned as
 //! its EXIF says and fitted within the size asked, and one fitted small is
 //! kept for the next time a gallery asks; a video's is its first frame
-//! (`films`). What is moved goes whole at once,
+//! (`films`), and a small one of a photo that has a small copy in it that
+//! (`preview`). A photo of very many pixels takes as long to open as a video:
+//! it is opened as one is, and there is nothing until then. What is moved goes whole at once,
 //! and never over another file. A path that begins with `~/` is one of the
 //! app's own files (`private`), reached the same way.
 
@@ -15,7 +17,7 @@ use std::collections::HashMap;
 use std::fs::{self, File};
 use std::io::{Cursor, Read, Seek, SeekFrom, Write};
 use std::path::{Component, Path, PathBuf};
-use std::time::UNIX_EPOCH;
+use std::time::{Duration, Instant, UNIX_EPOCH};
 
 use image::metadata::Orientation;
 use image::{DynamicImage, ImageDecoder, ImageReader, RgbaImage};
@@ -24,6 +26,7 @@ use render::Bitmap;
 use crate::bindings::bek::phone::files;
 use crate::edit::Edits;
 use crate::films::{Films, is_film};
+use crate::preview;
 use crate::private::{Private, own_path};
 use crate::state::AppState;
 
@@ -42,6 +45,8 @@ const KEPT_SIDE: u32 = 512;
 /// hold all told.
 const MAX_KEPT: usize = 256;
 const MAX_PIXELS: u64 = 32 << 20;
+/// A photo of more pixels takes longer to open than a screen may wait.
+const MANY: u64 = 24_000_000;
 
 /// The shared folder an app reaches, the small pictures it was given, and
 /// those it edits.
@@ -51,6 +56,8 @@ pub struct Shared {
     /// The app's own files, beside its store.
     pub(crate) private: Private,
     kept: HashMap<(String, u32), Bitmap>,
+    /// How long the device worked at its pictures in the update that runs.
+    pub(crate) spent: Duration,
     /// The files its transfers write, by their numbers.
     pub(crate) coming: Vec<(u32, String)>,
     pub(crate) edits: Edits,
@@ -191,7 +198,8 @@ impl files::Host for AppState {
     }
 
     fn picture(&mut self, bytes: Vec<u8>, max: u32, into: u32) -> wasmtime::Result<Option<u32>> {
-        let image = decoded(bytes, max.clamp(1, MAX_SIDE)).map(DynamicImage::into_rgba8);
+        let decode = |_: &mut Self| decoded(bytes, max.clamp(1, MAX_SIDE));
+        let image = self.for_it(decode).map(DynamicImage::into_rgba8);
         let bitmap = image.and_then(|image| crate::host_api::bitmap(image).ok());
         Ok(bitmap.and_then(|bitmap| self.shown(bitmap, into)))
     }
@@ -231,13 +239,14 @@ impl files::Host for AppState {
             return Ok(None);
         };
         let max = max.clamp(1, MAX_SIDE);
-        let image = self.shared.edits.view((&path, &file), &edit, max);
+        let image = self.for_it(|it| it.shared.edits.view((&path, &file), &edit, max));
         let bitmap = image.and_then(|image| crate::host_api::bitmap(image).ok());
         Ok(bitmap.and_then(|bitmap| self.shown(bitmap, into)))
     }
 
     fn suggested(&mut self, path: String) -> wasmtime::Result<Option<files::Edit>> {
-        Ok(self.shared_at(&path).and_then(|file| crate::edit::suggested(&file)))
+        let file = self.shared_at(&path);
+        Ok(file.and_then(|file| self.for_it(|_| crate::edit::suggested(&file))))
     }
 
     fn save_edited(
@@ -299,16 +308,28 @@ impl AppState {
             return Some(bitmap.clone());
         }
         let file = self.shared_at(path)?;
-        let bitmap = if is_film(&file) {
-            let frame = self.shared.films.picture(&file, max, &self.fetches.bell())?;
-            crate::host_api::bitmap(frame).ok()?
+        let picture = if is_film(&file) {
+            self.shared.films.picture(&file, max, &self.fetches.bell())?
+        } else if let Some(copy) = small_copy(&file, max) {
+            copy.into_rgba8()
+        } else if lies(&file).is_some_and(|(size, _)| pixels(size) > MANY) {
+            self.shared.films.picture(&file, max, &self.fetches.bell())?
         } else {
-            picture(&file, max)?
+            self.for_it(|_| picture_of(&file, Some(max)))?
         };
+        let bitmap = crate::host_api::bitmap(picture).ok()?;
         if max <= KEPT_SIDE && self.shared.kept.len() < MAX_KEPT {
             self.shared.kept.insert(key, bitmap.clone());
         }
         Some(bitmap)
+    }
+
+    /// `work` done for the app while it waits, in none of the time it has.
+    fn for_it<T>(&mut self, work: impl FnOnce(&mut Self) -> T) -> T {
+        let began = Instant::now();
+        let done = work(self);
+        self.shared.spent += began.elapsed();
+        done
     }
 
     /// Where `path` of the shared files is, for an app that may reach them;
@@ -424,60 +445,79 @@ fn read_part(path: &Path, from: u64, len: u32) -> Option<Vec<u8>> {
     Some(bytes)
 }
 
-/// The picture at `path`, turned as its EXIF says and fitted within `max`
-/// pixels a side.
-fn picture(path: &Path, max: u32) -> Option<Bitmap> {
-    let rgba = decoded(read_whole(path)?, max)?.into_rgba8();
-    let (width, height) = rgba.dimensions();
-    Bitmap::from_rgba(width, height, rgba.into_raw())
-}
-
-/// The same, or whole where there is no `max`, to be edited.
+/// The picture at `path`, turned as its EXIF says, and fitted within `max`
+/// pixels a side, or whole where there is none, to be edited.
 pub(crate) fn picture_of(path: &Path, max: Option<u32>) -> Option<RgbaImage> {
     let bytes = read_whole(path)?;
     let image = match max {
         Some(max) => decoded(bytes, max),
-        None => upright(bytes),
+        None => opened(bytes).map(|(image, turned)| upright(image, turned)),
     };
     Some(image?.into_rgba8())
 }
 
 /// The picture `bytes` are, a PNG or a JPEG, turned and fitted so.
 pub(crate) fn decoded(bytes: Vec<u8>, max: u32) -> Option<DynamicImage> {
-    let image = upright(bytes)?;
-    let fits = image.width() <= max && image.height() <= max;
-    Some(if fits { image } else { image.thumbnail(max, max) })
+    let (image, turned) = opened(bytes)?;
+    Some(upright(fitted(image, max), turned))
 }
 
-/// The picture `bytes` are, whole, turned as its EXIF says.
-fn upright(bytes: Vec<u8>) -> Option<DynamicImage> {
+fn fitted(image: DynamicImage, max: u32) -> DynamicImage {
+    if image.width().max(image.height()) <= max { image } else { image.thumbnail(max, max) }
+}
+
+/// The picture `bytes` are, as it lies, and how it is to be turned, as its
+/// EXIF says.
+fn opened(bytes: Vec<u8>) -> Option<(DynamicImage, Orientation)> {
     let mut decoder =
         ImageReader::new(Cursor::new(bytes)).with_guessed_format().ok()?.into_decoder().ok()?;
-    let orientation = decoder.orientation().ok()?;
-    let mut image = DynamicImage::from_decoder(decoder).ok()?;
-    image.apply_orientation(orientation);
-    Some(image)
+    let turned = decoder.orientation().ok()?;
+    Some((DynamicImage::from_decoder(decoder).ok()?, turned))
+}
+
+fn upright(mut image: DynamicImage, turned: Orientation) -> DynamicImage {
+    image.apply_orientation(turned);
+    image
+}
+
+/// The picture at `path` fitted within `max` pixels a side, made of the small
+/// copy in its file, if it has one as large.
+fn small_copy(path: &Path, max: u32) -> Option<DynamicImage> {
+    let (size, turned) = lies(path)?;
+    Some(upright(fitted(preview::of(path, size, max)?, max), turned))
 }
 
 /// How wide and high the picture at `path` is as it is shown, read from its
 /// start.
 fn dimensions(path: &Path) -> Option<(u32, u32)> {
-    let mut decoder =
-        ImageReader::open(path).ok()?.with_guessed_format().ok()?.into_decoder().ok()?;
-    let turned = matches!(
-        decoder.orientation().ok()?,
+    let ((width, height), turned) = lies(path)?;
+    let on_its_side = matches!(
+        turned,
         Orientation::Rotate90
             | Orientation::Rotate270
             | Orientation::Rotate90FlipH
             | Orientation::Rotate270FlipH
     );
-    let (width, height) = decoder.dimensions();
-    Some(if turned { (height, width) } else { (width, height) })
+    Some(if on_its_side { (height, width) } else { (width, height) })
+}
+
+/// How wide and high it lies in its file, and how it is to be turned.
+fn lies(path: &Path) -> Option<((u32, u32), Orientation)> {
+    let mut decoder =
+        ImageReader::open(path).ok()?.with_guessed_format().ok()?.into_decoder().ok()?;
+    let turned = decoder.orientation().ok()?;
+    Some((decoder.dimensions(), turned))
+}
+
+fn pixels((width, height): (u32, u32)) -> u64 {
+    u64::from(width) * u64::from(height)
 }
 
 #[cfg(test)]
 mod tests {
     use super::files::Host as _;
+    use render::{Canvas, Rect};
+
     use super::*;
 
     #[test]
@@ -564,14 +604,50 @@ mod tests {
     }
 
     #[test]
+    fn a_photo_is_shown_small_by_the_copy_in_it_and_large_by_itself() {
+        let shared = std::env::temp_dir().join(format!("bek-copies-{}", std::process::id()));
+        fs::create_dir_all(&shared).unwrap();
+        let photo = preview::tests::photo("shown", (800, 600), (320, 240));
+        fs::rename(&photo, shared.join("a.jpg")).unwrap();
+        let mut app = crate::calls::tests::state(&["files"]);
+        app.shared = Shared::new(Some(shared.clone()));
+        let mut light = |max| {
+            let shown = app.fitted("a.jpg", max).expect("it is there");
+            let mut canvas = Canvas::new(shown.width(), shown.height());
+            let whole = Rect::new(0.0, 0.0, shown.width() as f32, shown.height() as f32);
+            canvas.draw_bitmap(&shown, whole, 1.0);
+            canvas.pixel(9, 9).unwrap().red
+        };
+        assert!(light(160) < 60, "the dark copy, fitted");
+        assert!(light(600) > 180, "the photo itself: the copy is too small");
+        fs::remove_dir_all(shared).unwrap();
+    }
+
+    #[test]
+    fn a_photo_of_very_many_pixels_comes_when_it_is_opened() {
+        let shared = std::env::temp_dir().join(format!("bek-many-{}", std::process::id()));
+        fs::create_dir_all(&shared).unwrap();
+        image::GrayImage::new(6_200, 4_000).save(shared.join("a.png")).unwrap();
+        let mut app = crate::calls::tests::state(&["files"]);
+        app.shared = Shared::new(Some(shared.clone()));
+        assert!(app.fitted("a.png", 620).is_none(), "nobody waits for it");
+        let shown = (0..6_000).find_map(|_| {
+            std::thread::sleep(Duration::from_millis(5));
+            app.fitted("a.png", 620)
+        });
+        let bitmap = shown.expect("it was opened");
+        assert_eq!((bitmap.width(), bitmap.height()), (620, 400));
+        fs::remove_dir_all(shared).unwrap();
+    }
+
+    #[test]
     fn a_picture_is_fitted_within_its_size() {
         let folder = std::env::temp_dir().join(format!("bek-files-{}", std::process::id()));
         fs::create_dir_all(&folder).unwrap();
         let path = folder.join("wide.png");
         RgbaImage::new(400, 100).save(&path).unwrap();
         assert_eq!(dimensions(&path), Some((400, 100)));
-        let bitmap = picture(&path, 100).unwrap();
-        assert_eq!((bitmap.width(), bitmap.height()), (100, 25));
+        assert_eq!(picture_of(&path, Some(100)).unwrap().dimensions(), (100, 25));
         assert_eq!(read_part(&path, 1, 3).unwrap(), b"PNG");
     }
 }

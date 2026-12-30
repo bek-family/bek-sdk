@@ -4,7 +4,8 @@
 //! (MP4, as the camera's are now) by the embedder's decoder
 //! (`Setup::films`), if it has one. It takes a moment, so it is done on a
 //! thread of its own, one video after another: an app that asks has nothing
-//! at first, and runs again once there is something.
+//! at first, and runs again once there is something. A photo of very many
+//! pixels takes a moment too, and goes the same way.
 
 use std::fs::{self, File};
 use std::io::Read;
@@ -17,6 +18,7 @@ use std::time::SystemTime;
 use image::{ImageFormat, RgbaImage};
 
 use crate::edit::smaller;
+use crate::files::picture_of;
 use crate::net::Bell;
 
 /// The ends of the names of videos.
@@ -96,8 +98,9 @@ pub struct Films {
 }
 
 impl Films {
-    /// The first frame of the video in `file`, fitted within `max` pixels a
-    /// side: none until it is opened, which `bell` then says.
+    /// The first frame of the video in `file`, or the photo there, fitted
+    /// within `max` pixels a side: none until it is opened, which `bell` then
+    /// says.
     pub fn picture(&mut self, file: &Path, max: u32, bell: &Bell) -> Option<RgbaImage> {
         let seen = seen(file)?;
         let known = self.known(&seen, bell)?;
@@ -168,7 +171,8 @@ fn opening(open: Option<OpenFilm>, bell: Bell) -> Option<Opening> {
     let (done, opened) = mpsc::channel();
     let spawned = thread::Builder::new().name("films".to_owned()).spawn(move || {
         for seen in asks {
-            let film = open_film(&seen.0, open.as_ref());
+            let film =
+                if is_film(&seen.0) { open_film(&seen.0, open.as_ref()) } else { photo(&seen.0) };
             if done.send((seen, film.and_then(kept))).is_err() {
                 return;
             }
@@ -176,6 +180,13 @@ fn opening(open: Option<OpenFilm>, bell: Bell) -> Option<Opening> {
         }
     });
     spawned.ok().map(|_| Opening { asked, opened })
+}
+
+/// The photo in `file`, opened as a video of one frame.
+fn photo(file: &Path) -> Option<Film> {
+    let photo = picture_of(file, Some(KEPT_SIDE))?;
+    let (width, height) = photo.dimensions();
+    Some(Film { width, height, rgba: photo.into_raw(), length_ms: 0 })
 }
 
 /// What is kept of `film`.
