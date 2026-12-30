@@ -58,9 +58,10 @@ fn radios(system: &mut System) {
         rotate: Some(false),
         nfc: Some(true),
         volte: Some(false),
+        video_calls: Some(false),
     };
-    // What the page says once its switch is turned on.
-    system.volte = VolteStanding::On;
+    // What the page says once each switch is turned on.
+    (system.volte, system.video_calls) = (VolteStanding::On, VolteStanding::On);
     system.mobile_network = Some(MobileNetwork {
         operator: "Aloqa".to_owned(),
         strength: 3,

@@ -10,10 +10,15 @@ use crate::contacts::{ContactRecord, ParentRecord, Picture};
 use crate::messages::MessageRecord;
 use crate::state::AppState;
 
+pub use telephony::VideoStanding;
+
 /// The longest number dialed or written to.
 const MAX_NUMBER: usize = 32;
 /// The most asks an app may leave untaken.
 const MAX_ASKS: usize = 16;
+/// The most digits a service's number has, which is never called with
+/// pictures.
+const SERVICE_DIGITS: usize = 6;
 
 /// A call the phone had.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -24,6 +29,15 @@ pub struct CallRecord {
     /// When it began, as now-millis counts, and how long it went on.
     pub at_millis: i64,
     pub seconds: u32,
+    /// Whether it was with pictures.
+    pub pictured: bool,
+}
+
+impl Default for VideoStanding {
+    /// As of a phone that never calls with pictures.
+    fn default() -> Self {
+        Self::None
+    }
 }
 
 /// What the phone gives the apps of its calls, its messages, its contacts
@@ -31,6 +45,8 @@ pub struct CallRecord {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct PhoneView {
     pub calls: Vec<CallRecord>,
+    /// Whether it calls with pictures now.
+    pub video: VideoStanding,
     pub messages: Vec<MessageRecord>,
     pub contacts: Vec<ContactRecord>,
     /// The numbers the person blocked, and those whose messages come
@@ -51,6 +67,8 @@ pub struct PhoneView {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum PhoneAsk {
     Dial(String),
+    /// The same, with pictures, to a number that is a person's.
+    DialWithPictures(String),
     Send {
         number: String,
         text: String,
@@ -107,6 +125,11 @@ pub(crate) fn is_number(number: &str) -> bool {
         && digits.bytes().all(|byte| byte.is_ascii_digit() || byte == b'*' || byte == b'#')
 }
 
+/// Whether `number`, one that is dialled, is a service's by how short it is.
+fn is_short(number: &str) -> bool {
+    number.bytes().filter(u8::is_ascii_digit).count() <= SERVICE_DIGITS
+}
+
 impl telephony::Host for AppState {
     fn dial(&mut self, number: String) -> wasmtime::Result<()> {
         if self.may("telephony") && is_number(&number) {
@@ -121,14 +144,31 @@ impl telephony::Host for AppState {
         }
         let calls = self.phone.calls.iter().cloned();
         Ok(calls
-            .map(|CallRecord { number, incoming, answered, at_millis, seconds }| telephony::Call {
-                number,
-                incoming,
-                answered,
-                at_millis,
-                seconds,
+            .map(|CallRecord { number, incoming, answered, at_millis, seconds, .. }| {
+                telephony::Call { number, incoming, answered, at_millis, seconds }
             })
             .collect())
+    }
+
+    fn pictured(&mut self) -> wasmtime::Result<Vec<bool>> {
+        if !self.may("telephony") {
+            return Ok(Vec::new());
+        }
+        Ok(self.phone.calls.iter().map(|call| call.pictured).collect())
+    }
+
+    fn video(&mut self) -> wasmtime::Result<VideoStanding> {
+        Ok(if self.may("telephony") { self.phone.video } else { VideoStanding::None })
+    }
+
+    fn dial_with_pictures(&mut self, number: String) -> wasmtime::Result<()> {
+        if self.phone.video != VideoStanding::Ready || is_short(&number) {
+            return self.dial(number);
+        }
+        if self.may("telephony") && is_number(&number) {
+            self.ask_phone(PhoneAsk::DialWithPictures(number));
+        }
+        Ok(())
     }
 
     fn forget(&mut self, number: String) -> wasmtime::Result<()> {
@@ -188,6 +228,7 @@ pub(crate) mod tests {
             answered: false,
             at_millis: 1,
             seconds: 0,
+            pictured: false,
         };
         app.phone.calls = vec![call.clone(), CallRecord { number: two.to_owned(), ..call }];
         telephony::Host::forget(&mut app, one.to_owned()).unwrap();
@@ -195,6 +236,30 @@ pub(crate) mod tests {
         let mut stranger = state(&["contacts"]);
         telephony::Host::remind(&mut stranger, one.to_owned()).unwrap();
         assert_eq!(stranger.requests.phone.len(), 0);
+    }
+
+    #[test]
+    fn a_person_is_called_with_pictures_where_the_phone_can_and_a_service_never() {
+        let mut app = state(&["telephony"]);
+        let mut dialled = |video, number: &str| {
+            app.phone.video = video;
+            telephony::Host::dial_with_pictures(&mut app, number.to_owned()).unwrap();
+            app.requests.phone.pop()
+        };
+        let person = "+998901111111";
+        let seen = |number: &str| Some(PhoneAsk::DialWithPictures(number.to_owned()));
+        let heard = |number: &str| Some(PhoneAsk::Dial(number.to_owned()));
+        assert_eq!(dialled(VideoStanding::Ready, person), seen(person));
+        assert_eq!(dialled(VideoStanding::Waiting, person), heard(person));
+        for short in ["103", "112", "1050", "*100#"] {
+            assert_eq!(dialled(VideoStanding::Ready, short), heard(short));
+        }
+        assert_eq!(dialled(VideoStanding::Ready, "Uzcard"), None);
+        let mut stranger = state(&["contacts"]);
+        stranger.phone.video = VideoStanding::Ready;
+        telephony::Host::dial_with_pictures(&mut stranger, person.to_owned()).unwrap();
+        assert_eq!(stranger.requests.phone.len(), 0);
+        assert_eq!(telephony::Host::video(&mut stranger).unwrap(), VideoStanding::None);
     }
 
     #[test]

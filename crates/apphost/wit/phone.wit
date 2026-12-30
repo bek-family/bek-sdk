@@ -99,6 +99,29 @@ interface telephony {
     /// The person reminded to call number back, a while on: Phone's
     /// notification says when, and then that it is time.
     remind: func(number: string);
+
+    /// Whether the phone calls with pictures, over 4G.
+    enum video-standing {
+        /// It never does: nothing of it is to be shown.
+        none,
+        /// The person has it off, in Settings.
+        off,
+        /// Not now: the phone is not on 4G, or registers with the operator.
+        waiting,
+        /// The operator has none, here or for this SIM.
+        not-offered,
+        /// It can now.
+        ready,
+    }
+    /// Whether a call can be asked for with pictures now.
+    video: func() -> video-standing;
+    /// As dial, with pictures: the other end may take the call by voice
+    /// alone. By voice where there can be no pictures, and to a short
+    /// number always.
+    dial-with-pictures: func(number: string);
+    /// Which of the calls the phone had were with pictures: each as history
+    /// has them, in its order.
+    pictured: func() -> list<bool>;
 }
 
 /// Text messages: those the phone has, and one sent. Only for an app
@@ -1454,6 +1477,8 @@ interface system {
         nfc,
         /// Calls over 4G (VoLTE), for the SIM in use.
         volte,
+        /// Calls over 4G with pictures (ViLTE), which "volte" must be on for.
+        video-calls,
     }
 
     /// Whether a switch is on; none when the phone has no such thing (no
@@ -1478,6 +1503,8 @@ interface system {
 
     /// How calls over 4G stand, for the switch "volte".
     get-volte: func() -> volte-standing;
+    /// The same of those with pictures, for the switch "video-calls".
+    get-video-calls: func() -> volte-standing;
 
     /// The mobile network the phone is on, as its modem has it.
     record mobile-network {

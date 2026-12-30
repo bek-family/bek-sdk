@@ -58,7 +58,7 @@ use wasmtime::{Cache, CacheConfig, Config, Store, StoreLimitsBuilder, UpdateDead
 pub use bluetooth::{
     BluetoothAsk, BluetoothDevice, BluetoothKind, BluetoothState, BluetoothWhy, Devices,
 };
-pub use calls::{CallRecord, PhoneAsk, PhoneView};
+pub use calls::{CallRecord, PhoneAsk, PhoneView, VideoStanding};
 pub use camera::{CameraAsk, Cameras, PLAIN, Sight, Spot, WIDE};
 pub use clipboard::{Copied, MAX_COPIED};
 pub use codes::code_in;

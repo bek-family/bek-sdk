@@ -17,7 +17,7 @@ use render::Bitmap;
 use crate::store::Store;
 
 /// The words `--system` takes, `phone` first: each may follow another.
-pub const WORDS: [&str; 23] = [
+pub const WORDS: [&str; 26] = [
     "phone",
     "wifi-off",
     "wifi-wrong",
@@ -41,6 +41,9 @@ pub const WORDS: [&str; 23] = [
     "volte-registering",
     "volte-waiting",
     "volte-not-offered",
+    "video",
+    "video-registering",
+    "video-not-offered",
 ];
 
 /// The phone of which `words` are true, else as `system`, its apps' icons
@@ -114,9 +117,20 @@ fn be(system: &mut System, word: &str) -> Result<(), String> {
         "app-asked" => family::wish_for_app(family, WishAnswer::Waiting),
         "app-allowed" => family::wish_for_app(family, WishAnswer::Allowed),
         "app-refused" => family::wish_for_app(family, WishAnswer::Refused),
+        other => return call_so(system, other),
+    }
+    Ok(())
+}
+
+/// The same of a word on calls over 4G.
+fn call_so(system: &mut System, word: &str) -> Result<(), String> {
+    match word {
         "volte-registering" => call_over_4g(system, VolteStanding::Registering),
         "volte-waiting" => call_over_4g(system, VolteStanding::Waiting),
         "volte-not-offered" => call_over_4g(system, VolteStanding::NotOffered),
+        "video" => call_with_pictures(system, VolteStanding::On),
+        "video-registering" => call_with_pictures(system, VolteStanding::Registering),
+        "video-not-offered" => call_with_pictures(system, VolteStanding::NotOffered),
         other => return Err(format!("no {other}: --system takes {}", WORDS.join(", "))),
     }
     Ok(())
@@ -125,6 +139,12 @@ fn be(system: &mut System, word: &str) -> Result<(), String> {
 /// Calls over 4G turned on, and how they stand.
 fn call_over_4g(system: &mut System, standing: VolteStanding) {
     (system.switches.volte, system.volte) = (Some(true), standing);
+}
+
+/// Those with pictures turned on too, and how they stand.
+fn call_with_pictures(system: &mut System, standing: VolteStanding) {
+    call_over_4g(system, VolteStanding::On);
+    (system.switches.video_calls, system.video_calls) = (Some(true), standing);
 }
 
 /// Wallpapers, each a colour going into another, and a look of both

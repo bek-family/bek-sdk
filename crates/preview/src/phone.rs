@@ -7,7 +7,9 @@
 //! is the path of a file from the JSON's folder. How far a message sent is
 //! (`progress`): `going`, `gone` (as it is when nothing is said),
 //! `delivered`, or why it did not go: `airplane`, `no-network`, `refused`,
-//! `unsure`, `undelivered`.
+//! `unsure`, `undelivered`. Whether the phone calls with pictures (`video`):
+//! `none` (as it is when nothing is said), `off`, `waiting`, `not-offered`,
+//! `ready`.
 //!
 //! ```json
 //! {
@@ -16,14 +18,14 @@
 //!                  "kin": "family", "favourite": true, "emergency": true,
 //!                  "ringtone": "dawn", "picture": "aziza.jpg" }],
 //!   "calls": [{ "number": "+998901234567", "incoming": true, "answered": false,
-//!               "at_millis": 1794294000000, "seconds": 0 }],
+//!               "at_millis": 1794294000000, "seconds": 0, "pictured": true }],
 //!   "messages": [{ "number": "+998901234567", "text": "Salom", "incoming": true,
 //!                  "at_millis": 1794294000000 },
 //!                { "number": "+998901234567", "text": "Kelaman", "progress": "delivered" }],
 //!   "blocked": ["+998935551234"], "muted": ["+998935551122"],
 //!   "unread": ["+998901234567"],
 //!   "parents": [{ "name": "Onam", "number": "+998901111111" }],
-//!   "guarded": true
+//!   "guarded": true, "video": "ready"
 //! }
 //! ```
 
@@ -32,7 +34,7 @@ use std::path::Path;
 
 use apphost::{
     CallRecord, ContactRecord, Kin, MessageProgress, MessageRecord, ParentRecord, PhoneAsk,
-    PhoneView, Picture,
+    PhoneView, Picture, VideoStanding,
 };
 use serde::Deserialize;
 
@@ -56,6 +58,32 @@ struct Written {
     parents: Vec<Parent>,
     #[serde(default = "guarded")]
     guarded: bool,
+    #[serde(default)]
+    video: Video,
+}
+
+/// Whether the phone calls with pictures, as the file says it.
+#[derive(Clone, Copy, Default, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+enum Video {
+    #[default]
+    None,
+    Off,
+    Waiting,
+    NotOffered,
+    Ready,
+}
+
+impl From<Video> for VideoStanding {
+    fn from(video: Video) -> Self {
+        match video {
+            Video::None => VideoStanding::None,
+            Video::Off => VideoStanding::Off,
+            Video::Waiting => VideoStanding::Waiting,
+            Video::NotOffered => VideoStanding::NotOffered,
+            Video::Ready => VideoStanding::Ready,
+        }
+    }
 }
 
 /// A stranger's links stay shut, as on a new phone.
@@ -143,6 +171,15 @@ struct Call {
     at_millis: i64,
     #[serde(default)]
     seconds: u32,
+    #[serde(default)]
+    pictured: bool,
+}
+
+impl From<Call> for CallRecord {
+    fn from(call: Call) -> Self {
+        let Call { number, incoming, answered, at_millis, seconds, pictured } = call;
+        Self { number, incoming, answered, at_millis, seconds, pictured }
+    }
 }
 
 #[derive(Deserialize)]
@@ -204,15 +241,8 @@ pub fn read(path: Option<&Path>, place: Option<(f64, f64)>) -> Result<PhoneView,
         unread: written.unread,
         parents: parents.map(|Parent { name, number }| ParentRecord { name, number }).collect(),
         guarded: written.guarded,
-        calls: calls
-            .map(|Call { number, incoming, answered, at_millis, seconds }| CallRecord {
-                number,
-                incoming,
-                answered,
-                at_millis,
-                seconds,
-            })
-            .collect(),
+        video: written.video.into(),
+        calls: calls.map(Into::into).collect(),
         messages: messages.map(Message::kept).collect::<Result<_, _>>()?,
         place,
     })
@@ -232,6 +262,9 @@ pub fn place(text: &str) -> Option<(f64, f64)> {
 pub fn answer(phone: &mut PhoneView, ask: PhoneAsk, now: i64) -> String {
     match ask {
         PhoneAsk::Dial(number) => format!("telephony: dial {number} (the preview calls no one)"),
+        PhoneAsk::DialWithPictures(number) => {
+            format!("telephony: dial {number} with pictures (the preview calls no one)")
+        }
         PhoneAsk::Remind(number) => format!("telephony: reminds of {number}"),
         PhoneAsk::ForgetCalls(number) => {
             phone.calls.retain(|call| call.number != number);
@@ -369,6 +402,18 @@ mod tests {
             fs::write(&path, message(not_so)).unwrap();
             assert!(read(Some(&path), None).is_err(), "{not_so}");
         }
+    }
+
+    #[test]
+    fn a_phone_calls_with_pictures_only_where_the_file_says_so() {
+        let path = std::env::temp_dir().join(format!("bek-preview-video-{}", std::process::id()));
+        fs::write(&path, r#"{"calls": [{"number": "+1", "pictured": true}, {"number": "+2"}]}"#)
+            .unwrap();
+        let phone = read(Some(&path), None).unwrap();
+        assert_eq!(phone.video, VideoStanding::None);
+        assert_eq!(phone.calls.iter().map(|call| call.pictured).collect::<Vec<_>>(), [true, false]);
+        fs::write(&path, r#"{"video": "not-offered"}"#).unwrap();
+        assert_eq!(read(Some(&path), None).unwrap().video, VideoStanding::NotOffered);
     }
 
     #[test]

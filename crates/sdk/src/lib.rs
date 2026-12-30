@@ -47,6 +47,7 @@ pub mod people;
 pub mod rtc;
 pub mod share;
 pub mod ui;
+pub mod video;
 pub mod when;
 
 /// The text of the app's own file at `path` in its folder (`ui/main.html`,

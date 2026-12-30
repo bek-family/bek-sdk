@@ -84,6 +84,31 @@ impl Canvas {
         self.with_each_row(picture, at, <[u8]>::copy_from_slice);
     }
 
+    /// `ink`, whatever its own alpha, over whole `rows` of an opaque canvas, on
+    /// each as much of it (0 to 1) as `amount` says of that row: what is on a
+    /// film's or a call's picture is read over it, frame by frame, and a
+    /// gradient's fill takes a frame's time. Whatever the clip.
+    pub fn veil(&mut self, ink: Color, rows: Range<u32>, amount: impl Fn(u32) -> f32 + Sync) {
+        let stride = self.width() as usize * 4;
+        let last = rows.end.min(self.height()) as usize;
+        let first = (rows.start as usize).min(last);
+        let ink = premultiplied(ink.with_alpha(255)).map(u16::from);
+        bands::each(&mut self.rgba_mut()[first * stride..last * stride], stride, |at, band| {
+            for (index, row) in band.chunks_exact_mut(stride).enumerate() {
+                let amount = amount((first + at + index) as u32).clamp(0.0, 1.0);
+                let part = (amount * 256.0).round() as u16;
+                if part > 0 {
+                    let (left, over) = (256 - part, ink.map(|ink| ink * part));
+                    for pixel in row.as_chunks_mut::<4>().0 {
+                        *pixel = std::array::from_fn(|c| {
+                            ((u16::from(pixel[c]) * left + over[c]) >> 8) as u8
+                        });
+                    }
+                }
+            }
+        });
+    }
+
     /// `ink` over what is in all of `boxes`, each with its corners, and in
     /// the clip's box: a finger's ripple, within what it is on.
     pub fn ink(&mut self, ink: Color, boxes: &[(Rect, Corners)]) {
@@ -319,6 +344,16 @@ mod tests {
         assert_eq!(part.pixel(6, 3), Some(Color::BLACK), "over the rows asked");
         assert_eq!(part.pixel(6, 9), Some(Color::BLACK), "under them");
         assert_eq!(part.rgba()[4 * 160..9 * 160], apart.rgba()[4 * 160..9 * 160]);
+    }
+
+    #[test]
+    fn a_veil_is_as_thick_on_each_row_as_was_said_and_nowhere_else() {
+        let mut canvas = plain(30, 12, Color::WHITE);
+        canvas.veil(Color::BLACK, 4..99, |row| (row as f32 - 4.0) / 4.0);
+        let light = |row| canvas.pixel(17, row).unwrap();
+        assert_eq!([0, 3, 4].map(light), [Color::WHITE; 3]);
+        assert_eq!([5, 6, 7].map(|row| light(row).red), [191, 127, 63]);
+        assert_eq!([8, 11].map(light), [Color::BLACK; 2], "no more than all of it");
     }
 
     #[test]

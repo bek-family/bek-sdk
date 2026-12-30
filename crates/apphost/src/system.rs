@@ -71,6 +71,8 @@ pub struct System {
     pub mobile_network: Option<MobileNetwork>,
     /// How calls over 4G stand, while their switch is on.
     pub volte: VolteStanding,
+    /// The same of those with pictures, once calls over 4G are there.
+    pub video_calls: VolteStanding,
     /// The networks about, scanned for, and the one chosen by hand.
     pub network_choice: NetworkChoice,
     /// The phone's hotspot; none without Wi-Fi.
@@ -704,6 +706,7 @@ pub struct Switches {
     pub rotate: Option<bool>,
     pub nfc: Option<bool>,
     pub volte: Option<bool>,
+    pub video_calls: Option<bool>,
 }
 
 impl Switches {
@@ -718,6 +721,7 @@ impl Switches {
             Switch::Rotate => &mut self.rotate,
             Switch::Nfc => &mut self.nfc,
             Switch::Volte => &mut self.volte,
+            Switch::VideoCalls => &mut self.video_calls,
         }
     }
 }
@@ -1112,6 +1116,7 @@ impl Default for System {
             switches: Switches::default(),
             mobile_network: None,
             volte: VolteStanding::Registering,
+            video_calls: VolteStanding::Registering,
             network_choice: NetworkChoice::default(),
             hotspot: None,
             tethering: None,
@@ -1157,6 +1162,17 @@ impl System {
             (Some(true), VolteStanding::Off) => VolteStanding::Registering,
             (Some(true), standing) => standing,
             _ => VolteStanding::Off,
+        }
+    }
+
+    /// How those with pictures do: as calls over 4G, until these are there.
+    fn video_standing(&self) -> VolteStanding {
+        if self.switches.video_calls != Some(true) {
+            return VolteStanding::Off;
+        }
+        match (self.volte_standing(), self.video_calls) {
+            (VolteStanding::On, VolteStanding::Off) => VolteStanding::Registering,
+            (VolteStanding::On, standing) | (standing, _) => standing,
         }
     }
 
@@ -1824,6 +1840,10 @@ impl Host for AppState {
 
     fn get_volte(&mut self) -> wasmtime::Result<VolteStanding> {
         Ok(self.context.system.volte_standing())
+    }
+
+    fn get_video_calls(&mut self) -> wasmtime::Result<VolteStanding> {
+        Ok(self.context.system.video_standing())
     }
 
     fn get_mobile_network(&mut self) -> wasmtime::Result<Option<system::MobileNetwork>> {
@@ -2600,6 +2620,22 @@ mod tests {
         assert_eq!(system.volte_standing(), VolteStanding::On);
         system.volte = VolteStanding::Off;
         assert_eq!(system.volte_standing(), VolteStanding::Registering, "just turned on");
+    }
+
+    #[test]
+    fn calls_with_pictures_stand_as_calls_over_4g_until_these_are_there() {
+        let mut system = System { volte: VolteStanding::Waiting, ..System::default() };
+        system.switches.volte = Some(true);
+        system.video_calls = VolteStanding::NotOffered;
+        assert_eq!(system.video_standing(), VolteStanding::Off, "a phone without them");
+        system.switches.video_calls = Some(true);
+        assert_eq!(system.video_standing(), VolteStanding::Waiting);
+        system.volte = VolteStanding::On;
+        assert_eq!(system.video_standing(), VolteStanding::NotOffered);
+        system.video_calls = VolteStanding::Off;
+        assert_eq!(system.video_standing(), VolteStanding::Registering, "just turned on");
+        system.switches.volte = Some(false);
+        assert_eq!(system.video_standing(), VolteStanding::Off, "none without calls over 4G");
     }
 
     #[test]
