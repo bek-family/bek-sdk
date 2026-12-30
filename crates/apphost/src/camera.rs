@@ -13,8 +13,9 @@ use crate::state::AppState;
 
 /// The phone's cameras: whether it has one on its back, and on its front;
 /// beside the one on its back, a wide one and a light; and whether it can
-/// hold a video steady, and take every pixel of the sensor on its back, four
-/// for each of a photo's else.
+/// hold a video steady, take every pixel of the sensor on its back, four for
+/// each of a photo's else, and record videos with that one twice as large
+/// each way (4K).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 #[allow(clippy::struct_excessive_bools, reason = "each is there or not")]
 pub struct Cameras {
@@ -24,14 +25,15 @@ pub struct Cameras {
     pub light: bool,
     pub steady: bool,
     pub all_pixels: bool,
+    pub four_k: bool,
 }
 
 /// What an app sees through its camera: the one on the front or the one on
 /// the back, how near, in tenths, how much lighter, in tenths of a stop,
 /// where it is to be sharp, the shape of it, across and down, and whether
 /// its light is lit; and what it is for: a video, or else a photo; videos
-/// held steady; and photos of every pixel, which only the plain camera on
-/// the back takes, as it is, and never on the video side.
+/// held steady; and photos of every pixel, and videos in 4K, each of which
+/// only the plain camera on the back takes, as it is, on its own side.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[allow(clippy::struct_excessive_bools, reason = "each is so or not, whatever the others are")]
 pub struct Sight {
@@ -44,6 +46,7 @@ pub struct Sight {
     pub video: bool,
     pub steady: bool,
     pub all_pixels: bool,
+    pub four_k: bool,
 }
 
 /// A place in the view, in thousandths across and down it, and which of
@@ -217,6 +220,7 @@ impl camera::Host for AppState {
         if self.may_choose() {
             self.camera.sight.video = on;
             self.camera.sight.all_pixels &= !on;
+            self.camera.sight.four_k &= on;
         }
         Ok(())
     }
@@ -239,6 +243,17 @@ impl camera::Host for AppState {
     fn all_pixels(&mut self, on: bool) -> wasmtime::Result<()> {
         if self.may_choose() {
             self.camera.sight.all_pixels = on && self.camera.takes_all_pixels();
+        }
+        Ok(())
+    }
+
+    fn can_four_k(&mut self) -> wasmtime::Result<bool> {
+        Ok(self.may("camera") && self.camera.cameras.four_k)
+    }
+
+    fn four_k(&mut self, on: bool) -> wasmtime::Result<()> {
+        if self.may_choose() {
+            self.camera.sight.four_k = on && self.camera.records_four_k();
         }
         Ok(())
     }
@@ -290,6 +305,7 @@ impl camera::Host for AppState {
         if self.may("camera") && !self.camera.recording && sees {
             self.camera.sight.zoom = tenths;
             self.camera.sight.all_pixels &= tenths == PLAIN;
+            self.camera.sight.four_k &= tenths == PLAIN;
         }
         Ok(())
     }
@@ -341,6 +357,7 @@ impl Default for Sight {
             video: false,
             steady: false,
             all_pixels: false,
+            four_k: false,
         }
     }
 }
@@ -365,6 +382,12 @@ impl CameraState {
     fn takes_all_pixels(&self) -> bool {
         let Sight { front, zoom, video, .. } = self.sight;
         self.cameras.all_pixels && !front && zoom == PLAIN && !video
+    }
+
+    /// Whether a video now can be in 4K.
+    fn records_four_k(&self) -> bool {
+        let Sight { front, zoom, video, .. } = self.sight;
+        self.cameras.four_k && !front && zoom == PLAIN && video
     }
 }
 
@@ -398,6 +421,7 @@ mod tests {
             light: true,
             steady: true,
             all_pixels: true,
+            four_k: true,
         };
         app
     }
@@ -453,6 +477,34 @@ mod tests {
     }
 
     #[test]
+    fn a_video_is_in_four_k_only_by_the_plain_camera_on_the_back() {
+        let mut app = app();
+        let records = |app: &mut AppState| {
+            app.four_k(true).unwrap();
+            app.camera.sight.four_k
+        };
+        assert!(!records(&mut app), "its view is for photos");
+        app.for_video(true).unwrap();
+        assert!(records(&mut app));
+        app.zoom(NEAR).unwrap();
+        assert!(!app.camera.sight.four_k && !records(&mut app));
+        app.zoom(PLAIN).unwrap();
+        assert!(records(&mut app));
+        app.for_video(false).unwrap();
+        assert!(!app.camera.sight.four_k, "nor is a photo");
+        app.for_video(true).unwrap();
+        assert!(records(&mut app));
+        app.use_front(true).unwrap();
+        assert!(!app.camera.sight.four_k && !records(&mut app));
+        app.use_front(false).unwrap();
+        camera::Host::view(&mut app).unwrap();
+        assert!(records(&mut app));
+        app.start_video().unwrap();
+        app.four_k(false).unwrap();
+        assert!(app.camera.sight.four_k, "it stays what it was begun as");
+    }
+
+    #[test]
     fn a_video_stays_what_it_was_begun_as() {
         let mut app = app();
         camera::Host::view(&mut app).unwrap();
@@ -481,14 +533,17 @@ mod tests {
     #[test]
     fn a_phone_that_cannot_and_an_app_that_may_not_change_nothing() {
         let mut plain = app();
-        (plain.camera.cameras.steady, plain.camera.cameras.all_pixels) = (false, false);
+        plain.camera.cameras =
+            Cameras { steady: false, all_pixels: false, four_k: false, ..plain.camera.cameras };
         let mut barred = app();
         barred.needs.clear();
         barred.camera.rate = Some(30);
         for app in [&mut plain, &mut barred] {
             assert!(!app.can_steady().unwrap() && !app.can_all_pixels().unwrap());
+            assert!(!app.can_four_k().unwrap());
             app.steady(true).unwrap();
             app.all_pixels(true).unwrap();
+            app.four_k(true).unwrap();
             assert_eq!(app.camera.sight, Sight::default());
         }
         barred.for_video(true).unwrap();

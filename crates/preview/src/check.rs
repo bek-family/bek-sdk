@@ -25,7 +25,7 @@
 //! [cameras]          # what its cameras have, when that is not all there is,
 //!                    # of these; and what they say (what is left out here,
 //!                    # they have not, or do not say)
-//! has = ["front", "wide", "light", "steady", "all-pixels"]
+//! has = ["front", "wide", "light", "steady", "all-pixels", "four-k"]
 //! photo = [3472, 4624]   # a photo's pixels, whole (else the picture's)
 //! video = [1080, 1920]   # a video's
 //! rate = 30              # and its frames a second

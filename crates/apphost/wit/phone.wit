@@ -660,6 +660,13 @@ interface camera {
     /// for a video. The view stays as it is; photo-size says how large they
     /// are.
     all-pixels: func(on: bool);
+    /// Whether the camera on the back can record videos in 4K: twice as many
+    /// pixels across and down as its videos have else.
+    can-four-k: func() -> bool;
+    /// Videos in 4K, or not, as at first: only by the camera on the back at
+    /// 10, on the video side (for-video), so it is off again once it is
+    /// zoomed, turned from or for photos. Video-size says how large they are.
+    four-k: func(on: bool);
 
     /// A photo's pixels as it would be taken now, across and down; and a
     /// video's; none while the phone does not know yet.

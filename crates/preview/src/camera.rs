@@ -44,14 +44,15 @@ enum Ability {
     Light,
     Steady,
     AllPixels,
+    FourK,
 }
 
 impl PhoneCameras {
     /// A phone that has them all, its videos as phones record them.
     #[must_use]
     pub fn all() -> Self {
-        use Ability::{AllPixels, Front, Light, Steady, Wide};
-        let has = vec![Front, Wide, Light, Steady, AllPixels];
+        use Ability::{AllPixels, FourK, Front, Light, Steady, Wide};
+        let has = vec![Front, Wide, Light, Steady, AllPixels, FourK];
         Self { has, photo: None, video: Some((1080, 1920)), rate: Some(30) }
     }
 
@@ -64,6 +65,7 @@ impl PhoneCameras {
             light: has(Ability::Light),
             steady: has(Ability::Steady),
             all_pixels: has(Ability::AllPixels),
+            four_k: has(Ability::FourK),
         }
     }
 
@@ -73,6 +75,12 @@ impl PhoneCameras {
         let (across, down) = cut(self.photo.unwrap_or(size), sight.shape);
         let each = if sight.all_pixels { 2 } else { 1 };
         (each * across, each * down)
+    }
+
+    /// The pixels of a video of `sight`: in 4K twice as many each way.
+    fn video_of(&self, sight: Sight) -> Option<(u32, u32)> {
+        let each = if sight.four_k { 2 } else { 1 };
+        self.video.map(|(across, down)| (each * across, each * down))
     }
 }
 
@@ -140,7 +148,7 @@ impl Camera {
         }
         if let Some(sight) = app.camera_view() {
             app.set_photo_size(self.phone.photo_of(sight, (width, height)));
-            app.set_video_size(self.phone.video);
+            app.set_video_size(self.phone.video_of(sight));
             app.set_video_rate(self.phone.rate);
         }
         let reads = app.reads_codes();
@@ -189,6 +197,13 @@ mod tests {
         let sight = Sight { all_pixels: true, ..Sight::default() };
         assert_eq!(phone.photo_of(sight, (804, 1600)), (6000, 8000));
         assert_eq!(PhoneCameras::all().photo_of(Sight::default(), (1200, 1600)), (1200, 1600));
+    }
+
+    #[test]
+    fn a_video_in_four_k_is_twice_as_large_each_way() {
+        let (phone, plain) = (PhoneCameras::all(), Sight::default());
+        assert_eq!(phone.video_of(plain), Some((1080, 1920)));
+        assert_eq!(phone.video_of(Sight { four_k: true, ..plain }), Some((2160, 3840)));
     }
 
     #[test]
