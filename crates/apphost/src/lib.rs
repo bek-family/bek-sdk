@@ -81,7 +81,10 @@ pub use pick::{MAX_PICKED, PickAsk, Picked, copy_into};
 pub use private::{own_folder, own_path};
 pub use radio::{WifiDoing, WifiTrouble};
 pub use recorder::{RecorderAsk, Recording};
-pub use rtc::{CallFrame, CallPicture, FRAME, MAX_LINES, RINGS_FOR, Ring, VOICE_RATE, Voice};
+pub use rtc::{
+    CallAgreed, CallAsked, CallCarrier, CallCoding, CallFrame, CallPicture, CallPose, FRAME,
+    MAX_LINES, RINGS_FOR, Ring, VOICE_RATE, Voice,
+};
 pub use share::{Given, Offer, Offered, kind_of, share_into, small_picture};
 pub use state::{
     AlarmAnswer, AlarmManner, AlarmRequest, AlarmState, CatalogEntry, Context, Notice,

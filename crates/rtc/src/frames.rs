@@ -159,7 +159,7 @@ impl Frames {
         let rest = self.waiting.split_off(&(to + 1));
         let parts = std::mem::replace(&mut self.waiting, rest);
         self.next = Some(to + 1);
-        let mut frame = Frame { key: false, data: Vec::new() };
+        let mut frame = Frame::default();
         for part in parts.range(from..).map(|(_, part)| part) {
             frame.key |= part.key;
             frame.data.extend_from_slice(&part.data[part.from..]);
@@ -213,7 +213,7 @@ mod tests {
             .zip(cut(&data))
             .map(|(number, (data, last))| Packet { number, at: from * 3000, last, data })
             .collect();
-        (Frame { key, data }, packets)
+        (Frame { key, data, ..Frame::default() }, packets)
     }
 
     fn give(frames: &mut Frames, packets: impl IntoIterator<Item = Packet>) {
@@ -305,7 +305,7 @@ mod tests {
             let mut frames = Frames::default();
             frames.push(packet);
             let frame = frames.take(Instant::now());
-            assert_eq!(frame, Some(Frame { key: true, data: vec![0, 1, 2] }));
+            assert_eq!(frame, Some(Frame { key: true, data: vec![0, 1, 2], ..Frame::default() }));
         }
         assert_eq!(described(&[0x90, 0x80]), None);
     }

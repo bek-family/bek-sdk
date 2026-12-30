@@ -29,7 +29,7 @@ use std::sync::Arc;
 use std::sync::atomic::AtomicU64;
 
 pub use line::{Line, Pictures};
-pub use picture::{Frame, Picture};
+pub use picture::{Agreed, Asked, Carrier, Coding, Frame, Picture, Pose};
 pub use rustls::ClientConfig;
 pub use voice::Voice;
 

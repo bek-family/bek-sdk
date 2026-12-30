@@ -13,7 +13,7 @@ use crate::sdp::{NAMES, only_taken, renamed};
 use crate::servers::Server;
 use crate::talk::{self, Ask, Asks, Terms};
 use crate::voice::lock;
-use crate::{Event, Net, Picture, Quality, Servers, State, Voice};
+use crate::{Coding, Event, Net, Picture, Quality, Servers, State, Voice};
 
 /// The most servers a line is helped by.
 const MOST_SERVERS: usize = 8;
@@ -130,8 +130,10 @@ impl Line {
             net,
         });
         said.say(Event::Described(described));
-        let (net, picture) =
-            (said.net.clone(), Picture::new(terms.pictures == Pictures::Both, asks.clone()));
+        let films = terms.pictures == Pictures::Both;
+        let (net, tells) = (said.net.clone(), asks.clone());
+        let picture =
+            Picture::new(films, Coding::Vp8, Box::new(move |asked| tells.tell(asked.into())));
         let film = Film::new(mids.get(1).copied(), picture.clone());
         let line = Self {
             said: Arc::clone(&said),

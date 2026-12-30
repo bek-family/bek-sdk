@@ -26,7 +26,7 @@ use crate::line::{Pictures, Said};
 use crate::rate::BEGINS;
 use crate::servers::Server;
 use crate::ways::{Found, Ways};
-use crate::{Event, FRAME, Frame, Net, Quality, RATE, State, Voice};
+use crate::{Asked, Event, FRAME, Frame, Net, Quality, RATE, State, Voice};
 
 const WAKER: Token = Token(0);
 /// How long the two look for a way to one another, at first and when the
@@ -52,6 +52,15 @@ pub enum Ask {
     /// The codec here needs a frame of the other's that stands alone.
     Key,
     End,
+}
+
+impl From<Asked> for Ask {
+    fn from(asked: Asked) -> Self {
+        match asked {
+            Asked::Show(frame, at) => Self::Show(frame, at),
+            Asked::Key => Self::Key,
+        }
+    }
 }
 
 /// The way to ask it.

@@ -16,7 +16,10 @@ use std::time::{Duration, Instant};
 
 use bek_rtc::{Event, Line, Net, Picture, Pictures, Quality, Servers, State};
 
-pub use bek_rtc::{FRAME, Frame as CallFrame, Picture as CallPicture, RATE as VOICE_RATE, Voice};
+pub use bek_rtc::{
+    Agreed as CallAgreed, Asked as CallAsked, Carrier as CallCarrier, Coding as CallCoding, FRAME,
+    Frame as CallFrame, Picture as CallPicture, Pose as CallPose, RATE as VOICE_RATE, Voice,
+};
 
 use crate::bindings::bek::phone::rtc as wit;
 use crate::camera::{Cameras, Sight};

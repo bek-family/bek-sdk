@@ -142,7 +142,7 @@ impl Films {
             let length = picture.kbits() as usize * 1000 / 8 / 25;
             let mut data = vec![0; if key { length * 5 } else { length }];
             data[0] = u8::from(!key);
-            picture.send(Frame { key, data }, Instant::now());
+            picture.send(Frame { key, data, ..Frame::default() }, Instant::now());
         }
         while let Some(frame) = picture.next(Duration::ZERO) {
             self.frames += 1;

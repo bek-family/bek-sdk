@@ -40,7 +40,8 @@ impl Pictures {
         };
         self.came |= std::iter::from_fn(|| call.next(Duration::ZERO)).count() > 0;
         if call.is_sent() && call.is_filmed() && self.sent.is_none_or(|at| at <= now) {
-            call.send(CallFrame { key: true, data: SOMEONE.to_vec() }, now);
+            let data = SOMEONE.to_vec();
+            call.send(CallFrame { key: true, data, ..CallFrame::default() }, now);
             self.sent = Some(now + SENT);
         }
         let shows = self.came && call.is_taken() && app.sees_other();

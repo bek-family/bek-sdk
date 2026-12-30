@@ -12,7 +12,7 @@ use crate::speaker::{Speaker, call_with, net};
 fn frame(key: bool, nth: u8, length: usize) -> Frame {
     let mut data = vec![nth; length];
     data[0] = u8::from(!key);
-    Frame { key, data }
+    Frame { key, data, ..Frame::default() }
 }
 
 /// The frames of `picture` that came.
