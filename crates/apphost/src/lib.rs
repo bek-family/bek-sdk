@@ -209,7 +209,7 @@ pub struct Setup {
     /// The phone's shared files, for an app whose manifest needs `files`;
     /// none when the phone has none to give.
     pub shared: Option<PathBuf>,
-    /// What opens a video other than the camera's own, for its first frame;
+    /// What opens a video other than the camera's AVIs, for its first frame;
     /// none where the device decodes no others.
     pub films: Option<OpenFilm>,
     /// The phone's cameras, for an app whose manifest needs `camera`.

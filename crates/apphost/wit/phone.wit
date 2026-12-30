@@ -409,7 +409,7 @@ interface files {
     /// 512 or less is kept, and comes at once the next time. Put in the
     /// place of the picture numbered into, when that is one of the app's,
     /// else a new one. None for no picture, or past the pixels an app may
-    /// hold. Of a video (AVI, MP4, QuickTime, Matroska) it is the first
+    /// hold. Of a video (MP4, QuickTime, Matroska, AVI) it is the first
     /// frame: none while the phone opens it, a moment, after which the app
     /// is updated and may ask again.
     image: func(path: string, max: u32, into: u32) -> option<u32>;
@@ -579,10 +579,12 @@ interface transfer {
 
 /// The phone's camera: what it sees, and photos taken of it, kept in
 /// the shared Pictures folder named by when they were taken, as Android's
-/// camera names its photos (IMG_20261110_120000.jpg); and videos,
-/// Motion JPEG in AVI, kept in the shared Movies folder the same way
-/// (VID_20261110_120000.avi). Only for an app whose manifest needs camera;
-/// another's view is none, and its take takes nothing.
+/// camera names its photos (IMG_20261110_120000.jpg); and videos, MP4
+/// files any phone plays (H.264 with AAC), kept in the shared Movies folder
+/// the same way (VID_20261110_120000.mp4). Those it recorded before were
+/// Motion JPEG in AVI (.avi), and are shown, played and shared as before.
+/// Only for an app whose manifest needs camera; another's view is none, and
+/// its take takes nothing.
 interface camera {
     /// What the camera sees now: the number of an image, as image-load's,
     /// which the phone keeps up to date frame by frame while the app is
@@ -594,8 +596,9 @@ interface camera {
     /// The last photo's name in the shared Pictures folder, or the last
     /// video's in Movies; none before the first.
     last: func() -> option<string>;
-    /// A video begun: what the camera sees, 30 frames a second, into
-    /// the shared Movies folder, until stop-video.
+    /// A video begun: what the camera sees, as large and as many frames a
+    /// second as video-size and video-rate say, into the shared Movies
+    /// folder, until stop-video.
     start-video: func();
     /// The video ended and kept; last names it.
     stop-video: func();
@@ -802,16 +805,15 @@ interface audio {
     set-volume: func(percent: u32);
 }
 
-/// Videos: a video of the shared files, Motion JPEG in AVI as the
-/// camera records them, played into an image the phone keeps up to date
-/// frame by frame while the app is drawn, as camera's view is; one at a
-/// time an app. Only for an app whose manifest needs files, or of its own
-/// files (~/…).
+/// Videos: a video of the shared files, the camera's or another, played
+/// into an image the phone keeps up to date frame by frame while the app is
+/// drawn, as camera's view is; one at a time an app. Only for an app whose
+/// manifest needs files, or of its own files (~/…).
 interface video {
-    /// The video at path in the shared files (the camera's Motion JPEG in
-    /// AVI; MP4, QuickTime or Matroska, H.264 with AAC) played from its
-    /// start, with its sound, in the place of one that played. It stops as
-    /// its app is left.
+    /// The video at path in the shared files (MP4, as the camera's are,
+    /// QuickTime or Matroska, H.264 with AAC; or the Motion JPEG in AVI of
+    /// the camera's older ones) played from its start, with its sound, in
+    /// the place of one that played. It stops as its app is left.
     play: func(path: string);
     /// How wide and how high the video at path is, upright, in pixels, and
     /// how long it lasts, in ms, as a message says it before it plays; its

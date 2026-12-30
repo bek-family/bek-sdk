@@ -1,9 +1,10 @@
 //! A video as it is before it plays: its first frame, how large it is and
-//! how long it lasts, for a gallery's tile or a message's. The camera's own
-//! (Motion JPEG in AVI) are read here, as a picture is; any other by the
-//! embedder's decoder (`Setup::films`), if it has one. It takes a moment, so
-//! it is done on a thread of its own, one video after another: an app that
-//! asks has nothing at first, and runs again once there is something.
+//! how long it lasts, for a gallery's tile or a message's. The camera's
+//! older ones (Motion JPEG in AVI) are read here, as a picture is; any other
+//! (MP4, as the camera's are now) by the embedder's decoder
+//! (`Setup::films`), if it has one. It takes a moment, so it is done on a
+//! thread of its own, one video after another: an app that asks has nothing
+//! at first, and runs again once there is something.
 
 use std::fs::{self, File};
 use std::io::Read;
@@ -38,12 +39,13 @@ pub struct Film {
     pub length_ms: u32,
 }
 
-/// What opens a video that is not the camera's; none for what it cannot.
+/// What opens a video that is no AVI of the camera's; none for what it
+/// cannot.
 /// Called on a thread of its own, which it may keep waiting.
 pub type OpenFilm = Arc<dyn Fn(&Path) -> Option<Film> + Send + Sync>;
 
-/// The video in `file`, as `other` opens it when it is not the camera's;
-/// none for no video.
+/// The video in `file`, as `other` opens it when it is no AVI of the
+/// camera's; none for no video.
 #[must_use]
 pub fn open_film(file: &Path, other: Option<&OpenFilm>) -> Option<Film> {
     recorded(file).or_else(|| other.and_then(|open| open(file)))
@@ -188,8 +190,8 @@ fn seen(file: &Path) -> Option<Seen> {
     Some((file.to_owned(), about.len(), about.modified().ok()))
 }
 
-/// A video the camera recorded, Motion JPEG in AVI: its first frame is a
-/// JPEG after its head.
+/// A video the camera recorded before its videos were MP4, Motion JPEG in
+/// AVI: its first frame is a JPEG after its head.
 fn recorded(file: &Path) -> Option<Film> {
     let mut head = Vec::new();
     File::open(file).ok()?.take(HEAD).read_to_end(&mut head).ok()?;

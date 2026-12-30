@@ -159,7 +159,7 @@ impl Camera {
         let moment = NOON + self.taken;
         let name = match ask {
             CameraAsk::Take => format!("IMG_{FIRST}_{moment}.jpg"),
-            CameraAsk::StopVideo => format!("VID_{FIRST}_{moment}.avi"),
+            CameraAsk::StopVideo => format!("VID_{FIRST}_{moment}.mp4"),
             _ => return,
         };
         self.taken += 1;

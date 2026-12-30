@@ -1,6 +1,7 @@
 //! Videos opened for the preview, for their first frame and their length:
-//! the camera's own as the phone does, any other (MP4, `QuickTime`, Matroska)
-//! by the computer's `ffmpeg`, where there is one.
+//! the camera's older ones (AVI) as the phone does, any other (MP4, as they
+//! are now, `QuickTime`, Matroska) by the computer's `ffmpeg`, where there is
+//! one.
 
 use std::ffi::OsString;
 use std::path::Path;
