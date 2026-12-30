@@ -1,9 +1,9 @@
 //! The phone's camera, stood in for by a picture the preview is given
 //! (`--camera`, a test's `camera`): the app sees it as it would what is
 //! before the phone, on the back and on the front, near and wide alike, in
-//! a call too; a
-//! photo is that picture among the shared files, a video its name alone;
-//! and a code in it is read as the phone reads one.
+//! a call too; a photo is that picture among the shared files, a video its
+//! name alone; and a code in it is read as the phone reads one. Its phone
+//! has every camera there is, or those a test gives it.
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -19,6 +19,63 @@ const NOON: u32 = 120_000;
 /// How loud it is before the phone, always.
 const LOUDNESS: u32 = 40;
 
+/// What the phone's cameras are, and what they say, as a test's `[cameras]`
+/// gives them: what it leaves out, the phone has not, or does not say.
+#[derive(Clone, Debug, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PhoneCameras {
+    /// Those beside the one on its back, and what they can do.
+    #[serde(default)]
+    has: Vec<Ability>,
+    /// The pixels of a photo of all the sensor sees, across and down; the
+    /// picture's when it says none.
+    photo: Option<(u32, u32)>,
+    /// A video's pixels, and its frames a second.
+    video: Option<(u32, u32)>,
+    rate: Option<u32>,
+}
+
+/// Something a phone's cameras may have, or do.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Deserialize)]
+#[serde(rename_all = "kebab-case")]
+enum Ability {
+    Front,
+    Wide,
+    Light,
+    Steady,
+    AllPixels,
+}
+
+impl PhoneCameras {
+    /// A phone that has them all, its videos as phones record them.
+    #[must_use]
+    pub fn all() -> Self {
+        use Ability::{AllPixels, Front, Light, Steady, Wide};
+        let has = vec![Front, Wide, Light, Steady, AllPixels];
+        Self { has, photo: None, video: Some((1080, 1920)), rate: Some(30) }
+    }
+
+    fn cameras(&self) -> Cameras {
+        let has = |ability| self.has.contains(&ability);
+        Cameras {
+            back: true,
+            front: has(Ability::Front),
+            wide: has(Ability::Wide),
+            light: has(Ability::Light),
+            steady: has(Ability::Steady),
+            all_pixels: has(Ability::AllPixels),
+        }
+    }
+
+    /// The pixels of a photo of `sight`, of a picture of `size`: every one
+    /// of the sensor's is twice as many each way.
+    fn photo_of(&self, sight: Sight, size: (u32, u32)) -> (u32, u32) {
+        let (across, down) = cut(self.photo.unwrap_or(size), sight.shape);
+        let each = if sight.all_pixels { 2 } else { 1 };
+        (each * across, each * down)
+    }
+}
+
 /// The most of a picture of `size` in `shape`, across and down.
 fn cut((width, height): (u32, u32), (across, down): (u32, u32)) -> (u32, u32) {
     if width * down > height * across {
@@ -28,10 +85,11 @@ fn cut((width, height): (u32, u32), (across, down): (u32, u32)) -> (u32, u32) {
     }
 }
 
-/// The camera: its picture and the file that is, what the app was shown of
-/// it, and how many photos and videos were taken.
+/// The camera: its picture and the file that is, what its phone has, what
+/// the app was shown of it, and how many photos and videos were taken.
 pub struct Camera {
     file: PathBuf,
+    phone: PhoneCameras,
     picture: RgbaImage,
     shown: Option<Sight>,
     looked: bool,
@@ -39,15 +97,15 @@ pub struct Camera {
 }
 
 impl Camera {
-    /// One that sees the picture in `file`.
+    /// One that sees the picture in `file`, of a phone with these cameras.
     ///
     /// # Errors
     ///
     /// When that is no picture.
-    pub fn of(file: &Path) -> Result<Self, String> {
+    pub fn of(file: &Path, phone: PhoneCameras) -> Result<Self, String> {
         let picture =
             image::open(file).map_err(|error| format!("{}: {error}", file.display()))?.into_rgba8();
-        Ok(Self { file: file.to_owned(), picture, shown: None, looked: false, taken: 0 })
+        Ok(Self { file: file.to_owned(), phone, picture, shown: None, looked: false, taken: 0 })
     }
 
     /// The file its picture is.
@@ -56,8 +114,11 @@ impl Camera {
         &self.file
     }
 
-    /// The cameras of a phone that has them all.
-    pub const ALL: Cameras = Cameras { back: true, front: true, wide: true, light: true };
+    /// The cameras its phone has.
+    #[must_use]
+    pub fn cameras(&self) -> Cameras {
+        self.phone.cameras()
+    }
 
     /// An app begun: it has seen nothing yet.
     pub fn begin(&mut self) {
@@ -78,7 +139,9 @@ impl Camera {
             }
         }
         if let Some(sight) = app.camera_view() {
-            app.set_photo_size(cut((width, height), sight.shape));
+            app.set_photo_size(self.phone.photo_of(sight, (width, height)));
+            app.set_video_size(self.phone.video);
+            app.set_video_rate(self.phone.rate);
         }
         let reads = app.reads_codes();
         if reads && !self.looked {
@@ -118,5 +181,24 @@ mod tests {
         assert_eq!(cut((1200, 1600), (3, 4)), (1200, 1600));
         assert_eq!(cut((1200, 1600), (1, 1)), (1200, 1200));
         assert_eq!(cut((1200, 1600), (1, 2)), (800, 1600));
+    }
+
+    #[test]
+    fn a_photo_of_every_pixel_is_twice_as_large_each_way() {
+        let phone = PhoneCameras { photo: Some((3000, 4000)), ..PhoneCameras::all() };
+        let sight = Sight { all_pixels: true, ..Sight::default() };
+        assert_eq!(phone.photo_of(sight, (804, 1600)), (6000, 8000));
+        assert_eq!(PhoneCameras::all().photo_of(Sight::default(), (1200, 1600)), (1200, 1600));
+    }
+
+    #[test]
+    fn a_phone_has_what_a_test_gives_it_and_nothing_else() {
+        let phone: PhoneCameras =
+            toml::from_str("has = [\"front\", \"all-pixels\"]\nrate = 24").unwrap();
+        let cameras = phone.cameras();
+        assert!(cameras.back && cameras.front && cameras.all_pixels);
+        assert!(!cameras.wide && !cameras.light && !cameras.steady);
+        assert_eq!((phone.video, phone.rate), (None, Some(24)));
+        assert!(toml::from_str::<PhoneCameras>("has = [\"back door\"]").is_err());
     }
 }

@@ -41,7 +41,7 @@ use std::time::Instant;
 
 use apphost::Manifest;
 
-use crate::camera::Camera;
+use crate::camera::{Camera, PhoneCameras};
 use crate::log::Log;
 use crate::options::{AppOptions, Command};
 use crate::published::Shared;
@@ -126,7 +126,8 @@ pub fn origin(app: &AppOptions) -> Result<Origin, String> {
     let system = system::phone(app.settings.system(), &app.system, store.as_ref())?;
     let opened_with = app.opened_with.clone();
     let shared_with = sharing::named(&app.shared_with, Path::new(""));
-    let camera = app.camera.as_deref().map(Camera::of).transpose()?;
+    let camera =
+        app.camera.as_deref().map(|file| Camera::of(file, PhoneCameras::all())).transpose()?;
     let offers = app.offers;
     let canned = None;
     Ok(Origin {

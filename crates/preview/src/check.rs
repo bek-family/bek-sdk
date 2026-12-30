@@ -22,6 +22,14 @@
 //!                    # how an address begins, and the file it is given
 //! "https://api.example.com/v1/forecast?" = "tests/net/forecast.json"
 //!
+//! [cameras]          # what its cameras have, when that is not all there is,
+//!                    # of these; and what they say (what is left out here,
+//!                    # they have not, or do not say)
+//! has = ["front", "wide", "light", "steady", "all-pixels"]
+//! photo = [3472, 4624]   # a photo's pixels, whole (else the picture's)
+//! video = [1080, 1920]   # a video's
+//! rate = 30              # and its frames a second
+//!
 //! [times]            # when its shared files were last changed (the test
 //!                    # moment), in Tashkent's time, as the phone's is
 //! "Documents/list.txt" = "2026-11-09 08:13"
@@ -78,7 +86,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant, SystemTime};
 
-use crate::camera::Camera;
+use crate::camera::{Camera, PhoneCameras};
 use crate::inspect::{Node, What};
 use crate::log::Log;
 use crate::options::AppOptions;
@@ -100,6 +108,7 @@ struct Written {
     files: Option<PathBuf>,
     phone: Option<PathBuf>,
     camera: Option<PathBuf>,
+    cameras: Option<PhoneCameras>,
     #[serde(default)]
     offers: bool,
     opened_with: Option<String>,
@@ -226,7 +235,8 @@ fn fresh_origin(app: &AppOptions, folder: &Path, written: &Written) -> Result<Or
         origin.phone = crate::phone::read(Some(&folder.join(phone)), None)?;
     }
     if let Some(camera) = &written.camera {
-        origin.camera = Some(Camera::of(&folder.join(camera))?);
+        let phone = written.cameras.clone().unwrap_or_else(PhoneCameras::all);
+        origin.camera = Some(Camera::of(&folder.join(camera), phone)?);
     }
     origin.offers = written.offers;
     if let Some(store) = &written.store {

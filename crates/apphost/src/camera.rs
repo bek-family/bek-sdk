@@ -12,7 +12,9 @@ use crate::bindings::bek::phone::camera;
 use crate::state::AppState;
 
 /// The phone's cameras: whether it has one on its back, and on its front;
-/// and beside the one on its back, a wide one and a light.
+/// beside the one on its back, a wide one and a light; and whether it can
+/// hold a video steady, and take every pixel of the sensor on its back, four
+/// for each of a photo's else.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 #[allow(clippy::struct_excessive_bools, reason = "each is there or not")]
 pub struct Cameras {
@@ -20,13 +22,18 @@ pub struct Cameras {
     pub front: bool,
     pub wide: bool,
     pub light: bool,
+    pub steady: bool,
+    pub all_pixels: bool,
 }
 
 /// What an app sees through its camera: the one on the front or the one on
 /// the back, how near, in tenths, how much lighter, in tenths of a stop,
 /// where it is to be sharp, the shape of it, across and down, and whether
-/// its light is lit.
+/// its light is lit; and what it is for: a video, or else a photo; videos
+/// held steady; and photos of every pixel, which only the plain camera on
+/// the back takes, as it is, and never on the video side.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[allow(clippy::struct_excessive_bools, reason = "each is so or not, whatever the others are")]
 pub struct Sight {
     pub front: bool,
     pub zoom: u32,
@@ -34,6 +41,9 @@ pub struct Sight {
     pub focus: Option<Spot>,
     pub shape: (u32, u32),
     pub light: bool,
+    pub video: bool,
+    pub steady: bool,
+    pub all_pixels: bool,
 }
 
 /// A place in the view, in thousandths across and down it, and which of
@@ -89,6 +99,10 @@ pub struct CameraState {
     /// what the video hears is, from 0 to 100.
     pub photo: Option<(u32, u32)>,
     pub loudness: Option<u32>,
+    /// A video's pixels as it would be recorded, across and down, and its
+    /// frames a second.
+    pub video: Option<(u32, u32)>,
+    pub rate: Option<u32>,
 }
 
 /// The most asks an app may leave untaken.
@@ -124,6 +138,7 @@ impl camera::Host for AppState {
         let films = self.films.going.is_some();
         if !self.camera.recording && !films && self.camera.view.is_some() {
             (self.camera.recording, self.camera.paused) = (true, false);
+            self.camera.sight.all_pixels = false;
             self.ask_camera(CameraAsk::StartVideo);
         }
         Ok(())
@@ -183,11 +198,49 @@ impl camera::Host for AppState {
         Ok(self.camera.photo.filter(|_| self.may("camera")))
     }
 
-    /// As large as its view: a video is what is shown, frame by frame.
+    /// As the phone says; else as large as its view, a video being what is
+    /// shown, frame by frame.
     fn video_size(&mut self) -> wasmtime::Result<Option<(u32, u32)>> {
+        if let Some(size) = self.camera.video.filter(|_| self.may("camera")) {
+            return Ok(Some(size));
+        }
         let shown = self.camera.photo.and(self.camera.view);
         let view = shown.and_then(|view| self.images.get(view));
         Ok(view.map(|view| (view.width(), view.height())))
+    }
+
+    fn video_rate(&mut self) -> wasmtime::Result<Option<u32>> {
+        Ok(self.camera.rate.filter(|_| self.may("camera")))
+    }
+
+    fn for_video(&mut self, on: bool) -> wasmtime::Result<()> {
+        if self.may_choose() {
+            self.camera.sight.video = on;
+            self.camera.sight.all_pixels &= !on;
+        }
+        Ok(())
+    }
+
+    fn can_steady(&mut self) -> wasmtime::Result<bool> {
+        Ok(self.may("camera") && self.camera.cameras.steady)
+    }
+
+    fn steady(&mut self, on: bool) -> wasmtime::Result<()> {
+        if self.may_choose() {
+            self.camera.sight.steady = on && self.camera.cameras.steady;
+        }
+        Ok(())
+    }
+
+    fn can_all_pixels(&mut self) -> wasmtime::Result<bool> {
+        Ok(self.may("camera") && self.camera.cameras.all_pixels)
+    }
+
+    fn all_pixels(&mut self, on: bool) -> wasmtime::Result<()> {
+        if self.may_choose() {
+            self.camera.sight.all_pixels = on && self.camera.takes_all_pixels();
+        }
+        Ok(())
     }
 
     fn loudness(&mut self) -> wasmtime::Result<Option<u32>> {
@@ -215,8 +268,8 @@ impl camera::Host for AppState {
     fn use_front(&mut self, front: bool) -> wasmtime::Result<()> {
         let other = front != self.camera.sight.front;
         if self.may("camera") && (!front || self.camera.cameras.front) && other {
-            let Sight { exposure, shape, .. } = self.camera.sight;
-            self.camera.sight = Sight { front, exposure, shape, ..Sight::default() };
+            let Sight { exposure, shape, video, steady, .. } = self.camera.sight;
+            self.camera.sight = Sight { front, exposure, shape, video, steady, ..Sight::default() };
             self.ask_camera(CameraAsk::UseFront(front));
         }
         Ok(())
@@ -236,6 +289,7 @@ impl camera::Host for AppState {
         let sees = (widest..=self.camera.nearest()).contains(&tenths);
         if self.may("camera") && !self.camera.recording && sees {
             self.camera.sight.zoom = tenths;
+            self.camera.sight.all_pixels &= tenths == PLAIN;
         }
         Ok(())
     }
@@ -275,10 +329,19 @@ impl camera::Host for AppState {
 }
 
 impl Default for Sight {
-    /// The camera on the back, as it is, in the light there is.
+    /// The camera on the back, as it is, in the light there is, for a photo.
     fn default() -> Self {
-        let (front, light, zoom, exposure) = (false, false, PLAIN, 0);
-        Self { front, zoom, exposure, focus: None, shape: WHOLE, light }
+        Self {
+            front: false,
+            zoom: PLAIN,
+            exposure: 0,
+            focus: None,
+            shape: WHOLE,
+            light: false,
+            video: false,
+            steady: false,
+            all_pixels: false,
+        }
     }
 }
 
@@ -297,9 +360,21 @@ impl CameraState {
     fn has_light(&self) -> bool {
         self.cameras.light && !self.sight.front
     }
+
+    /// Whether a photo now can be of every pixel of the sensor.
+    fn takes_all_pixels(&self) -> bool {
+        let Sight { front, zoom, video, .. } = self.sight;
+        self.cameras.all_pixels && !front && zoom == PLAIN && !video
+    }
 }
 
 impl AppState {
+    /// Whether the app may choose now what its view is for, and how: not
+    /// while a video or a film is recorded, which stays as it was begun.
+    fn may_choose(&self) -> bool {
+        self.may("camera") && !self.camera.recording && self.films.going.is_none()
+    }
+
     fn ask_camera(&mut self, ask: CameraAsk) {
         if self.may("camera") && self.camera.cameras.back && self.requests.camera.len() < MAX_ASKS {
             self.requests.camera.push(ask);
@@ -309,18 +384,126 @@ impl AppState {
 
 #[cfg(test)]
 mod tests {
+    use super::camera::Host as _;
     use super::*;
+    use crate::calls::tests::state;
+
+    /// An app that needs `camera`, on a phone with all there is.
+    fn app() -> AppState {
+        let mut app = state(&["camera"]);
+        app.camera.cameras = Cameras {
+            back: true,
+            front: true,
+            wide: true,
+            light: true,
+            steady: true,
+            all_pixels: true,
+        };
+        app
+    }
 
     #[test]
     fn the_back_sees_wide_and_near_and_the_front_near() {
         let mut camera = CameraState::default();
         assert_eq!((camera.zooms(), camera.nearest()), (vec![PLAIN], PLAIN));
-        camera.cameras = Cameras { back: true, front: true, wide: true, light: true };
+        camera.cameras =
+            Cameras { back: true, front: true, wide: true, light: true, ..Cameras::default() };
         assert_eq!((camera.zooms(), camera.has_light()), (vec![WIDE, PLAIN, NEAR], true));
         camera.sight.front = true;
         assert_eq!((camera.zooms(), camera.has_light()), (vec![PLAIN, NEAR], false));
         camera = CameraState::default();
         camera.cameras.back = true;
         assert_eq!((camera.zooms(), camera.has_light()), (vec![PLAIN, NEAR], false));
+    }
+
+    #[test]
+    fn what_a_view_is_for_is_kept_as_the_other_camera_is_turned_to_but_not_every_pixel() {
+        let mut app = app();
+        let first = app.camera.sight;
+        assert!(!first.video && !first.steady && !first.all_pixels);
+        app.steady(true).unwrap();
+        app.all_pixels(true).unwrap();
+        assert!(app.camera.sight.all_pixels);
+        app.use_front(true).unwrap();
+        assert!(app.camera.sight.steady && !app.camera.sight.all_pixels);
+        app.for_video(true).unwrap();
+        app.use_front(false).unwrap();
+        let Sight { video, steady, all_pixels, .. } = app.camera.sight;
+        assert_eq!((video, steady, all_pixels), (true, true, false));
+    }
+
+    #[test]
+    fn every_pixel_is_taken_only_by_the_plain_camera_on_the_back_for_a_photo() {
+        let mut app = app();
+        let takes = |app: &mut AppState| {
+            app.all_pixels(true).unwrap();
+            app.camera.sight.all_pixels
+        };
+        assert!(takes(&mut app));
+        app.zoom(WIDE).unwrap();
+        assert!(!app.camera.sight.all_pixels, "off by itself as it is zoomed");
+        assert!(!takes(&mut app));
+        app.zoom(PLAIN).unwrap();
+        assert!(!app.camera.sight.all_pixels && takes(&mut app));
+        app.for_video(true).unwrap();
+        assert!(!app.camera.sight.all_pixels && !takes(&mut app));
+        app.for_video(false).unwrap();
+        app.use_front(true).unwrap();
+        assert!(!takes(&mut app));
+    }
+
+    #[test]
+    fn a_video_stays_what_it_was_begun_as() {
+        let mut app = app();
+        camera::Host::view(&mut app).unwrap();
+        app.for_video(true).unwrap();
+        app.steady(true).unwrap();
+        app.start_video().unwrap();
+        app.for_video(false).unwrap();
+        app.steady(false).unwrap();
+        app.all_pixels(true).unwrap();
+        let Sight { video, steady, all_pixels, .. } = app.camera.sight;
+        assert_eq!((video, steady, all_pixels), (true, true, false));
+        app.stop_video().unwrap();
+        app.steady(false).unwrap();
+        assert!(!app.camera.sight.steady);
+    }
+
+    #[test]
+    fn a_video_begun_by_an_app_that_says_no_side_is_not_of_every_pixel() {
+        let mut app = app();
+        camera::Host::view(&mut app).unwrap();
+        app.all_pixels(true).unwrap();
+        app.start_video().unwrap();
+        assert!(!app.camera.sight.video && !app.camera.sight.all_pixels);
+    }
+
+    #[test]
+    fn a_phone_that_cannot_and_an_app_that_may_not_change_nothing() {
+        let mut plain = app();
+        (plain.camera.cameras.steady, plain.camera.cameras.all_pixels) = (false, false);
+        let mut barred = app();
+        barred.needs.clear();
+        barred.camera.rate = Some(30);
+        for app in [&mut plain, &mut barred] {
+            assert!(!app.can_steady().unwrap() && !app.can_all_pixels().unwrap());
+            app.steady(true).unwrap();
+            app.all_pixels(true).unwrap();
+            assert_eq!(app.camera.sight, Sight::default());
+        }
+        barred.for_video(true).unwrap();
+        assert!(!barred.camera.sight.video && barred.video_rate().unwrap().is_none());
+    }
+
+    #[test]
+    fn a_video_is_as_large_as_the_phone_says_or_else_as_its_view() {
+        let mut app = app();
+        camera::Host::view(&mut app).unwrap();
+        assert_eq!((app.video_size().unwrap(), app.video_rate().unwrap()), (None, None));
+        app.camera.photo = Some((3472, 4624));
+        assert_eq!(app.video_size().unwrap(), Some(FIRST));
+        (app.camera.video, app.camera.rate) = (Some((1080, 1920)), Some(30));
+        assert_eq!(app.video_size().unwrap(), Some((1080, 1920)));
+        assert_eq!(app.video_rate().unwrap(), Some(30));
     }
 }

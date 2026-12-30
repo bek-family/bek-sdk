@@ -634,10 +634,35 @@ interface camera {
     /// The light lit while the view is shown, or not, as at first.
     light: func(on: bool);
 
+    /// Whether the app is on its video side: the view is then what a video
+    /// would be, not a photo; not, as at first. An app that never says so
+    /// records videos all the same. Kept as use-front turns to the other
+    /// camera; nothing changes while a video is recorded, nor of the two
+    /// below.
+    for-video: func(on: bool);
+    /// Whether the phone can hold a video steady as the hand shakes.
+    can-steady: func() -> bool;
+    /// Videos held steady, or not, as at first: a little narrower for it.
+    /// Kept as use-front turns to the other camera; nothing changes on a
+    /// phone that cannot.
+    steady: func(on: bool);
+    /// Whether the camera on the back can take a photo of every pixel of its
+    /// sensor, where it else makes one of each four: twice as many across
+    /// and down.
+    can-all-pixels: func() -> bool;
+    /// Photos of every pixel, or not, as at first: only by the camera on the
+    /// back at 10, so it is off again once it is zoomed or turned from, and
+    /// for a video. The view stays as it is; photo-size says how large they
+    /// are.
+    all-pixels: func(on: bool);
+
     /// A photo's pixels as it would be taken now, across and down; and a
     /// video's; none while the phone does not know yet.
     photo-size: func() -> option<tuple<u32, u32>>;
     video-size: func() -> option<tuple<u32, u32>>;
+    /// How many frames a second a video has as the camera sees now, fewer in
+    /// the dark; none while the phone does not know.
+    video-rate: func() -> option<u32>;
     /// How loud what the video being recorded hears is now, from 0, quiet,
     /// to 100; none while none is recorded, or without a microphone.
     loudness: func() -> option<u32>;

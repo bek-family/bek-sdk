@@ -125,7 +125,14 @@ fn films(cameras: Cameras) -> AppState {
     app
 }
 
-const CAMERAS: Cameras = Cameras { back: true, front: true, wide: false, light: false };
+const CAMERAS: Cameras = Cameras {
+    back: true,
+    front: true,
+    wide: false,
+    light: false,
+    steady: false,
+    all_pixels: false,
+};
 
 /// The first thing line `line` of `app` says: what it is.
 fn described(app: &mut AppState, line: u32) -> String {

@@ -512,7 +512,7 @@ impl Session {
             shared: self.shared(),
             films: Some(Arc::new(films::open)),
             // A computer has no phone's camera, but a picture may stand in.
-            cameras: self.origin.camera.as_ref().map_or_else(Cameras::default, |_| Camera::ALL),
+            cameras: self.origin.camera.as_ref().map_or_else(Cameras::default, Camera::cameras),
             microphone: true,
             own_files: self.origin.folder.clone(),
             // Its page is a browser's, which shows no picker of its own.

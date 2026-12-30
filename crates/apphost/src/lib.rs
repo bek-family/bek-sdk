@@ -506,6 +506,18 @@ impl App {
         self.store.data_mut().camera.photo = Some(size);
     }
 
+    /// The pixels of a video of what its camera sees now, across and down,
+    /// for its `video-size` to say; none said, that is its view's.
+    pub fn set_video_size(&mut self, size: Option<(u32, u32)>) {
+        self.store.data_mut().camera.video = size;
+    }
+
+    /// How many frames a second such a video has, for its `video-rate` to
+    /// say, or that it is not known.
+    pub fn set_video_rate(&mut self, rate: Option<u32>) {
+        self.store.data_mut().camera.rate = rate;
+    }
+
     /// The room of the disk its shared files are on said to be `total`
     /// bytes, `free` of them, whatever it is: in a preview, whose computer's
     /// is no phone's.
