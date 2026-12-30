@@ -9,14 +9,15 @@ mod family;
 mod things;
 
 use apphost::{
-    LookPicture, NewerSystem, System, UpdateNews, UpdateStage, WifiDoing, WifiTrouble, WishAnswer,
+    LookPicture, NewerSystem, System, UpdateNews, UpdateStage, VolteStanding, WifiDoing,
+    WifiTrouble, WishAnswer,
 };
 use render::Bitmap;
 
 use crate::store::Store;
 
 /// The words `--system` takes, `phone` first: each may follow another.
-pub const WORDS: [&str; 20] = [
+pub const WORDS: [&str; 23] = [
     "phone",
     "wifi-off",
     "wifi-wrong",
@@ -37,6 +38,9 @@ pub const WORDS: [&str; 20] = [
     "app-asked",
     "app-allowed",
     "app-refused",
+    "volte-registering",
+    "volte-waiting",
+    "volte-not-offered",
 ];
 
 /// The phone of which `words` are true, else as `system`, its apps' icons
@@ -110,9 +114,17 @@ fn be(system: &mut System, word: &str) -> Result<(), String> {
         "app-asked" => family::wish_for_app(family, WishAnswer::Waiting),
         "app-allowed" => family::wish_for_app(family, WishAnswer::Allowed),
         "app-refused" => family::wish_for_app(family, WishAnswer::Refused),
+        "volte-registering" => call_over_4g(system, VolteStanding::Registering),
+        "volte-waiting" => call_over_4g(system, VolteStanding::Waiting),
+        "volte-not-offered" => call_over_4g(system, VolteStanding::NotOffered),
         other => return Err(format!("no {other}: --system takes {}", WORDS.join(", "))),
     }
     Ok(())
+}
+
+/// Calls over 4G turned on, and how they stand.
+fn call_over_4g(system: &mut System, standing: VolteStanding) {
+    (system.switches.volte, system.volte) = (Some(true), standing);
 }
 
 /// Wallpapers, each a colour going into another, and a look of both

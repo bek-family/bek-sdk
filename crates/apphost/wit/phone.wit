@@ -1435,6 +1435,8 @@ interface system {
         rotate,
         /// NFC: a tag held to the phone's back is read.
         nfc,
+        /// Calls over 4G (VoLTE), for the SIM in use.
+        volte,
     }
 
     /// Whether a switch is on; none when the phone has no such thing (no
@@ -1442,6 +1444,23 @@ interface system {
     get-switch: func(which: switch) -> option<bool>;
     /// A switch turned on or off, if the phone has it.
     set-switch: func(which: switch, on: bool);
+
+    /// How calls over 4G stand.
+    enum volte-standing {
+        /// Turned off.
+        off,
+        /// The phone registers for them with the operator, or tries again.
+        registering,
+        /// The phone is not on 4G now.
+        waiting,
+        /// Calls go over 4G.
+        on,
+        /// The operator has none here, or none for this SIM.
+        not-offered,
+    }
+
+    /// How calls over 4G stand, for the switch "volte".
+    get-volte: func() -> volte-standing;
 
     /// The mobile network the phone is on, as its modem has it.
     record mobile-network {

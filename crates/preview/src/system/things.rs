@@ -5,7 +5,7 @@ use apphost::{
     AppBatteryUsage, AppDataUsage, AppInfo, Battery, BatteryHealth, BluetoothDevice, BluetoothKind,
     BluetoothState, DataUsage, DefaultApp, EmergencyContact, Hotspot, HotspotSetup, JoinedDevice,
     LocalTime, LockKind, MobileNetwork, StorageUse, Stored, Switches, System, Tethering, ToneKind,
-    Wellbeing, WifiDetails, WifiDoing, WifiNetwork, WifiSaved,
+    VolteStanding, Wellbeing, WifiDetails, WifiDoing, WifiNetwork, WifiSaved,
 };
 
 const GIB: u64 = 1 << 30;
@@ -57,7 +57,10 @@ fn radios(system: &mut System) {
         silent: Some(false),
         rotate: Some(false),
         nfc: Some(true),
+        volte: Some(false),
     };
+    // What the page says once its switch is turned on.
+    system.volte = VolteStanding::On;
     system.mobile_network = Some(MobileNetwork {
         operator: "Aloqa".to_owned(),
         strength: 3,

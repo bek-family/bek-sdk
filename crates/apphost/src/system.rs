@@ -14,6 +14,7 @@ pub use crate::bindings::bek::phone::system::LockKind;
 pub use crate::bindings::bek::phone::system::Look as PhoneLook;
 /// A switch of the phone's (Settings, the control center).
 pub use crate::bindings::bek::phone::system::Switch;
+pub use crate::bindings::bek::phone::system::VolteStanding;
 /// How the phone asks for names (Private DNS), and how that goes.
 pub use crate::bindings::bek::phone::system::{DnsMode, DnsStanding};
 use crate::bluetooth::{BluetoothAsk, Devices};
@@ -68,6 +69,8 @@ pub struct System {
     pub switches: Switches,
     /// The mobile network the phone is on, and its battery.
     pub mobile_network: Option<MobileNetwork>,
+    /// How calls over 4G stand, while their switch is on.
+    pub volte: VolteStanding,
     /// The networks about, scanned for, and the one chosen by hand.
     pub network_choice: NetworkChoice,
     /// The phone's hotspot; none without Wi-Fi.
@@ -700,6 +703,7 @@ pub struct Switches {
     pub silent: Option<bool>,
     pub rotate: Option<bool>,
     pub nfc: Option<bool>,
+    pub volte: Option<bool>,
 }
 
 impl Switches {
@@ -713,6 +717,7 @@ impl Switches {
             Switch::Silent => &mut self.silent,
             Switch::Rotate => &mut self.rotate,
             Switch::Nfc => &mut self.nfc,
+            Switch::Volte => &mut self.volte,
         }
     }
 }
@@ -1106,6 +1111,7 @@ impl Default for System {
             newer_system: None,
             switches: Switches::default(),
             mobile_network: None,
+            volte: VolteStanding::Registering,
             network_choice: NetworkChoice::default(),
             hotspot: None,
             tethering: None,
@@ -1144,6 +1150,16 @@ impl Default for System {
 }
 
 impl System {
+    /// How calls over 4G stand: off with their switch, whatever the modem
+    /// said last; and just turned on, not off any more.
+    fn volte_standing(&self) -> VolteStanding {
+        match (self.switches.volte, self.volte) {
+            (Some(true), VolteStanding::Off) => VolteStanding::Registering,
+            (Some(true), standing) => standing,
+            _ => VolteStanding::Off,
+        }
+    }
+
     /// A setting as text.
     #[must_use]
     #[allow(clippy::too_many_lines, reason = "an arm for each setting")]
@@ -1804,6 +1820,10 @@ impl Host for AppState {
             self.requests.system_changed = true;
         }
         Ok(())
+    }
+
+    fn get_volte(&mut self) -> wasmtime::Result<VolteStanding> {
+        Ok(self.context.system.volte_standing())
     }
 
     fn get_mobile_network(&mut self) -> wasmtime::Result<Option<system::MobileNetwork>> {
@@ -2568,6 +2588,18 @@ mod tests {
         assert!(system.set(Setting::LockRight, "camera").is_ok());
         assert!(system.set(Setting::LockLeft, "compass").is_err());
         assert!(system.set(Setting::PowerTwice, "wallet").is_err());
+    }
+
+    #[test]
+    fn calls_over_4g_stand_as_the_modem_says_while_they_are_on() {
+        let mut system = System { volte: VolteStanding::On, ..System::default() };
+        assert_eq!(system.volte_standing(), VolteStanding::Off, "a phone without a modem");
+        system.switches.volte = Some(false);
+        assert_eq!(system.volte_standing(), VolteStanding::Off, "turned off");
+        system.switches.volte = Some(true);
+        assert_eq!(system.volte_standing(), VolteStanding::On);
+        system.volte = VolteStanding::Off;
+        assert_eq!(system.volte_standing(), VolteStanding::Registering, "just turned on");
     }
 
     #[test]
